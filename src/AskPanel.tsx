@@ -31,16 +31,19 @@ export function AskPanel({
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const inflight = useRef<AbortController | null>(null)
+  // Read by send, which a voice result can call from an older render.
+  const busyRef = useRef(false)
   const answerRef = useRef<HTMLDivElement | null>(null)
   const { speaking, say, hush } = useSpeak()
 
   const send = async (q: string, spoken: boolean) => {
     const text = q.trim()
-    if (!text || busy) return
+    if (!text || busyRef.current) return
     inflight.current?.abort()
     const ctrl = new AbortController()
     inflight.current = ctrl
     hush()
+    busyRef.current = true
     setBusy(true)
     setError('')
     setAnswer('')
@@ -56,6 +59,7 @@ export function AskPanel({
     } finally {
       if (inflight.current === ctrl) {
         inflight.current = null
+        busyRef.current = false
         setBusy(false)
       }
     }

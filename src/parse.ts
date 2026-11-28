@@ -87,11 +87,31 @@ export async function postJson<T>(
   label: string,
   opts: { signal?: AbortSignal; unreachable?: string } = {},
 ): Promise<T> {
+  // A caller's own cancel (Cook Mode's Ask closing) aborts the same request,
+  // body read included. One already cancelled sends nothing.
+  const cancelled = () => new DOMException('The request was cancelled.', 'AbortError')
+  if (opts.signal?.aborted) throw cancelled()
   const ctrl = new AbortController()
-  const timer = setTimeout(() => ctrl.abort(), 45_000)
-  // A caller's own cancel (Cook Mode's Ask closing) aborts the same request.
   const cancel = () => ctrl.abort()
   opts.signal?.addEventListener('abort', cancel)
+  try {
+    return await sendJson<T>(path, body, label, ctrl, opts.unreachable, () => {
+      if (opts.signal?.aborted) throw cancelled()
+    })
+  } finally {
+    opts.signal?.removeEventListener('abort', cancel)
+  }
+}
+
+async function sendJson<T>(
+  path: string,
+  body: unknown,
+  label: string,
+  ctrl: AbortController,
+  unreachable: string | undefined,
+  checkCancelled: () => void,
+): Promise<T> {
+  const timer = setTimeout(() => ctrl.abort(), 45_000)
   let res: Response
   try {
     res = await fetch(`${PARSE_URL}${path}`, {
@@ -105,19 +125,19 @@ export async function postJson<T>(
       signal: ctrl.signal,
     })
   } catch (e) {
-    if (opts.signal?.aborted) throw e
+    checkCancelled()
     if (e instanceof DOMException && e.name === 'AbortError') {
       throw new Error(`${label} timed out. Check your connection and try again.`)
     }
     // fetch rejects (TypeError "Failed to fetch") when the server is
     // unreachable. Since the move off the tailnet this is an ordinary
     // connectivity problem, not "Tailscale is off".
-    throw new Error(opts.unreachable ?? "Can't reach the parser. Check your connection and try again.")
+    throw new Error(unreachable ?? "Can't reach the parser. Check your connection and try again.")
   } finally {
     clearTimeout(timer)
-    opts.signal?.removeEventListener('abort', cancel)
   }
   const data = await res.json().catch(() => ({}))
+  checkCancelled()
   // 401 and 403 are different problems: one is "you are signed out", the other
   // is "you are signed in but nobody has given you this app". Sending someone
   // to the wrong fix wastes their time.

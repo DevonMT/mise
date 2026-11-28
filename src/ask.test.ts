@@ -145,6 +145,35 @@ test('a cancelled question rejects quietly, without a timeout sentence', async (
   }
 })
 
+test('an already-cancelled question sends nothing, and a cancel during the body read still rejects', async () => {
+  const real = globalThis.fetch
+  let calls = 0
+  try {
+    globalThis.fetch = (async () => {
+      calls++
+      return new Response('{}', { status: 200 })
+    }) as typeof fetch
+    const done = new AbortController()
+    done.abort()
+    await assert.rejects(askAboutStep(askContext(bacon, 'oven', 1, new Set(), [], 0), 'q', done.signal), (e: Error) => e.name === 'AbortError')
+    assert.equal(calls, 0)
+
+    const ctrl = new AbortController()
+    globalThis.fetch = (async () => {
+      const res = new Response(JSON.stringify({ answer: 'late' }), { status: 200 })
+      const json = res.json.bind(res)
+      res.json = async () => {
+        ctrl.abort()
+        return json()
+      }
+      return res
+    }) as typeof fetch
+    await assert.rejects(askAboutStep(askContext(bacon, 'oven', 1, new Set(), [], 0), 'q', ctrl.signal), (e: Error) => e.name === 'AbortError')
+  } finally {
+    globalThis.fetch = real
+  }
+})
+
 test('voice errors say what happened and what to do; a deliberate stop says nothing', () => {
   assert.equal(listenError('aborted'), null)
   assert.match(listenError('not-allowed')!, /microphone/)
