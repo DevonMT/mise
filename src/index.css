@@ -3491,6 +3491,17 @@
 .cook-step-line:last-child {
   border-bottom: none;
 }
+.cook-step-line.off .cook-amt,
+.cook-step-line.off .cook-name {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.cook-left {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
 .cook-scale-note {
   color: var(--muted);
   margin: 0 0 12px;

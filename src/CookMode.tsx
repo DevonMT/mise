@@ -290,7 +290,7 @@ export function CookMode({
                 <h3 className="cook-group" id="cook-opt-head">
                   Optional
                 </h3>
-                <p className="cook-lead">Tap to include. Included ones get ticked off like the rest.</p>
+                <p className="cook-lead">Tap to include. Steps mark the ones you leave out.</p>
                 <div className="cook-gather">
                   {optional.map(({ ing, i }) => {
                     const on = includeOptional.has(i)
@@ -354,13 +354,16 @@ export function CookMode({
                 <ul className="cook-step-lines" aria-label="Ingredients in this step">
                   {named.map((i) => {
                     const ing = view.ingredients[i]
+                    // An optional the cook left out: the step still names it.
+                    const left = ing.optional && !includeOptional.has(i)
                     return (
-                      <li key={i} className="cook-step-line">
+                      <li key={i} className={left ? 'cook-step-line off' : 'cook-step-line'}>
                         <span className="cook-amt">
                           {ing.amountEstimated && amount(ing.quantity, ing.unit) ? '≈ ' : ''}
                           {amount(ing.quantity, ing.unit, ing.quantityMax)}
                         </span>
                         <span className="cook-name">{ing.displayName}</span>
+                        {left && <span className="cook-left">Left Out</span>}
                       </li>
                     )
                   })}
