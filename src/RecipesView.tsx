@@ -47,7 +47,8 @@ export function RecipesView({
   /** The grocery list the ingredients actually landed on — may not be the one
    *  you were standing on, so the caller switches you to it. */
   onAdded: (listId: number, skipped: Skipped[]) => void
-  onToast: (msg: string) => void
+  /** With `undo`, the toast offers Undo (App's showToast). */
+  onToast: (msg: string, undo?: () => void) => void
 }) {
   const aiOn = useAiEnabled()
   const recipes =
@@ -145,7 +146,8 @@ function RecipeDetail({
   activeListId: number
   onBack: () => void
   onDone: (listId: number, skipped: Skipped[]) => void
-  onToast: (msg: string) => void
+  /** With `undo`, the toast offers Undo (App's showToast). */
+  onToast: (msg: string, undo?: () => void) => void
 }) {
   const base = recipe.servings || 0
   const [n, setN] = useState(base || 1)
@@ -244,11 +246,18 @@ ${url}`)
     }
   }
 
+  // Delete with Undo, like everything else in Mise (#1034), not the browser's
+  // confirm(). Undo puts the same row back (same uid), stamped now, so it wins
+  // over its own delete on every device, as an item's Undo does.
   const remove = async () => {
-    if (confirm(`Delete “${recipe.title}” from your recipes?`)) {
-      await db.recipes.delete(recipe.id!)
-      onBack()
-    }
+    const row = recipe.id != null ? await db.recipes.get(recipe.id) : undefined
+    if (!row) return
+    await db.recipes.delete(row.id!)
+    onBack()
+    onToast(`Deleted “${row.title}”.`, async () => {
+      if (!(await db.recipes.get(row.id!))) await db.recipes.add(row)
+      onToast(`Put “${row.title}” back.`)
+    })
   }
 
   // The recipe's own words, range and all: "2 to 3 soup cans" (#811).
