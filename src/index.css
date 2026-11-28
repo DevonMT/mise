@@ -3536,11 +3536,6 @@
 .fullview.cook-mode {
   z-index: 60;
 }
-/* The close button at arm's length (#1034): 48px, not the 38px detail back. */
-.cook-mode .fullview-head .icon-back {
-  width: 48px;
-  height: 48px;
-}
 /* Where the cook is, out of the crowded head; opens the step list (#1034). */
 .cook-where {
   display: inline-flex;
