@@ -1,4 +1,4 @@
-import { db, canonicalize, type Recipe, type Item, type RecipeIngredient } from './db'
+import { db, canonicalize, newUid, type Recipe, type Item, type RecipeIngredient } from './db'
 import { addItem, fallsOn, startOfDay, type NewItem } from './list'
 import { buyLine, type BuyPlan } from './buy'
 import { getInStockKeys } from './lists'
@@ -149,7 +149,9 @@ export async function standardizeRecipe(recipe: Recipe, ai: boolean): Promise<St
       const filled = was.map(fillFromTable)
       if (changedCount(was, filled) === 0) return
       const patch = withAllLines(now, filled)
-      if (patch) await db.recipes.update(recipe.id!, { ...patch, updatedAt: (now.updatedAt ?? 0) + 1 })
+      // keepingStamps skips the hook that mints a uid, so a recipe made before
+      // sync existed gets one here, as any other write would give it.
+      if (patch) await db.recipes.update(recipe.id!, { ...patch, uid: now.uid ?? newUid(), updatedAt: (now.updatedAt ?? 0) + 1 })
     })
   }
   await save()

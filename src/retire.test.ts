@@ -301,3 +301,13 @@ test('the table fill on recipe open is stamped one past the recipe, not now', as
   assert.equal(now.ingredients[0].sizeAmount, 15)
   assert.equal(now.updatedAt, 1001)
 })
+
+test('the table fill gives a recipe with no uid one, as any write would', async () => {
+  const { standardizeRecipe } = await import('./recipes')
+  const id = await keepingStamps([db.recipes], () => db.recipes.add({ title: 'Old Beans', servings: 4, createdAt: 1, ingredients: [
+    { displayName: 'kidney beans', canonicalKey: 'kidney beans', section: 'pantry', quantity: 1, unit: 'can' },
+  ] }))
+  assert.equal((await db.recipes.get(id))!.uid, undefined)
+  await standardizeRecipe((await db.recipes.get(id))!, false)
+  assert.ok((await db.recipes.get(id))!.uid)
+})
