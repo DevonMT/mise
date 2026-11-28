@@ -539,6 +539,35 @@ export function CookMode({
           <>
             {method && <p className="cook-method-on">{method.name}</p>}
             <p className="cook-step">{steps[at - 1]}</p>
+            {findDurations(steps[at - 1]).map((d) => {
+              const t = timers.find((x) => x.key === timerKey(at, d) && !x.done)
+              return t ? (
+                <div key={t.key} className="cook-timer on">
+                  <span className="cook-clock" role="timer">
+                    {formatLeft(t.endsAt - now)}
+                  </span>
+                  <span className="cook-timer-note">{t.mark ? `left until ${d.label} in` : `left of ${d.label}`}</span>
+                  <button className="cook-timer-btn" onClick={() => remove(t.key)}>
+                    Cancel Timer
+                  </button>
+                </div>
+              ) : (
+                <div key={d.ms} className="cook-timer">
+                  <button className="cook-timer-start" onClick={() => start(at, d)}>
+                    Start Timer
+                  </button>
+                  <span className="cook-timer-note">
+                    {d.mark
+                      ? clock
+                        ? `${d.label} in, counted from the step ${clock.step} timer`
+                        : `${d.label} in. Start it when the food goes in.`
+                      : d.range
+                        ? `${d.label}, the low end of ${d.range}`
+                        : d.label}
+                  </span>
+                </div>
+              )
+            })}
             {(() => {
               // The lines this step names, at the chosen servings (#1034).
               const named = linesInStep(steps[at - 1], view.ingredients)
@@ -571,35 +600,6 @@ export function CookMode({
                   : `one batch. You're making ×${kitchenNumber(factor)}.`}
               </p>
             )}
-            {findDurations(steps[at - 1]).map((d) => {
-              const t = timers.find((x) => x.key === timerKey(at, d) && !x.done)
-              return t ? (
-                <div key={t.key} className="cook-timer on">
-                  <span className="cook-clock" role="timer">
-                    {formatLeft(t.endsAt - now)}
-                  </span>
-                  <span className="cook-timer-note">{t.mark ? `left until ${d.label} in` : `left of ${d.label}`}</span>
-                  <button className="cook-timer-btn" onClick={() => remove(t.key)}>
-                    Cancel Timer
-                  </button>
-                </div>
-              ) : (
-                <div key={d.ms} className="cook-timer">
-                  <button className="cook-timer-start" onClick={() => start(at, d)}>
-                    Start Timer
-                  </button>
-                  <span className="cook-timer-note">
-                    {d.mark
-                      ? clock
-                        ? `${d.label} in, counted from the step ${clock.step} timer`
-                        : `${d.label} in. Start it when the food goes in.`
-                      : d.range
-                        ? `${d.label}, the low end of ${d.range}`
-                        : d.label}
-                  </span>
-                </div>
-              )
-            })}
             {/* Open on the last step: that's where "how do I know it's done" lives. */}
             {tipsBlock(at === steps.length)}
             {at < steps.length && <p className="cook-next">Next: {lead(steps[at])}</p>}

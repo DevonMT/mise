@@ -1481,7 +1481,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin: 4px 0 12px;
+  margin: 12px 0;
 }
 /* The Buy line opens its other sizes; it reads as text with a small chevron. */
 .buy-toggle {
@@ -3602,7 +3602,7 @@
 /* The lines a step names, at the chosen servings (#1034). */
 .cook-step-lines {
   list-style: none;
-  margin: 4px 0 12px;
+  margin: 12px 0;
   padding: 0;
   border: 1px solid var(--line);
   border-radius: 14px;
@@ -4002,7 +4002,7 @@
 
 /* ---- Match My Names (#812): approval cards in recipe detail ---- */
 .mn-sub {
-  margin: 4px 0 12px;
+  margin: 12px 0;
   color: var(--muted);
   font-size: 0.9rem;
 }
@@ -4062,7 +4062,7 @@
 /* Split Steps (#1002): each proposed cut as a card, ticked by default, the
    step as it is above the steps it becomes. */
 .ss-sub {
-  margin: 4px 0 12px;
+  margin: 12px 0;
   color: var(--muted);
   font-size: 0.9rem;
 }
