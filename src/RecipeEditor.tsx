@@ -226,14 +226,16 @@ export function RecipeEditor({ recipe, onClose }: { recipe: Recipe; onClose: () 
             </option>
           ))}
         </select>
-        <button
-          className={r.optional ? 'ed-opt on' : 'ed-opt'}
-          onClick={() => patch({ optional: !r.optional || undefined })}
-          aria-pressed={!!r.optional}
-          title={r.optional ? 'Make this a main ingredient' : 'Make this optional'}
-        >
-          {r.optional ? 'optional' : 'main'}
-        </button>
+        {/* A checkbox that says what it is: the old toggle's label was its state
+            in lowercase ("main" / "optional") and read as a tag (#1034). */}
+        <label className="ed-opt">
+          <input
+            type="checkbox"
+            checked={!!r.optional}
+            onChange={(e) => patch({ optional: e.target.checked || undefined })}
+          />
+          Optional
+        </label>
         <button
           className="ed-del"
           onClick={() => update((rs) => rs.filter((x) => x.key !== r.key))}

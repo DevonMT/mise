@@ -3187,18 +3187,20 @@
 .ed-opt {
   grid-area: act;
   justify-self: start;
-  padding: 6px 12px;
-  border-radius: 999px;
-  border: 1.5px solid var(--line);
-  font-size: 0.85rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  font-size: 0.9rem;
   font-weight: 600;
-  color: var(--muted);
-  background: transparent;
-}
-.ed-opt.on {
-  background: var(--accent-soft);
-  border-color: var(--accent);
   color: var(--ink);
+  cursor: pointer;
+}
+.ed-opt input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--accent);
 }
 .ed-del {
   grid-area: act;
