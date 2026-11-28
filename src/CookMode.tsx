@@ -482,7 +482,8 @@ export function CookMode({
                 {mixed.length > 0 && (
                   <p className="cook-split-note">
                     {mixed.length === 1 ? 'Step' : 'Steps'} {listOf(mixed.map((i) => i + 1))}{' '}
-                    {mixed.length === 1 ? 'has a wait' : 'have waits'} mixed in with other work.
+                    {mixed.length === 1 ? 'has a wait inside it' : 'have waits inside them'}. Split Steps gives each wait
+                    its own step and timer.
                   </p>
                 )}
                 <button className="ghost cook-split-btn" onClick={() => setSplitting(view.instructions ?? '')}>
@@ -591,7 +592,7 @@ export function CookMode({
           </button>
         ) : (
           <button className="primary" onClick={finish}>
-            Done
+            Finish Cooking
           </button>
         )}
       </div>
