@@ -120,8 +120,8 @@
   letter-spacing: -0.03em;
 }
 .icon-btn {
-  width: 42px;
-  height: 42px;
+  width: var(--tap);
+  height: var(--tap);
   border-radius: 13px;
   color: var(--ink);
   display: flex;
@@ -1305,7 +1305,7 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 38px;
+  height: var(--tap);
   padding: 0 16px 0 12px;
   border-radius: 12px;
   background: var(--accent);
@@ -1389,8 +1389,8 @@
 }
 .icon-back {
   flex: 0 0 auto;
-  width: 38px;
-  height: 38px;
+  width: var(--tap);
+  height: var(--tap);
   border-radius: 11px;
   font-size: 1.6rem;
   line-height: 1;
@@ -1411,10 +1411,21 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Beside three 44px buttons a phone cut "Oven Bacon, Three Ways" to "Oven
+   Bacon, Three W…": a recipe's name wraps to a second line instead (#1035). */
+.detail-head .detail-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.2;
+}
 .icon-share {
   flex: 0 0 auto;
-  width: 38px;
-  height: 38px;
+  width: var(--tap);
+  height: var(--tap);
   border-radius: 11px;
   font-size: 1.2rem;
   font-weight: 800;
@@ -2492,6 +2503,8 @@
    list you scan, not an article, and type that grows with the viewport past a
    point just wastes the width the grid below is there to use. */
 :root {
+  /* The smallest thing a finger is asked to hit (#1035). */
+  --tap: 44px;
   --step-row: clamp(1rem, 0.97rem + 0.14vw, 1.06rem);
   --step-head: clamp(0.72rem, 0.7rem + 0.08vw, 0.76rem);
   --rail: 232px;
