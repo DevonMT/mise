@@ -404,6 +404,28 @@
   background: var(--accent-soft);
 }
 
+/* A phone on its side (812x375): the estate bar, this page's top bar and the
+   bottom nav took 199px of 375 and left a list about 170px tall (#1035). The
+   top bar and the nav go slim (icon beside label, 48px); every target stays
+   44px. */
+@media (max-height: 520px) and (orientation: landscape) {
+  :root {
+    --nav-h: 48px;
+  }
+  .topbar {
+    padding-block: var(--space-1);
+    padding-top: max(var(--space-1), env(safe-area-inset-top, 0px));
+  }
+  .navbtn {
+    flex-direction: row;
+    gap: var(--space-2);
+    font-size: 0.8rem;
+  }
+  .navbtn-icon {
+    padding: 2px 8px;
+  }
+}
+
 /* ---- Undo toast ---- */
 .toast {
   position: fixed;
