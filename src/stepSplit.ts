@@ -18,22 +18,58 @@ import { findDurations } from './cookTimer'
  * it before anything is saved.
  */
 
+/** A step label at the start of a line: "1. ", "2) ". Never "1.5 cups". */
+const LINE_LABEL = /^\s*(\d{1,2})[.)](?!\d)\s*/
+/** A label-shaped "N. " inside a paragraph, before a capital letter. */
+const INLINE_LABEL = /(^|\s)(\d{1,2})[.)]\s+(?=["'“(]?\p{Lu})/gu
+
+/**
+ * Steps and the labels taken off them. A label is only taken when it carries
+ * on the count (the next number, or 1 to start a new section): "12. Roll
+ * each" after step 2 is the recipe's 12, not a step number, and stays text.
+ * In one paragraph, labels count only from a "1." at its very start, so
+ * "Divide the dough into 12. Roll each" is one step with its 12.
+ */
+function parseSteps(text: string | undefined): { steps: string[]; labels: string[] } {
+  if (!text?.trim()) return { steps: [], labels: [] }
+  const lines = text.split(/\n+/).filter((l) => l.trim())
+  if (lines.length === 1) {
+    const line = lines[0].trim()
+    const cuts: Array<{ at: number; end: number; n: string }> = []
+    let want = 1
+    for (const m of line.matchAll(INLINE_LABEL)) {
+      if (+m[2] !== want || (want === 1 && m.index !== 0)) continue
+      cuts.push({ at: m.index + m[1].length, end: m.index + m[0].length, n: m[2] })
+      want++
+    }
+    if (cuts.length >= 2) {
+      const steps = cuts.map((c, i) => line.slice(c.end, cuts[i + 1]?.at ?? line.length).trim()).filter(Boolean)
+      return { steps, labels: cuts.map((c) => c.n) }
+    }
+  }
+  const labels: string[] = []
+  let last = 0
+  const steps = lines.map((l) => {
+    const m = LINE_LABEL.exec(l)
+    if (m && (+m[1] === last + 1 || +m[1] === 1)) {
+      last = +m[1]
+      labels.push(m[1])
+      return l.slice(m[0].length).trim()
+    }
+    return l.trim()
+  })
+  return { steps: steps.filter(Boolean), labels }
+}
+
 /** Steps as Cook Mode shows them. Captured instructions are one string,
- *  usually "1. … \n2. …", sometimes one paragraph with the numbers inline.
- *  A step number needs a space after it, so "1.5 cups milk" keeps its 1. */
+ *  usually "1. … \n2. …", sometimes one paragraph with the numbers inline. */
 export function splitSteps(text: string | undefined): string[] {
-  if (!text?.trim()) return []
-  let parts = text.split(/\n+/)
-  if (parts.length === 1) parts = text.split(/\s(?=\d{1,2}[.)]\s)/)
-  return parts.map((p) => p.replace(/^\s*\d{1,2}[.)](?!\d)\s*/, '').trim()).filter(Boolean)
+  return parseSteps(text).steps
 }
 
 /** Whether the text numbers its steps ("1. …"), so a rewrite keeps that look. */
 export function isNumbered(text: string | undefined): boolean {
-  const lines = (text ?? '').split(/\n+/).filter((l) => l.trim())
-  if (!lines.length) return false
-  // One paragraph with the numbers inline ("1. Brown. 2. Simmer.") counts too.
-  return /^\s*\d{1,2}[.)](?!\d)\s/.test(lines[0]) || (lines.length === 1 && splitSteps(text).length > 1)
+  return parseSteps(text).labels.length > 0
 }
 
 /** Steps back into one text: numbered lines, or plain lines. */
@@ -43,11 +79,28 @@ export function stepsText(steps: string[], numbered: boolean): string {
 
 /* ---------- The gate ---------- */
 
-const FRACTION = '¼½¾⅓⅔⅛⅜⅝⅞'
-// Words, numbers ("1.5", "1/2", "1½", "½"), a degree mark ("°F"), and the
-// punctuation that ends a clause (so a number's unit is never read across it).
+const FRACTION = '¼½¾⅓⅔⅛⅜⅝⅞⅕⅖⅗⅘⅙⅚⅐⅑⅒'
+/** Every number as written, by a plain rule: ASCII digits with their
+ *  decimals and fractions, vulgar fractions, and any other digit (\p{N}). */
+const NUMBERS = new RegExp(String.raw`\d+(?:[.,/]\d+)*[${FRACTION}]?|[${FRACTION}]|\p{N}+`, 'gu')
+const numbersIn = (s: string) => (s.match(NUMBERS) ?? []).sort()
+const sameList = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i])
+
+/**
+ * Whether the steps can be written back without losing a number: every
+ * number in the text is either in a step or one of the step labels taken
+ * off. A rewrite of text that fails this is never offered or saved.
+ */
+export function rewritable(text: string): boolean {
+  const { steps, labels } = parseSteps(text)
+  return sameList(numbersIn(text), [...numbersIn(steps.join('\n')), ...labels].sort())
+}
+
+// Words, numbers ("1.5", "1/2", "1½", "½", "⅙", any other digit), a degree
+// mark ("°F"), and the punctuation that ends a clause (so a number's unit is
+// never read across it).
 const TOKEN = new RegExp(
-  String.raw`(\d+(?:[.,]\d+)?(?:\/\d+)?[${FRACTION}]?|[${FRACTION}])|(°\s?\p{L}?)|(\p{L}+(?:['’]\p{L}+)*)|([.;:!?,])`,
+  String.raw`(\d+(?:[.,]\d+)?(?:\/\d+)?[${FRACTION}]?|[${FRACTION}]|\p{N}+)|(°\s?\p{L}?)|(\p{L}+(?:['’]\p{L}+)*)|([.;:!?,])`,
   'giu',
 )
 const NUMBER_WORDS = new Set([
@@ -56,29 +109,38 @@ const NUMBER_WORDS = new Set([
 ])
 /** Joining words a cut may drop ("…, then add" becomes "Add"). */
 const DROPPABLE = new Set(['and', 'then', 'meanwhile', 'also', 'next', 'while'])
-/** Words a part may add, at most, on average: "While it simmers," is three. */
+/** Words one part may add, at most: "While it simmers," is three. */
 const ADDED_PER_PART = 4
-/** Words that turn an instruction around: never added, only kept. */
-const NEGATING = new Set(['not', 'no', 'never', "don't", 'don’t', 'dont', 'without', 'avoid'])
+/** What a part may add besides words already in its step: a short lead such
+ *  as "While it simmers," or "During that,". Nothing that is an instruction. */
+const LEAD = ['while', 'as', 'meanwhile', 'it', 'its', 'the', 'they', 'them', 'this', 'that', 'these', 'those', 'is', 'are', 'during', 'until', 'when', 'still']
+/** Words that turn an instruction around: never more of them than the step had. */
+const NEGATING = new Set([
+  'not', 'no', 'never', 'without', 'avoid', 'skip', 'stop', 'unless', 'instead', 'cannot',
+  "don't", "can't", "won't", "shouldn't", "doesn't", "mustn't", 'dont', 'cant', 'wont', 'shouldnt',
+])
 
 interface Tokens {
   words: string[]
-  /** Each number with the token right after it in the same clause: "20 minutes", "350 °f". */
+  /** Each number with the token right after it in the same clause: "20 minutes", "350 °f", "1 T". */
   amounts: string[]
 }
 
 function tokens(text: string): Tokens {
   const words: string[] = []
   const amounts: string[] = []
-  const all = [...text.toLowerCase().matchAll(TOKEN)]
+  const all = [...text.matchAll(TOKEN)]
+  const raw = (m: RegExpMatchArray) => (m[1] ?? m[2] ?? m[3]).replace(/\s/g, '')
   all.forEach((m, n) => {
     if (m[4]) return
-    const t = (m[1] ?? m[2] ?? m[3]).replace(/\s/g, '')
+    const t = raw(m).toLowerCase().replace(/’/g, "'")
     words.push(t)
     if (m[1] || NUMBER_WORDS.has(t)) {
       const next = all[n + 1]
-      const after = next && !next[4] ? (next[1] ?? next[2] ?? next[3]).replace(/\s/g, '') : ''
-      amounts.push(`${t} ${after}`)
+      const after = next && !next[4] ? raw(next) : ''
+      // A unit of one or two letters keeps its case: "1 T" is a tablespoon,
+      // "1 t" a teaspoon. Longer words don't ("20 Minutes" is "20 minutes").
+      amounts.push(`${t} ${/^\p{L}{1,2}$/u.test(after) ? after : after.toLowerCase()}`)
     }
   })
   return { words, amounts }
@@ -86,7 +148,8 @@ function tokens(text: string): Tokens {
 
 /** A crude stem, so "simmers" and "simmering" count as "simmer". Numbers
  *  are compared exactly, in `amounts`, never through this. */
-const stem = (w: string) => (/^\d/.test(w) || w.length <= 3 ? w : w.replace(/(?:ing|ed|es|e|s)$/, ''))
+const stem = (w: string) => (/^\p{N}/u.test(w) || w.length <= 3 ? w : w.replace(/(?:ing|ed|es|e|s)$/, ''))
+const LEAD_STEMS = new Set(LEAD.map(stem))
 
 function counts(ws: string[]): Map<string, number> {
   const m = new Map<string, number>()
@@ -98,41 +161,53 @@ function counts(ws: string[]): Map<string, number> {
  * Does `parts` say everything `original` says?
  * - Every amount, temperature, time, size and count is still there, each with
  *   the same word after it ("20 minutes" stays "20 minutes", never "20
- *   seconds" or "2 minutes"), and no new one appears.
+ *   seconds" or "2 minutes"; "1 T" never becomes "1 t"), and no new one appears.
  * - Every word of the original is still there (a joining word such as "and"
  *   or "then" may go at a cut), so no instruction is dropped.
  * - Those words are still in the same order, so no action is moved ahead of
  *   another and no two things trade places ("the salt and the sugar").
- * - Only a few words are added (a lead like "While it simmers,"), and never
- *   one that turns an instruction around ("not", "never").
+ * - Each part adds at most a few words, and only a lead ("While it simmers,"):
+ *   words from LEAD or already in the step. Never more "not", "never",
+ *   "skip"... than the step had.
  */
 export function keepsEverything(original: string, parts: string[]): boolean {
   const before = tokens(original)
   const after = parts.map(tokens)
-  const amountsAfter = after.flatMap((t) => t.amounts)
-  const a = counts(before.amounts)
-  const b = counts(amountsAfter)
-  if (a.size !== b.size) return false
-  for (const [k, n] of a) if (b.get(k) !== n) return false
+  if (!sameList([...before.amounts].sort(), after.flatMap((t) => t.amounts).sort())) return false
 
-  const need = counts(before.words.filter((w) => !DROPPABLE.has(w)).map(stem))
   const had = counts(before.words.map(stem))
   const have = counts(after.flatMap((t) => t.words).map(stem))
-  for (const [w, n] of need) if ((have.get(w) ?? 0) < n) return false
+  const kept = before.words.filter((w) => !DROPPABLE.has(w)).map(stem)
+  for (const [w, n] of counts(kept)) if ((have.get(w) ?? 0) < n) return false
 
   // In order: the original's kept words, read through the parts end to end,
   // with added words allowed in between.
   const flat = after.flatMap((t) => t.words).map(stem)
   let at = 0
-  for (const w of before.words.filter((x) => !DROPPABLE.has(x)).map(stem)) {
+  for (const w of kept) {
     while (at < flat.length && flat[at] !== w) at++
     if (at++ >= flat.length) return false
   }
 
-  for (const w of NEGATING) if ((have.get(w) ?? 0) > (had.get(w) ?? 0)) return false
+  const rawHad = counts(before.words)
+  const rawHave = counts(after.flatMap((t) => t.words))
+  for (const w of NEGATING) if ((rawHave.get(w) ?? 0) > (rawHad.get(w) ?? 0)) return false
 
-  const extra = [...have].reduce((sum, [w, n]) => sum + Math.max(0, n - (had.get(w) ?? 0)), 0)
-  return extra <= ADDED_PER_PART * parts.length
+  // What each part adds beyond the step's own words, part by part.
+  const left = new Map(had)
+  for (const t of after) {
+    let added = 0
+    for (const w of t.words.map(stem)) {
+      const n = left.get(w) ?? 0
+      if (n > 0) {
+        left.set(w, n - 1)
+        continue
+      }
+      if (!LEAD_STEMS.has(w) && !had.has(w)) return false
+      if (++added > ADDED_PER_PART) return false
+    }
+  }
+  return true
 }
 
 /* ---------- The plain split (no AI) ---------- */
@@ -232,7 +307,12 @@ export function planChanges(steps: string[], proposals: unknown): SplitPlan {
     if (seen.has(index)) continue
     seen.add(index)
     if (!Array.isArray(parts)) continue
-    const after = parts.filter((x): x is string => typeof x === 'string').map((x) => x.trim()).filter(Boolean)
+    // One line each, and a part with no letter or number in it ("." or "-")
+    // is not a step: dropped before anything is counted.
+    const after = parts
+      .filter((x): x is string => typeof x === 'string')
+      .map((x) => x.replace(/\s+/g, ' ').trim())
+      .filter((x) => /[\p{L}\p{N}]/u.test(x))
     if (after.length < 2) continue
     // Two or more parts is a change even when the words are the same: the
     // cut is the point.
@@ -262,18 +342,22 @@ export function applyChanges(text: string, changes: StepChange[]): string {
     // Only a change made from this very step: a stale one is never applied.
     return c && c.before === s ? c.after : [s]
   })
+  // Last guard: the new steps carry every number the old ones did, and the
+  // text could be read back cleanly. Otherwise the text stays as it was.
+  if (!rewritable(text) || !sameList(numbersIn(out.join('\n')), numbersIn(steps.join('\n')))) return text
   return stepsText(out, isNumbered(text))
 }
 
 /**
- * The model's plan, with the plain split standing in for any step whose model
- * split the gate refused: that step still gets its sentence-break cut, if it
- * has one, instead of none. `kept` is then only the steps with no cut at all;
- * `plainFor` names the ones cut the plain way.
+ * The model's plan, with the plain split standing in for every step that has
+ * no model cut: one the model left alone or never saw (a capped request), and
+ * one whose model cut the gate refused. `kept` is then only refused steps with
+ * no plain cut either; `plainFor` names the refused ones cut the plain way.
  */
 export function withFallback(model: SplitPlan, plain: SplitPlan): SplitPlan & { plainFor: number[] } {
-  const stand = plain.changes.filter((c) => model.kept.includes(c.index))
-  const plainFor = stand.map((c) => c.index)
+  const cut = new Set(model.changes.map((c) => c.index))
+  const stand = plain.changes.filter((c) => !cut.has(c.index))
+  const plainFor = stand.map((c) => c.index).filter((i) => model.kept.includes(i))
   return {
     changes: [...model.changes, ...stand].sort((a, b) => a.index - b.index),
     kept: model.kept.filter((i) => !plainFor.includes(i)),

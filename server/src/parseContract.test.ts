@@ -183,3 +183,8 @@ test('parse asks for one action per step with each wait on its own', () => {
   assert.match(SYSTEM_PROMPT, /A wait \(bake, simmer/)
   assert.match(SYSTEM_PROMPT, /copied exactly/)
 })
+
+test('split-steps asks back only for the steps the model cut (architect 7)', () => {
+  assert.match(SPLIT_SYSTEM, /Return an entry only for each step you cut/)
+  assert.doesNotMatch(SPLIT_SYSTEM, /one entry per step you were given/)
+})

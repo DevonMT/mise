@@ -4,7 +4,7 @@ import { Icon } from './Icon'
 import { useBackLayer } from './back'
 import { useAiEnabled } from './edition'
 import { splitStepsAi } from './parse'
-import { applyChanges, plainPlan, planChanges, splitSteps, withFallback, type SplitPlan } from './stepSplit'
+import { applyChanges, plainPlan, planChanges, rewritable, splitSteps, withFallback, type SplitPlan } from './stepSplit'
 
 /**
  * Split Steps (#1002): the proposed cuts, step by step, for the cook to take
@@ -15,6 +15,13 @@ import { applyChanges, plainPlan, planChanges, splitSteps, withFallback, type Sp
  * reached) the plain split does. Both went through `planChanges`, so a cut
  * that would lose or change an amount, time or word never shows up here.
  */
+/** An AI failure in words for the sheet. The server's own sentence when it
+ *  sent one; never a bare status code ("Split failed (404)"). */
+function aiError(e: unknown): string {
+  const m = e instanceof Error ? e.message : ''
+  return !m || /\(\d{3}\)\s*$/.test(m) ? "The AI isn't available right now." : m
+}
+
 export function SplitStepsSheet({
   title,
   text,
@@ -31,7 +38,15 @@ export function SplitStepsSheet({
 }) {
   useBackLayer(true, onClose)
   const ai = useAiEnabled()
-  const steps = useMemo(() => splitSteps(text), [text])
+  // The steps as they were when the sheet opened. Accepting in the editor
+  // changes the draft (and so `text`) before the sheet closes; reading the
+  // live prop would re-plan, and with AI on, pay for a second call.
+  const [frozen] = useState(text)
+  const [asTitle] = useState(title)
+  // A paragraph whose step numbers can't be told from its amounts is left
+  // alone: rewriting it could lose a number (#1002 review).
+  const safe = useMemo(() => rewritable(frozen), [frozen])
+  const steps = useMemo(() => (safe ? splitSteps(frozen) : []), [frozen, safe])
   const plain = useMemo(() => plainPlan(steps), [steps])
   // The model's plan, or why there isn't one. Null while it is being asked.
   const [asked, setAsked] = useState<{ plan?: SplitPlan & { plainFor: number[] }; error?: string } | null>(null)
@@ -40,19 +55,21 @@ export function SplitStepsSheet({
   const [failed, setFailed] = useState('')
 
   useEffect(() => {
-    if (!ai) return
+    if (!ai || !steps.length) return
     let alive = true
-    splitStepsAi(title, steps).then(
-      // A step whose model split was refused gets the plain cut instead.
+    const stop = new AbortController()
+    splitStepsAi(asTitle, steps, stop.signal).then(
+      // Any step the model didn't cut, or whose cut was refused, gets the plain cut.
       (proposals) => alive && setAsked({ plan: withFallback(planChanges(steps, proposals), plainPlan(steps)) }),
-      (e: unknown) => alive && setAsked({ error: e instanceof Error ? e.message : String(e) }),
+      (e: unknown) => alive && setAsked({ error: aiError(e) }),
     )
     return () => {
       alive = false
+      stop.abort()
     }
-  }, [ai, title, steps])
+  }, [ai, steps, asTitle])
 
-  const loading = ai && asked === null
+  const loading = ai && steps.length > 0 && asked === null
   const plan: SplitPlan & { plainFor?: number[] } = ai && asked?.plan ? asked.plan : plain
   const nums = (is: number[]) => is.map((i) => i + 1).join(', ')
   const steps1 = (is: number[]) => `${is.length === 1 ? 'step' : 'steps'} ${nums(is)}`
@@ -67,7 +84,10 @@ export function SplitStepsSheet({
     setBusy(true)
     setFailed('')
     try {
-      await onUse(applyChanges(text, picked))
+      const next = applyChanges(frozen, picked)
+      // applyChanges hands the text back untouched when a number would go.
+      if (next === frozen) throw new Error("Mise couldn't make these cuts without losing a number, so the steps stay as written.")
+      await onUse(next)
       onClose()
     } catch (e) {
       setFailed(e instanceof Error ? e.message : String(e))
@@ -105,17 +125,23 @@ export function SplitStepsSheet({
           )}
           {!!plan.plainFor?.length && (
             <p className="ss-note">
-              The AI's split of {steps1(plan.plainFor)} changed an amount or left words out, so Mise cut{' '}
+              The AI's split of {steps1(plan.plainFor)} didn't keep the step's words, so Mise cut{' '}
               {plan.plainFor.length === 1 ? 'it' : 'them'} at sentence breaks only.
             </p>
           )}
           {plan.kept.length > 0 && (
             <p className="ss-note">
-              Kept {steps1(plan.kept)} as written: the split changed an amount or left words out.
+              Kept {steps1(plan.kept)} as written, because the split didn't keep the step's words.
+            </p>
+          )}
+          {!safe && (
+            <p className="ss-note">
+              Mise can't tell these step numbers from the amounts, so it left the steps as written. Put
+              each step on its own line to split them.
             </p>
           )}
           {plan.changes.length === 0 ? (
-            plan.kept.length === 0 && <p className="ss-empty">Nothing to split. Each step is already one action.</p>
+            safe && plan.kept.length === 0 && <p className="ss-empty">Nothing to split. Each step is already one action.</p>
           ) : (
             <ul className="ss-cards">
               {plan.changes.map((c) => {

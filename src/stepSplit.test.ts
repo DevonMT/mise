@@ -5,13 +5,13 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  applyChanges, hasWait, isNumbered, keepsEverything, plainParts, plainPlan, planChanges, splitSteps, stepsText, withFallback,
+  applyChanges, hasWait, isNumbered, keepsEverything, plainParts, plainPlan, planChanges, rewritable, splitSteps, stepsText, withFallback,
 } from './stepSplit'
 import { findDurations } from './cookTimer'
 
 /** Every number as written, read by a rule of its own (not stepSplit's
  *  tokenizer), so the survival test does not grade its own homework. */
-const numbers = (s: string) => (s.match(/\d+(?:[.,/]\d+)*[¼½¾⅓⅔⅛⅜⅝⅞]?|[¼½¾⅓⅔⅛⅜⅝⅞]/g) ?? []).sort()
+const numbers = (s: string) => (s.match(/\d+(?:[.,/]\d+)*[¼½¾⅓⅔⅛⅜⅝⅞⅕⅖⅗⅘⅙⅚⅐⅑⅒]?|[¼½¾⅓⅔⅛⅜⅝⅞⅕⅖⅗⅘⅙⅚⅐⅑⅒]/g) ?? []).sort()
 
 /** Real compound steps, the kind #1002 is about. */
 const COMPOUND = [
@@ -172,7 +172,9 @@ test('splitting twice changes nothing the second time', () => {
 })
 
 test('a step number needs a space, so 1.5 cups keeps its 1', () => {
-  assert.deepEqual(splitSteps('1.5 cups milk go in last.\n2. Stir.'), ['1.5 cups milk go in last.', 'Stir.'])
+  assert.deepEqual(splitSteps('1.5 cups milk go in last.\n1. Stir.'), ['1.5 cups milk go in last.', 'Stir.'])
+  // A "2." with no step 1 before it is the recipe's own text, kept whole.
+  assert.deepEqual(splitSteps('1.5 cups milk go in last.\n2. Stir.'), ['1.5 cups milk go in last.', '2. Stir.'])
   assert.equal(isNumbered('1.5 cups milk'), false)
 })
 
@@ -224,4 +226,67 @@ test('a time written "20 min." still ends its sentence, and a meanwhile keeps it
     plainParts('Roast 30 minutes. Meanwhile, cook the rice 15 minutes, then fluff it.'),
     ['Roast 30 minutes.', 'Meanwhile, cook the rice 15 minutes, then fluff it.'],
   )
+})
+
+/* ---------- Architect round 1 ---------- */
+
+test('a number ending a sentence is never read as a step label, so the 12 survives (architect 3)', () => {
+  const para = 'Brown beef. Divide dough into 12. Roll each and bake 10 minutes. Meanwhile, make icing.'
+  // No "1." at the start: one step, its 12 kept.
+  assert.deepEqual(splitSteps(para), [para])
+  assert.ok(rewritable(para))
+  const out = applyChanges(para, plainPlan(splitSteps(para)).changes)
+  assert.deepEqual(numbers(splitSteps(out).join(' ')), numbers(para))
+  assert.match(out, /into 12\./)
+
+  // Labelled, the 12 between labels 2 and 3 is text, not a label.
+  const labelled = '1. Brown beef. 2. Divide dough into 12. Roll each and bake 10 minutes. 3. Meanwhile, make icing.'
+  assert.deepEqual(splitSteps(labelled), [
+    'Brown beef.',
+    'Divide dough into 12. Roll each and bake 10 minutes.',
+    'Meanwhile, make icing.',
+  ])
+  const split = applyChanges(labelled, plainPlan(splitSteps(labelled)).changes)
+  assert.equal(split, '1. Brown beef.\n2. Divide dough into 12.\n3. Roll each and bake 10 minutes.\n4. Meanwhile, make icing.')
+
+  // On its own line, "12. Roll" after step 2 is text too.
+  assert.deepEqual(splitSteps('1. Brown.\n2. Divide dough into\n12. Roll each.'), ['Brown.', 'Divide dough into', '12. Roll each.'])
+  // Sections may start again at 1.
+  assert.deepEqual(splitSteps('1. Sauce.\n2. Simmer.\n1. Pasta.\n2. Boil.'), ['Sauce.', 'Simmer.', 'Pasta.', 'Boil.'])
+})
+
+test('applyChanges never saves text that lost a number', () => {
+  const text = '1. Simmer 20 minutes; meanwhile chop.'
+  // A change that somehow lost its 20 (it never passes the gate; this is the last line).
+  assert.equal(applyChanges(text, [{ index: 0, before: 'Simmer 20 minutes; meanwhile chop.', after: ['Simmer.', 'Chop.'] }]), text)
+})
+
+test('the gate keeps T apart from t, reads every fraction and any digit, and drops empty parts (architect 2)', () => {
+  assert.equal(keepsEverything('Add 1 T butter; simmer 5 minutes.', ['Add 1 t butter.', 'Simmer 5 minutes.']), false)
+  assert.ok(keepsEverything('Add 1 T butter; simmer 5 minutes.', ['Add 1 T butter.', 'Simmer 5 minutes.']))
+  assert.equal(keepsEverything('Add ⅙ cup oil; bake 5 minutes.', ['Add ⅕ cup oil.', 'Bake 5 minutes.']), false)
+  assert.equal(keepsEverything('Add ⅙ cup oil; bake 5 minutes.', ['Add cup oil.', 'Bake 5 minutes.']), false)
+  assert.equal(keepsEverything('Bake ٢٠ minutes; cool.', ['Bake ٣٠ minutes.', 'Cool.']), false)
+  // A "." part is no step: with it gone, one part is left, so no change.
+  assert.deepEqual(planChanges(['Simmer 20 minutes.'], [{ index: 0, parts: ['Simmer 20 minutes.', '.', '  - '] }]), { changes: [], kept: [] })
+})
+
+test('a part may add only a short lead, never a new instruction or a negation (architect 4)', () => {
+  assert.equal(keepsEverything('Simmer 20 minutes and serve.', ['Simmer 20 minutes.', 'Let it rest an hour.', 'Serve.']), false)
+  for (const neg of ["Don't stir.", "Can't stir.", 'Skip the stir.', 'Stop and stir.', 'Stir instead.', "Won't stir."]) {
+    assert.equal(keepsEverything('Simmer 20 minutes; stir.', ['Simmer 20 minutes.', neg]), false, neg)
+  }
+  assert.ok(keepsEverything('Simmer 20 minutes; meanwhile chop the onions.', ['Simmer 20 minutes.', 'While it simmers, chop the onions.']))
+  assert.ok(keepsEverything('Simmer 20 minutes; meanwhile chop the onions.', ['Simmer 20 minutes.', 'During this, chop the onions.']))
+})
+
+test('steps the model left alone or never saw still get the plain cut (architect 5)', () => {
+  const steps = ['Simmer 20 minutes; meanwhile chop the onions.', 'Bake 10 minutes. Cool on a rack.', 'Serve.']
+  // The model answered only step 2 (step 1 was past the cap, say).
+  const model = planChanges(steps, [{ index: 1, parts: ['Bake 10 minutes.', 'Cool on a rack.'] }])
+  const merged = withFallback(model, plainPlan(steps))
+  assert.deepEqual(merged.changes.map((c) => c.index), [0, 1])
+  // Nothing was refused, so no "the AI's split" note.
+  assert.deepEqual(merged.plainFor, [])
+  assert.deepEqual(merged.kept, [])
 })

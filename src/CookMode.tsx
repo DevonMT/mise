@@ -106,12 +106,14 @@ export function CookMode({
   // Saves the accepted split (#1002) into this method's steps alone, and only
   // if they are still what was split: a sync or another device may have
   // changed the recipe while the sheet was open.
-  const saveSplit = async (from: string, next: string) => {
-    const fresh = recipe.id != null ? await db.recipes.get(recipe.id) : undefined
-    const patch = fresh && (stepsOf(fresh, method?.id) ?? '') === from ? withSteps(fresh, method?.id, next) : null
-    if (!fresh || !patch) throw new Error('These steps changed while the split was open. Open Split Steps again.')
-    await db.recipes.update(fresh.id!, patch)
-  }
+  // Read, check and write in one transaction, so a sync can't land between.
+  const saveSplit = (from: string, next: string) =>
+    db.transaction('rw', db.recipes, async () => {
+      const fresh = recipe.id != null ? await db.recipes.get(recipe.id) : undefined
+      const patch = fresh && (stepsOf(fresh, method?.id) ?? '') === from ? withSteps(fresh, method?.id, next) : null
+      if (!fresh || !patch) throw new Error('These steps changed while the split was open. Open Split Steps again.')
+      await db.recipes.update(fresh.id!, patch)
+    })
 
   const choose = (id: string) => {
     if (id !== method?.id) {

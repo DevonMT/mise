@@ -81,9 +81,11 @@ export function fileToDataUrl(file: File): Promise<string> {
  * The endpoint lives on the mini behind the platform gateway; being signed in
  * is what authorises the call. Errors are phrased for a phone, not a console.
  */
-async function postJson<T>(path: string, body: unknown, label: string): Promise<T> {
+async function postJson<T>(path: string, body: unknown, label: string, opts: { signal?: AbortSignal } = {}): Promise<T> {
   const ctrl = new AbortController()
   const timer = setTimeout(() => ctrl.abort(), 45_000)
+  // The caller's own abort (a sheet closed mid-request) stops the fetch too.
+  opts.signal?.addEventListener('abort', () => ctrl.abort(), { once: true })
   let res: Response
   try {
     res = await fetch(`${PARSE_URL}${path}`, {
@@ -300,8 +302,8 @@ export async function refineItems(
  * is shown. Same door as every AI call; the caller only asks when the account
  * has AI (`useAiEnabled`).
  */
-export async function splitStepsAi(title: string, steps: string[]): Promise<unknown[]> {
+export async function splitStepsAi(title: string, steps: string[], signal?: AbortSignal): Promise<unknown[]> {
   if (!steps.length) return []
-  const data = await postJson<{ steps?: unknown }>('/api/split-steps', { title, steps }, 'Split')
+  const data = await postJson<{ steps?: unknown }>('/api/split-steps', { title, steps }, 'Split', { signal })
   return Array.isArray(data.steps) ? data.steps : []
 }
