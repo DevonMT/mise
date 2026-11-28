@@ -1781,6 +1781,24 @@
   padding: 14px;
 }
 
+/* Numbered steps on the recipe page, with room between them (#1034). */
+.steps-list {
+  margin: 0;
+  padding-left: 2.2em;
+  white-space: normal;
+}
+.steps-list li {
+  padding-left: 0.2em;
+  text-wrap: pretty;
+}
+.steps-list li + li {
+  margin-top: 12px;
+}
+.steps-list li::marker {
+  font-weight: 800;
+  color: var(--accent);
+}
+
 /* ---- Quick add ---- */
 .qa-header {
   display: flex;

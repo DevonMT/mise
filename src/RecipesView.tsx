@@ -14,6 +14,7 @@ import { Icon } from './Icon'
 import { useAiEnabled } from './edition'
 import { RecipeEditor } from './RecipeEditor'
 import { CookMode } from './CookMode'
+import { splitSteps } from './stepSplit'
 import { IngredientSheet } from './IngredientSheet'
 import { MatchNames } from './MatchNamesSheet'
 import { whenInStep } from './sync'
@@ -175,6 +176,7 @@ function RecipeDetail({
   const required = indexed.filter((x) => !x.ing.optional)
   const optional = indexed.filter((x) => x.ing.optional)
   const tips = view.tips ?? []
+  const steps = useMemo(() => splitSteps(view.instructions), [view.instructions])
 
   const toggleOpt = (i: number) =>
     setOptSel((s) => {
@@ -400,7 +402,16 @@ ${url}`)
       {view.instructions && (
         <div className="steps">
           <h4 className="steps-head">Instructions</h4>
-          <p className="steps-body">{view.instructions}</p>
+          {/* Numbered as Cook Mode numbers them, so "step 4" is one step on both (#1034). */}
+          {steps.length > 1 ? (
+            <ol className="steps-body steps-list">
+              {steps.map((st, i) => (
+                <li key={i}>{st}</li>
+              ))}
+            </ol>
+          ) : (
+            <p className="steps-body">{view.instructions}</p>
+          )}
         </div>
       )}
 
