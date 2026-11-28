@@ -21,18 +21,23 @@ export const ASK_SCHEMA = {
 
 /**
  * USDA safe minimum internal temperatures (foodsafety.gov, "Safe Minimum
- * Internal Temperature Chart"), one row per line. Written into the prompt so a
+ * Internal Temperature Chart", last reviewed 2024-11-21, read 2026-11-28),
+ * one chart row per line. Written into the prompt so a
  * temperature is read off this table instead of recalled; anything not on it
  * gets "not sure". The test pins every row: change one only against the chart.
  */
 export const USDA_ROWS = [
-  'Beef, bison, veal, goat and lamb steaks, chops and roasts, and fresh pork including fresh ham: 145°F, then rest 3 minutes',
-  'Ground beef, bison, veal, goat, lamb and pork, and sausage made from them: 160°F',
-  'All poultry (whole birds, breasts, legs, thighs, wings, ground poultry, giblets), sausage made from poultry, and stuffing: 165°F',
-  'Precooked ham, reheated: 165°F, or 140°F if it was packaged in a USDA-inspected plant',
-  'Eggs: cook until the yolk and white are firm. Egg dishes (frittata, quiche): 160°F',
-  'Casseroles and all leftovers: 165°F',
-  'Fin fish: 145°F, or until the flesh is opaque and separates easily with a fork. Shrimp, lobster, crab and scallops: until the flesh is pearly or white, and opaque. Clams, oysters and mussels: until the shells open',
+  'Beef, bison, veal, goat and lamb steaks, roasts and chops: 145°F, then rest 3 minutes',
+  'Ground beef, bison, veal, goat and lamb, and sausage made from them: 160°F',
+  'Casseroles, with meat or meatless: 165°F',
+  'Chicken, turkey and other poultry, all of it (whole bird, breasts, legs, thighs, wings, ground poultry, giblets, poultry sausage, and stuffing inside poultry): 165°F',
+  'Eggs: cook until the yolk and white are firm. Egg dishes (such as frittata, quiche): 160°F',
+  'Raw ham: 145°F, then rest 3 minutes. Precooked ham, reheated: 165°F, or 140°F if it was packaged in a USDA-inspected plant',
+  'Leftovers, any type: 165°F',
+  'Pork steaks, roasts and chops: 145°F, then rest 3 minutes. Ground pork and pork sausage: 160°F',
+  'Rabbit and venison, wild or farm-raised: 160°F',
+  'Fish (whole or fillet): 145°F, or until the flesh is no longer translucent and separates easily with a fork. Shrimp, lobster, crab and scallops: until the flesh is pearly or white, and opaque. Clams, oysters and mussels: until the shells open during cooking',
+  // Not on the chart: USDA's two-hour rule for perishable food.
   'Perishable food sitting out: no more than 2 hours, or 1 hour above 90°F',
 ] as const
 
@@ -124,19 +129,21 @@ export function askRequest(body: unknown): AskParsed {
   const ingredients: AskRequest['recipe']['ingredients'] = []
   if (Array.isArray(r.ingredients)) {
     for (const raw of r.ingredients) {
-      if (ingredients.length >= ASK_LIMITS.ingredients) break
       if (!raw || typeof raw !== 'object') continue
       const l = raw as { text?: unknown; optional?: unknown }
-      const text = cleanPlace(l.text, ASK_LIMITS.ingredient)
+      const text = cleanPlace(l.text, ASK_LIMITS.ingredient + 1)
+      if (text.length > ASK_LIMITS.ingredient) return { error: ASK_ERRORS.tooLong }
       if (!text) continue
       const optional = l.optional === 'included' || l.optional === 'left out' ? l.optional : undefined
       ingredients.push(optional ? { text, optional } : { text })
     }
   }
 
+  if (ingredients.length > ASK_LIMITS.ingredients) return { error: ASK_ERRORS.tooLong }
+
   // Steps keep their positions (a step that cleans to nothing stays as ""), so
-  // "step 3" is the third step the cook sees. Nothing is cut: a step or a
-  // recipe over the limit is refused, never sent short.
+  // "step 3" is the third step the cook sees. Nothing in the recipe is cut: an
+  // ingredient, step, tip or count over its limit is refused, never sent short.
   const rawSteps: unknown[] = Array.isArray(r.steps) ? r.steps : []
   if (rawSteps.length > ASK_LIMITS.steps) return { error: ASK_ERRORS.tooLong }
   const steps = rawSteps.map((s) => cleanPlace(s, ASK_LIMITS.stepText + 1))
@@ -153,8 +160,10 @@ export function askRequest(body: unknown): AskParsed {
 
   const tips: string[] = []
   if (Array.isArray(r.tips)) {
-    for (const t of r.tips.slice(0, ASK_LIMITS.tips)) {
-      const c = cleanPlace(t, ASK_LIMITS.tip)
+    if (r.tips.length > ASK_LIMITS.tips) return { error: ASK_ERRORS.tooLong }
+    for (const t of r.tips) {
+      const c = cleanPlace(t, ASK_LIMITS.tip + 1)
+      if (c.length > ASK_LIMITS.tip) return { error: ASK_ERRORS.tooLong }
       if (c) tips.push(c)
     }
   }

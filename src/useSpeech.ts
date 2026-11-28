@@ -56,7 +56,7 @@ export function canSpeak(): boolean {
 
 /** Shown once per device, before the first Speak listens. */
 export const VOICE_NOTICE =
-  'Your browser turns speech into text. Chrome sends the audio to Google, Safari to Apple. Mise gets only the words, and asks when you pause.'
+  'Your browser turns speech into text. Chrome sends the audio to Google, Safari to Apple. Mise gets only the words, and sends your question when you pause.'
 
 /** Per device, not synced, kept when the account changes (it is about this browser). */
 const NOTICE_KEY = 'mise.voiceNotice'
@@ -114,9 +114,19 @@ export function useListen(onHeard: (text: string) => void, onDone: (text: string
     done.current = onDone
   })
 
+  // Done here, not in onend: a browser that fires no onend after abort()
+  // must not leave the button on Stop Listening and Ask disabled.
   const cancel = useCallback(() => {
     cancelled.current = true
-    rec.current?.abort()
+    const r = rec.current
+    rec.current = null
+    setListening(false)
+    if (r) {
+      r.onend = null
+      r.onresult = null
+      r.onerror = null
+      r.abort()
+    }
   }, [])
 
   const start = useCallback(() => {

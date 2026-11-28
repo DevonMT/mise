@@ -221,7 +221,9 @@ export const REFINE_SCHEMA = {
  *
  * Invisible characters go too (#1003): format characters (zero-width spaces,
  * bidi overrides, the Unicode tag block that can spell out hidden text),
- * private-use and unassigned code points. A model reads them; the person
+ * private-use and unassigned code points. The zero-width joiner and non-joiner
+ * stay: emoji sequences and Persian or Indic text need them, and one
+ * character alone hides nothing. A model reads them; the person
  * looking at the recipe never sees them. A cut that splits a surrogate pair
  * drops the stray half.
  */
@@ -229,7 +231,7 @@ export function cleanPlace(v: unknown, max = 60): string {
   if (typeof v !== 'string') return ''
   return v
     .replace(/\p{Cc}+/gu, ' ')
-    .replace(/[\p{Cf}\p{Co}\p{Cn}]+/gu, '')
+    .replace(/(?![\u200c\u200d])[\p{Cf}\p{Co}\p{Cn}]/gu, '')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, max)
