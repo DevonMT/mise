@@ -62,8 +62,8 @@ export function SettingsView() {
       const msg = e instanceof Error ? e.message : String(e)
       setDataErr(
         msg === 'STORAGE_BLOCKED'
-          ? "Storage is blocked — Mise is open somewhere else. Close every other copy (other browser tabs, and the installed app if you're in a browser, or vice-versa), then reopen just this one. Your data is almost certainly fine — it's only locked, not lost."
-          : msg,
+          ? 'Mise is open in another tab or the installed app, and only one copy can use your lists at a time. Close the others, then reload. Nothing was deleted.'
+          : `Mise couldn’t read your lists on this device. ${msg}`,
       )
     }
   }
@@ -116,7 +116,7 @@ export function SettingsView() {
     if (!file) return
     try {
       const n = await importAll(await file.text())
-      setDataMsg(`Restored ${n.items} items, ${n.recipes} recipes, ${n.lists} lists.`)
+      setDataMsg(`Restored ${n.items} items, ${n.recipes} recipes, and ${n.lists} lists.`)
       await loadCounts()
     } catch (err) {
       setDataMsg(err instanceof Error ? err.message : String(err))
@@ -148,7 +148,7 @@ export function SettingsView() {
       <section className="settings-group">
         <h3 className="group-title">Your Data &amp; Backup</h3>
         {dataErr ? (
-          <p className="err-text">Couldn’t read storage: {dataErr}</p>
+          <p className="err-text">{dataErr}</p>
         ) : dataCounts ? (
           <>
             <div className="data-readout">
@@ -161,18 +161,15 @@ export function SettingsView() {
               <span className="data-stat">
                 <b>{dataCounts.lists.length}</b> lists
               </span>
-              <span className="data-stat">
-                <b>{dataCounts.catalog}</b> saved
-              </span>
             </div>
             {dataCounts.lists.length > 0 && (
               <p className="group-hint" style={{ marginTop: 8 }}>
-                {dataCounts.lists.map((l) => `${l.name} (${l.n})`).join(' · ')}
+                {dataCounts.lists.map((l) => `${l.name}: ${l.n}`).join(' · ')}
               </p>
             )}
           </>
         ) : (
-          <p className="group-hint">Reading storage…</p>
+          <p className="group-hint">Counting your lists…</p>
         )}
         <p className="group-hint">
           {syncOn
@@ -222,13 +219,12 @@ export function SettingsView() {
                   disabled={syncBusy}
                   onChange={(e) => void onToggleSync(e.target.checked)}
                 />
-                <span>Keep this device in step with your account</span>
+                <span>Sync this device with your account</span>
               </label>
               <p className="group-hint">
-                Your lists, recipes, staples and saved items are shared with every device
-                signed in to the same account. The most recent change to an item wins, and
-                deleting on one device deletes it everywhere. Everything keeps working
-                offline and syncs when you come back.
+                Your lists and recipes show up on every device signed in to this account.
+                The latest change to an item wins, and a delete on one device deletes it
+                everywhere. Mise works offline and syncs when you’re back online.
               </p>
               {syncOn && (
                 <>
@@ -248,16 +244,17 @@ export function SettingsView() {
             </>
           ) : canSync === 'signin' ? (
             <p className="group-hint">
-              You’re signed out. Sign in at{' '}
-              <a href="https://id.devondoes.dev">id.devondoes.dev</a> and reopen Settings —
-              nothing here changes until you do, and your list is untouched.
+              You’re signed out.{' '}
+              <a href={`https://id.devondoes.dev/?next=${encodeURIComponent(location.origin + '/')}`}>
+                Sign In
+              </a>{' '}
+              to sync. Your lists are still on this device.
             </p>
           ) : (
             <p className="group-hint">
-              Not available here. Sync needs the copy of Mise at{' '}
-              <a href="https://mise.devondoes.dev">mise.devondoes.dev</a> — a browser will
-              only hand the session to that address. This copy stays fully local, and “Back
-              Up to a File” above moves data between the two.
+              Sync works only at <a href="https://mise.devondoes.dev">mise.devondoes.dev</a>.
+              This copy keeps everything on this device. To move your lists there, use Back
+              Up to a File above.
             </p>
           )}
         </section>
@@ -268,15 +265,16 @@ export function SettingsView() {
           <h3 className="group-title">Store Prices</h3>
           <p className="group-hint">
             Estimated prices for the {priceCount} item{priceCount === 1 ? '' : 's'} on your grocery
-            lists — only those, never anything you've removed. Prices you set yourself stay put.
+            lists. Mise never changes a price you set.
           </p>
           <p className="group-hint">
             <b>Your store:</b> {store || 'a typical store'}
-            {area ? ` · ${area}` : ''}. Change it in Refine.
+            {area ? ` · ${area}` : ''}. Change it with Refine Prices &amp; Sizes in a grocery
+            list’s menu.
           </p>
           <div className="two-btn">
             <button className="ghost" onClick={() => estimate('missing')} disabled={busy || !priceCount}>
-              Price Missing
+              Price New Items
             </button>
             <button className="ghost" onClick={() => estimate('all')} disabled={busy || !priceCount}>
               Re-Price {priceCount || 'All'}
@@ -291,7 +289,7 @@ export function SettingsView() {
         </section>
       )}
 
-      <LearnedSizes aiOn={aiOn} />
+      <LearnedSizes />
 
       <p className="endpoint-note">Build {__BUILD__}</p>
     </div>
