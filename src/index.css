@@ -3470,6 +3470,30 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+/* The recipe's tips inside Cook Mode (#1034). */
+.cook-tips {
+  margin: 16px 0 0;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  padding: 0 14px;
+}
+.cook-tips summary {
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  font-weight: 700;
+  cursor: pointer;
+}
+.cook-tips ul {
+  margin: 0 0 12px;
+  padding-left: 1.2em;
+  font-size: 1.05rem;
+  line-height: 1.45;
+}
+.cook-tips li + li {
+  margin-top: 8px;
+}
 /* Picking a cook back up, and the leave question (#1034). */
 .cook-resume {
   display: flex;

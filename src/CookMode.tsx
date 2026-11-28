@@ -255,6 +255,21 @@ export function CookMode({
     </>
   )
 
+  // The recipe's tips, shared then the method's: doneness cues and swaps the
+  // cook needs at the stove, not only on the detail page (#1034).
+  const tips = view.tips ?? []
+  const tipsBlock = (open: boolean) =>
+    tips.length > 0 && (
+      <details key={`tips-${at}`} className="cook-tips" open={open}>
+        <summary>Tips</summary>
+        <ul>
+          {tips.map((t, i) => (
+            <li key={i}>{t}</li>
+          ))}
+        </ul>
+      </details>
+    )
+
   const toggle = (i: number) =>
     setGot((s) => {
       const n = new Set(s)
@@ -428,6 +443,7 @@ export function CookMode({
                 </button>
               </div>
             )}
+            {tipsBlock(true)}
           </>
         ) : (
           <>
@@ -494,6 +510,8 @@ export function CookMode({
                 </div>
               )
             })}
+            {/* Open on the last step: that's where "how do I know it's done" lives. */}
+            {tipsBlock(at === steps.length)}
           </>
         )}
         </div>
