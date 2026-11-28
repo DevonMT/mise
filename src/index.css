@@ -3455,6 +3455,22 @@
   margin: 20px 0 2px;
   font-size: 1rem;
 }
+/* Optional's heading with Include All / Leave All Out beside it (#1034). */
+.cook-opt-top {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
+.cook-opt-all {
+  flex: 0 0 auto;
+  min-height: 44px;
+}
+/* An off optional shows a +, not an empty tick box: tapping adds it. */
+.opt-check.opt-add {
+  border-style: dashed;
+  color: var(--accent);
+}
 .cook-optional .cook-lead {
   font-size: 0.9rem;
 }

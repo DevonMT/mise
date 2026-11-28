@@ -257,9 +257,9 @@ export function CookMode({
   const amount = (q?: number, unit?: string, quantityMax?: number) =>
     q == null ? '' : recipeAmount({ quantity: q, quantityMax, unit }, factor)
 
-  const ingredientCells = (ing: Recipe['ingredients'][number], ticked: boolean) => (
+  const ingredientCells = (ing: Recipe['ingredients'][number], ticked: boolean, box = true) => (
     <>
-      <span className="opt-check">{ticked ? '✓' : ''}</span>
+      {box && <span className="opt-check">{ticked ? '✓' : ''}</span>}
       <span className="cook-amt" title={ing.amountEstimated ? 'Estimated by Mise' : undefined}>
         {ing.amountEstimated && amount(ing.quantity, ing.unit) ? '≈ ' : ''}
         {amount(ing.quantity, ing.unit, ing.quantityMax)}
@@ -413,9 +413,28 @@ export function CookMode({
             </div>
             {optional.length > 0 && (
               <section className="cook-optional" aria-labelledby="cook-opt-head">
-                <h3 className="cook-group" id="cook-opt-head">
-                  Optional
-                </h3>
+                <div className="cook-opt-top">
+                  <h3 className="cook-group" id="cook-opt-head">
+                    Optional
+                  </h3>
+                  {/* Fifteen toppings were fifteen taps (#1034). */}
+                  {optional.length > 1 &&
+                    (optional.every(({ i }) => includeOptional.has(i)) ? (
+                      <button
+                        className="ghost cook-opt-all"
+                        onClick={() => optional.forEach(({ i }) => includeOptional.has(i) && onToggleOptional(i))}
+                      >
+                        Leave All Out
+                      </button>
+                    ) : (
+                      <button
+                        className="ghost cook-opt-all"
+                        onClick={() => optional.forEach(({ i }) => !includeOptional.has(i) && onToggleOptional(i))}
+                      >
+                        Include All
+                      </button>
+                    ))}
+                </div>
                 <p className="cook-lead">Tap to include. Steps mark the ones you leave out.</p>
                 <div className="cook-gather">
                   {optional.map(({ ing, i }) => {
@@ -432,7 +451,11 @@ export function CookMode({
                             aria-label={`Include ${ing.displayName}`}
                             onClick={() => onToggleOptional(i)}
                           >
-                            {ingredientCells(ing, false)}
+                            {/* A + where a tick box would be: tapping this adds, it doesn't tick. */}
+                            <span className="opt-check opt-add" aria-hidden="true">
+                              <Icon name="plus" size={16} />
+                            </span>
+                            {ingredientCells(ing, false, false)}
                             <span className="cook-include">Include</span>
                           </button>
                         )}
