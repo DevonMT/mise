@@ -39,7 +39,7 @@ test("a 403 with the server's reason shows that reason", async () => {
 test('a 403 with no usable reason still says there is no access', async () => {
   for (const body of ['<html>Forbidden</html>', {}, { error: '' }, { error: 42 }, { error: 'x'.repeat(400) }]) {
     answer(403, body)
-    assert.match(await message(parseCapture({ type: 'text', content: 'milk' })), /does not have access to Mise/, JSON.stringify(body))
+    assert.match(await message(parseCapture({ type: 'text', content: 'milk' })), /doesn’t have access to Mise/, JSON.stringify(body))
   }
 })
 

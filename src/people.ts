@@ -60,9 +60,11 @@ async function post<T>(path: string, body: unknown): Promise<T | null> {
   }
 }
 
-export async function friends(): Promise<Person[]> {
+/** Null when the platform could not be asked (offline, signed out, down), so
+ *  the share sheet can tell that from having no connections (#617). */
+export async function friends(): Promise<Person[] | null> {
   const d = await get<{ friends: Person[] }>(`${ENDPOINT}/friends`)
-  return d?.friends ?? []
+  return d ? (d.friends ?? []) : null
 }
 
 /** Lists you have subscribed somebody to, and lists somebody has subscribed

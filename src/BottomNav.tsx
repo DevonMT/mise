@@ -109,7 +109,7 @@ export function BottomNav({
               <span className="navbtn-icon">
                 <Icon name="plus" size={20} />
               </span>
-              <span className="navbtn-label">New or edit…</span>
+              <span className="navbtn-label">Your Lists</span>
             </button>
           )}
         </div>

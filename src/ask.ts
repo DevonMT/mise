@@ -56,7 +56,7 @@ export function askContext(
 
 /** Sends the question with its recipe; the answer, or an Error with a sentence for the phone. */
 export async function askAboutStep(context: AskContext, question: string, signal?: AbortSignal): Promise<string> {
-  const data = await postJson<{ answer?: unknown }>('/api/ask', { question, recipe: context }, 'Ask', {
+  const data = await postJson<{ answer?: unknown }>('/api/ask', { question, recipe: context }, 'Getting an answer', {
     signal,
     unreachable: "Can't reach Mise to ask. Check your connection and try again.",
   })

@@ -124,7 +124,7 @@ export function CaptureSheet({
       )
       if (planned.length) setStage('review')
       else {
-        setError('Nothing to add in that.')
+        setError('Mise found no items in that. Put each item on its own line.')
         setStage('error')
       }
     } catch (e) {
@@ -175,7 +175,7 @@ export function CaptureSheet({
       setParsed(result)
       setRows(built)
       setStage(built.length ? 'review' : 'error')
-      if (!built.length) setError('No grocery items found in that.')
+      if (!built.length) setError('Mise found no grocery items in that. Check the photo or text and try again.')
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
       setStage('error')
@@ -226,14 +226,14 @@ export function CaptureSheet({
   const textOnly = mode === 'text' && !forRecipe && !aiOn
   const heading =
     mode === 'url'
-      ? 'Paste a recipe link'
+      ? 'Paste a Recipe Link'
       : mode === 'image'
         ? forRecipe
-          ? 'Snap a recipe'
-          : 'Snap a list or recipe'
+          ? 'Snap a Recipe'
+          : 'Snap a List or Recipe'
         : forRecipe
-          ? 'Paste a recipe'
-          : 'Paste or type a list'
+          ? 'Paste a Recipe'
+          : 'Paste or Type a List'
 
   return (
     <Sheet className="capture" label="Add items" onClose={onClose}>
@@ -300,7 +300,7 @@ export function CaptureSheet({
                 )}
                 <button className="ghost" onClick={() => fileRef.current?.click()}>
                   <Icon name={preview ? 'refresh' : 'camera'} size={18} />
-                  {preview ? 'Retake / choose another' : 'Take or choose a photo'}
+                  {preview ? 'Choose Another Photo' : 'Take or Choose a Photo'}
                 </button>
               </div>
             )}
@@ -308,18 +308,18 @@ export function CaptureSheet({
             {stage === 'error' && <p className="err-text">{error}</p>}
             {textOnly ? (
               <button className="primary" onClick={runPlain} disabled={!content.trim()}>
-                <Icon name="check" size={18} /> Add these
+                <Icon name="check" size={18} /> Add These
               </button>
             ) : (
               <button className="primary" onClick={run} disabled={!content.trim()}>
-                <Icon name="sparkle" size={18} /> Parse it
+                <Icon name="sparkle" size={18} /> Read It
               </button>
             )}
-            {/* The parser failed (off the tailnet, server down): a typed list
-                does not need it. */}
+            {/* The model call failed (off the tailnet, server down): a typed
+                list does not need it. */}
             {stage === 'error' && mode === 'text' && !forRecipe && !textOnly && (
               <button className="ghost" onClick={runPlain} disabled={!content.trim()} style={{ marginTop: 10 }}>
-                Add It Without the Parser
+                Add It as Typed
               </button>
             )}
           </>
@@ -335,16 +335,18 @@ export function CaptureSheet({
         {stage === 'review' && (
           <>
             <h3 className="sheet-title">
-              {isRecipe && parsed?.recipeTitle ? `“${parsed.recipeTitle}”` : 'Review items'}
+              {isRecipe && parsed?.recipeTitle ? `“${parsed.recipeTitle}”` : 'Review Items'}
             </h3>
             <p className="review-hint">
-              {includedCount} of {rows.length} will be added. Tap to toggle
-              {plain ? '; aisles come from what you have added before.' : '; staples, pantry stock and optional extras are pre-skipped.'}
-              {isRecipe && ' · saved to your recipes'}
+              {includedCount} of {rows.length} will be added. Tap the box to include or skip one.{' '}
+              {plain
+                ? 'Aisles come from what you’ve added before.'
+                : 'Always-on-hand items, pantry items, and optional extras start unchecked.'}
+              {isRecipe && ' The recipe is saved to Recipes.'}
               {isRecipe && parsed?.tips && parsed.tips.length > 0 && (
                 <>
                   {' '}
-                  · {parsed.tips.length} tip{parsed.tips.length === 1 ? '' : 's'} saved
+                  Saved {parsed.tips.length} tip{parsed.tips.length === 1 ? '' : 's'} with it.
                 </>
               )}
             </p>
@@ -353,7 +355,8 @@ export function CaptureSheet({
                 <div key={i} className={r.include ? 'rev-row on' : 'rev-row'}>
                   <button
                     className="rev-check"
-                    aria-label="toggle"
+                    aria-label={`Include ${r.displayName}`}
+                    aria-pressed={r.include}
                     onClick={() => patch(i, { include: !r.include })}
                   >
                     {r.include && <Icon name="check" size={15} strokeWidth={3} />}
@@ -361,18 +364,20 @@ export function CaptureSheet({
                   <div className="rev-body">
                     <div className="rev-top">
                       <span className="rev-name">{r.displayName}</span>
-                      {r.isStaple && <span className="rev-tag">staple</span>}
-                      {r.inPantry && <span className="rev-tag">in pantry</span>}
-                      {r.optional && <span className="rev-tag optional">optional</span>}
+                      {r.isStaple && <span className="rev-tag">Always on Hand</span>}
+                      {r.inPantry && <span className="rev-tag">In Pantry</span>}
+                      {r.optional && <span className="rev-tag optional">Optional</span>}
                       {!r.plain && formatBuy(r) && (
                         <span className="rev-tag pack" title={r.sizeEstimated ? 'Standard size, estimated by Mise' : undefined}>
+                          {/* copy-ok: unicode-deco the ≈ estimate mark (#774) is a symbol on amounts */}
                           {r.sizeEstimated ? '≈ ' : ''}
                           {formatBuy({ ...r, buyCount: undefined })}
                         </span>
                       )}
                       {r.amountEstimated && (
                         <span className="rev-tag" title="Amount estimated by Mise">
-                          ≈ amount
+                          {/* copy-ok: unicode-deco the ≈ estimate mark (#774) is a symbol on amounts */}
+                          ≈ Amount
                         </span>
                       )}
                     </div>
@@ -396,6 +401,7 @@ export function CaptureSheet({
                       </label>
                       <select
                         className="rev-sec"
+                        aria-label={`Aisle for ${r.displayName}`}
                         value={r.section}
                         onChange={(e) => patch(i, { section: e.target.value as Section })}
                       >
@@ -417,18 +423,18 @@ export function CaptureSheet({
                 </button>
                 {includedCount > 0 && (
                   <button className="ghost" onClick={commit} style={{ marginTop: 10 }}>
-                    Save &amp; add {includedCount} to your list
+                    Save &amp; Add {includedCount}
                   </button>
                 )}
               </>
             ) : (
               <>
                 <button className="primary" onClick={commit} disabled={!includedCount && !isRecipe}>
-                  {includedCount ? `Add ${includedCount} to list` : 'Done'}
+                  {includedCount ? `Add ${includedCount} to List` : 'Save Recipe'}
                 </button>
                 {isRecipe && includedCount > 0 && (
                   <button className="ghost" onClick={saveRecipeOnly} style={{ marginTop: 10 }}>
-                    <Icon name="book" size={18} /> Save to recipes only
+                    <Icon name="book" size={18} /> Save Recipe Only
                   </button>
                 )}
               </>
@@ -459,31 +465,31 @@ export function AddMenu({
           find anything at all. */}
       {meta.fromRecipes && (
         <button className="menu-item" onClick={() => onPick('recipe')}>
-          <Icon name="book" size={20} /> Choose a recipe
+          <Icon name="book" size={20} /> Choose a Recipe
         </button>
       )}
       {meta.kind !== 'tasks' && !meta.fromRecipes && (
         <button className="menu-item" onClick={() => onPick('quick')}>
-          <Icon name="star" size={20} /> Quick add (favorites)
+          <Icon name="star" size={20} /> Quick Add
         </button>
       )}
       <button className="menu-item" onClick={() => onPick('one')}>
-        <Icon name="edit" size={20} /> {meta.due ? 'Type a task' : 'Type one item'}
+        <Icon name="edit" size={20} /> {meta.due ? 'Type a Task' : 'Type an Item'}
       </button>
       {aiOn && meta.recipes && (
         <button className="menu-item" onClick={() => onPick('image')}>
-          <Icon name="camera" size={20} /> Snap a photo
+          <Icon name="camera" size={20} /> Snap a Photo
         </button>
       )}
       {/* Pasting a list needs no model, so it stays when the AI is off. */}
       {meta.recipes && (
         <button className="menu-item" onClick={() => onPick('text')}>
-          <Icon name="clipboard" size={20} /> {aiOn ? 'Paste a list or recipe' : 'Paste a list'}
+          <Icon name="clipboard" size={20} /> {aiOn ? 'Paste a List or Recipe' : 'Paste a List'}
         </button>
       )}
       {aiOn && meta.recipes && (
         <button className="menu-item" onClick={() => onPick('url')}>
-          <Icon name="link" size={20} /> From a recipe link
+          <Icon name="link" size={20} /> From a Recipe Link
         </button>
       )}
     </Sheet>
@@ -502,16 +508,16 @@ export function AddRecipeMenu({
   return (
     <Sheet className="menu" label="Menu" onClose={onClose}>
       <button className="menu-item" onClick={() => onPick('image')}>
-        <Icon name="camera" size={20} /> Snap a recipe
+        <Icon name="camera" size={20} /> Snap a Recipe
       </button>
       <button className="menu-item" onClick={() => onPick('text')}>
-        <Icon name="clipboard" size={20} /> Paste a recipe
+        <Icon name="clipboard" size={20} /> Paste a Recipe
       </button>
       <button className="menu-item" onClick={() => onPick('url')}>
-        <Icon name="link" size={20} /> From a recipe link
+        <Icon name="link" size={20} /> From a Recipe Link
       </button>
       <button className="menu-item" onClick={() => onPick('manual')}>
-        <Icon name="edit" size={20} /> Enter it manually
+        <Icon name="edit" size={20} /> Type It In
       </button>
     </Sheet>
   )

@@ -120,7 +120,7 @@ export function SplitStepsSheet({
             {usedAi
               ? 'One action per step, with each wait on its own so it gets a timer.'
               : 'Each wait goes on its own step so it gets a timer.'}{' '}
-            Amounts, times and temperatures stay as written.
+            Amounts, times, and temperatures stay as written.
           </p>
           {asked?.error && (
             <p className="ss-note" role="status">

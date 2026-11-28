@@ -350,7 +350,7 @@ export function CookMode({
       {/* While Split Steps is open, everything behind it is inert, so Tab can't
           leave the sheet for a control under the scrim (#1002). */}
       <div className="fullview-head" inert={behind}>
-        <button className="icon-back" onClick={leave} aria-label="Leave Cook Mode">
+        <button className="icon-back" onClick={leave} aria-label="Leave cook mode">
           <Icon name="x" size={22} />
         </button>
         <h2 className="detail-title" id="cook-title">
@@ -664,7 +664,7 @@ export function CookMode({
         </Sheet>
       )}
       {leaving && (
-        <Sheet className="cook-leave-sheet" label="Leave Cook Mode" onClose={() => setLeaving(false)}>
+        <Sheet className="cook-leave-sheet" label="Leave cook mode" onClose={() => setLeaving(false)}>
           <h3 className="sheet-title">Leave Cook Mode?</h3>
           <p className="review-hint">
             {running === 1 ? 'Your timer' : `Your ${running} timers`} can't ring while Cook Mode is closed. Open it

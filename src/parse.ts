@@ -132,7 +132,7 @@ async function sendJson<T>(
     // fetch rejects (TypeError "Failed to fetch") when the server is
     // unreachable. Since the move off the tailnet this is an ordinary
     // connectivity problem, not "Tailscale is off".
-    throw new Error(unreachable ?? "Can't reach the parser. Check your connection and try again.")
+    throw new Error(unreachable ?? 'Mise can’t connect right now. Check your connection and try again.')
   } finally {
     clearTimeout(timer)
   }
@@ -142,15 +142,15 @@ async function sendJson<T>(
   // is "you are signed in but nobody has given you this app". Sending someone
   // to the wrong fix wastes their time.
   if (res.status === 401) {
-    throw new Error('You are signed out. Sign in at id.devondoes.dev and try again.')
+    throw new Error('You’re signed out. Sign in from the bar at the top, then try again.')
   }
   // A 403 from Mise's own door carries its reason ("AI features are not part
   // of your Mise."), which is a different fix from having no Mise at all
   // (#768). Only a 403 without one (the gateway's) means no access.
   if (res.status === 403) {
-    throw new Error(serverError(data) ?? 'Your account does not have access to Mise yet. Ask Devon for it.')
+    throw new Error(serverError(data) ?? 'Your account doesn’t have access to Mise yet. Request it on devondoes.dev.')
   }
-  if (!res.ok) throw new Error(serverError(data) ?? `${label} failed (${res.status})`)
+  if (!res.ok) throw new Error(serverError(data) ?? `${label} didn’t work (error ${res.status}). Try again.`)
   return data as T
 }
 
@@ -168,7 +168,7 @@ export async function parseCapture(input: {
 }): Promise<ParseResult> {
   // `estimates`: this client stores sizeEstimated/amountEstimated, so the
   // server may estimate. A client that would drop the flags never sends it (#774).
-  const result = await postJson<ParseResult>('/api/parse', { ...input, estimates: true }, 'Parse')
+  const result = await postJson<ParseResult>('/api/parse', { ...input, estimates: true }, 'Reading that')
   // A size Mise has learned (#814) beats the estimate the model just made, as the table does.
   await refreshLearnedSizes().catch(() => {})
   return standardizeResult(result)
@@ -240,7 +240,7 @@ export async function standardizeLines(
   const data = await postJson<{ lines?: Array<Estimate & { index: number }>; asked?: unknown }>(
     '/api/standardize',
     { title: recipe.title, servings: recipe.servings, lines },
-    'Standardize',
+    'Filling in sizes',
   )
   const answers = Array.isArray(data.lines) ? data.lines.filter((l) => l && Number.isInteger(l.index)) : []
   // The indexes the model actually saw. Only those count as tried: a line the
@@ -320,7 +320,7 @@ export async function refineItems(
   items: Array<{ canonicalKey: string; displayName: string; unit?: string; quantity?: number }>,
   area = '',
 ): Promise<RefineItem[]> {
-  const data = await postJson<{ items?: RefineItem[] }>('/api/refine', { store, area, items }, 'Refine')
+  const data = await postJson<{ items?: RefineItem[] }>('/api/refine', { store, area, items }, 'Refining')
   return data.items ?? []
 }
 
@@ -333,9 +333,9 @@ export async function refineItems(
  */
 export async function splitStepsAi(title: string, steps: string[], signal?: AbortSignal): Promise<unknown[]> {
   if (!steps.length) return []
-  const data = await postJson<{ steps?: unknown }>('/api/split-steps', { title, steps }, 'Split', {
+  const data = await postJson<{ steps?: unknown }>('/api/split-steps', { title, steps }, 'Splitting steps', {
     signal,
-    unreachable: "Can't reach Mise's AI. Check your connection and try again.",
+    unreachable: 'Mise can’t connect right now. Check your connection and try again.',
   })
   return Array.isArray(data.steps) ? data.steps : []
 }

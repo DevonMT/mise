@@ -14,11 +14,10 @@ interface Row {
 
 /**
  * Settings' Learned Sizes (#814): the package sizes Mise estimated for
- * products its table doesn't know, to check, fix or forget. Shown when AI is
- * on (that is when sizes are learned) or when there are some already, from
- * another device or from before AI was turned off.
+ * products its table doesn't know, to check, fix or forget. Shown only once
+ * there is at least one (#1036: an empty section was a paragraph about nothing).
  */
-export function LearnedSizes({ aiOn }: { aiOn: boolean }) {
+export function LearnedSizes() {
   const rows =
     useLiveQuery(async () => {
       const out: Row[] = []
@@ -31,7 +30,7 @@ export function LearnedSizes({ aiOn }: { aiOn: boolean }) {
   const [editing, setEditing] = useState<string | null>(null)
   const [msg, setMsg] = useState('')
 
-  if (!aiOn && !rows.length) return null
+  if (!rows.length) return null
   const keyOf = (r: Row) => `${r.id}:${r.size.packaging}`
 
   const run = async (p: Promise<string | null>) => {
@@ -44,73 +43,70 @@ export function LearnedSizes({ aiOn }: { aiOn: boolean }) {
     <section className="settings-group">
       <h3 className="group-title">Learned Sizes</h3>
       <p className="group-hint">
-        Package sizes Mise estimated for recipe items its size table doesn’t cover. Mise reuses
-        them instead of estimating again. ≈ marks one you haven’t checked.
+        {/* copy-ok: unicode-deco the ≈ estimate mark (#774) is a symbol on amounts, not decoration */}
+        Mise estimated these package sizes and uses them in recipes from now on. ≈ marks a size
+        you haven’t checked.
       </p>
-      {rows.length === 0 ? (
-        <p className="group-hint">Nothing here yet. Sizes show up here when Mise estimates one for a recipe.</p>
-      ) : (
-        <ul className="learned-list">
-          {rows.map((r) =>
-            editing === keyOf(r) ? (
-              <li key={keyOf(r)} className="learned-row editing">
-                <EditSize
-                  row={r}
-                  onCancel={() => {
-                    setEditing(null)
-                    setMsg('')
-                  }}
-                  onSave={async (next) => {
-                    if (await run(editLearnedSize(r.id, r.size.packaging, next))) setEditing(null)
-                  }}
-                />
-              </li>
-            ) : (
-              <li key={keyOf(r)} className="learned-row">
-                <div className="learned-main">
-                  <span className="learned-name">{r.name}</span>
-                  <span className="learned-size">
-                    {r.size.estimated && (
-                      <span className="learned-est" title="Estimate, not checked yet">
-                        ≈{' '}
-                      </span>
-                    )}
-                    {sizeText(r.size)}
-                  </span>
-                </div>
-                <div className="learned-actions">
+      <ul className="learned-list">
+        {rows.map((r) =>
+          editing === keyOf(r) ? (
+            <li key={keyOf(r)} className="learned-row editing">
+              <EditSize
+                row={r}
+                onCancel={() => {
+                  setEditing(null)
+                  setMsg('')
+                }}
+                onSave={async (next) => {
+                  if (await run(editLearnedSize(r.id, r.size.packaging, next))) setEditing(null)
+                }}
+              />
+            </li>
+          ) : (
+            <li key={keyOf(r)} className="learned-row">
+              <div className="learned-main">
+                <span className="learned-name">{r.name}</span>
+                <span className="learned-size">
                   {r.size.estimated && (
-                    <button
-                      className="ghost learned-btn"
-                      aria-label={`Confirm ${r.name}, ${sizeText(r.size)}`}
-                      onClick={() => void run(confirmLearnedSize(r.id, r.size.packaging))}
-                    >
-                      Confirm
-                    </button>
+                    <span className="learned-est" title="Estimated. You haven’t checked it.">
+                      ≈{' '}
+                    </span>
                   )}
+                  {sizeText(r.size)}
+                </span>
+              </div>
+              <div className="learned-actions">
+                {r.size.estimated && (
                   <button
                     className="ghost learned-btn"
-                    aria-label={`Edit ${r.name}, ${sizeText(r.size)}`}
-                    onClick={() => {
-                      setEditing(keyOf(r))
-                      setMsg('')
-                    }}
+                    aria-label={`Mark ${r.name}, ${sizeText(r.size)}, as checked`}
+                    onClick={() => void run(confirmLearnedSize(r.id, r.size.packaging))}
                   >
-                    Edit
+                    Mark Checked
                   </button>
-                  <button
-                    className="ghost danger learned-btn"
-                    aria-label={`Delete ${r.name}, ${sizeText(r.size)}`}
-                    onClick={() => void run(deleteLearnedSize(r.id, r.size.packaging))}
-                  >
-                    Delete
-                  </button>
-                </div>
-              </li>
-            ),
-          )}
-        </ul>
-      )}
+                )}
+                <button
+                  className="ghost learned-btn"
+                  aria-label={`Edit ${r.name}, ${sizeText(r.size)}`}
+                  onClick={() => {
+                    setEditing(keyOf(r))
+                    setMsg('')
+                  }}
+                >
+                  Edit
+                </button>
+                <button
+                  className="ghost danger learned-btn"
+                  aria-label={`Delete ${r.name}, ${sizeText(r.size)}`}
+                  onClick={() => void run(deleteLearnedSize(r.id, r.size.packaging))}
+                >
+                  Delete
+                </button>
+              </div>
+            </li>
+          ),
+        )}
+      </ul>
       {msg && <p className="err-text">{msg}</p>}
     </section>
   )

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db, liveLists, listTree, type Item, type List, type ListKind } from './db'
-import { KINDS, KIND_LIST, listIcon } from './kinds'
+import { KINDS, NEW_KINDS, listIcon } from './kinds'
 import * as people from './people'
 import { createList, deleteList, mergeInto, renameList } from './lists'
 import { Icon } from './Icon'
@@ -83,9 +83,10 @@ export function ListSwitcher({
             />
           )}
         </Field>
-        <p className="form-label">What kind? (can’t change later)</p>
+        <p className="form-label">What kind?</p>
+        <p className="group-hint">You can’t change it later.</p>
         <div className="kind-picker">
-          {KIND_LIST.map((k) => (
+          {NEW_KINDS.map((k) => (
             <button
               key={k.kind}
               className={kind === k.kind ? 'kind-opt on' : 'kind-opt'}
@@ -166,13 +167,13 @@ export function ListSwitcher({
 }
 
 const KIND_DESC: Record<ListKind, string> = {
-  grocery: 'Aisles, merging, recipes, prices',
+  grocery: 'Sorted by aisle. Recipes add to it.',
   tasks: 'Due dates and notes. No quantities.',
-  pantry: 'What you keep on hand — and what to never buy again',
-  packing: 'A checklist you reset instead of deleting',
-  wishlist: 'Things to buy one day. Prices, no urgency.',
-  mealplan: 'Meals on days — sends ingredients to a shopping list',
-  routine: 'Things you do on a schedule, weekly or every few days',
+  pantry: 'What you keep on hand, so recipes skip what you have.',
+  packing: 'A checklist you reset instead of deleting.',
+  wishlist: 'Things to buy one day, with their prices.',
+  mealplan: 'Meals by day. Shop the Week adds their ingredients to a grocery list.',
+  routine: 'Things you do weekly or every few days.',
 }
 
 /** Rename / merge / delete. Kept out of the switcher so the common path stays one tap. */
@@ -206,10 +207,10 @@ export function ManageLists({
     const targets = lists.filter((l) => l.id !== mergeFrom.id)
     return (
       <Sheet className="lists" label="Your lists" onClose={() => setMergeFrom(null)}>
-        <h3 className="sheet-title">Merge “{mergeFrom.name}” into…</h3>
+        <h3 className="sheet-title">Merge “{mergeFrom.name}” Into…</h3>
         <p className="group-hint">
-          Its items move over and duplicates merge automatically. “{mergeFrom.name}” is then
-          deleted.
+          Its items move to the list you pick, and an item on both becomes one. Then
+          “{mergeFrom.name}” is deleted.
         </p>
         {targets.length === 0 ? (
           <p className="review-hint">You only have one list.</p>
@@ -262,7 +263,7 @@ export function ManageLists({
                   <Icon name={listIcon(l)} size={20} />
                 </span>
                 <span className="list-name">{l.name}</span>
-                {l.id === activeId && <span className="rev-tag">active</span>}
+                {l.id === activeId && <span className="rev-tag">Open Now</span>}
               </div>
             )}
             <div className="manage-acts">

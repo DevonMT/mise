@@ -30,7 +30,7 @@ export function RecipePickSheet({
     <Sheet className="menu" label="Choose a recipe" onClose={onClose}>
       {recipes.length === 0 ? (
         <p className="view-empty">
-          No saved recipes yet. Add one under Recipes, then it can go on a plan.
+          No recipes yet. Tap New Recipe on the Recipes tab to add one.
         </p>
       ) : (
         recipes.map((r) => (

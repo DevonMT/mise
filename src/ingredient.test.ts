@@ -297,12 +297,12 @@ test('the sheet shows where it already is, and says it will merge', async () => 
     }),
   )
   assert.match(html, /ground cumin/)
-  assert.match(html, /Add to Shopping List/)
+  assert.match(html, /Add to Grocery List/)
   assert.match(html, /Add to Pantry/)
   assert.match(html, /In your pantry as “Cumin”/)
   assert.match(html, /On Groceries, 2 tsp/)
   assert.match(html, /Merges with the line already on Groceries/)
-  assert.match(html, /Already there, nothing changes/)
+  assert.match(html, /Already in your pantry/)
 })
 
 test('the sheet for something new says so and offers both adds', () => {
@@ -329,7 +329,7 @@ test('the sheet marks a pantry item that is out, and a list with no grocery list
   )
   assert.match(html, /In your pantry, marked out/)
   assert.match(html, /Marks it back in stock/)
-  assert.match(html, /Make a grocery list first/)
+  assert.match(html, /Make a grocery list in Your Lists first/)
 })
 
 test('the sheet only promises a merge the add will make', async () => {
