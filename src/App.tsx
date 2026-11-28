@@ -430,7 +430,6 @@ export default function App() {
   const restock = async () => {
     if (activeId == null) return
     const target = await defaultGroceryListId(activeId)
-    setMenuOpen(false)
     if (target == null) {
       showToast('No grocery list to add to — make one first.')
       return
@@ -1021,12 +1020,6 @@ export default function App() {
             >
               <Icon name="refine" size={20} />
               Refine prices &amp; sizes
-            </button>
-          )}
-          {kind.kind === 'pantry' && (
-            <button className="menu-item" onClick={restock}>
-              <Icon name="cart" size={20} />
-              Add what&apos;s out to groceries
             </button>
           )}
           {parentList && active.length > 0 && (
