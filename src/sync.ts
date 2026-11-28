@@ -98,17 +98,37 @@ const TABLES: Array<{ kind: Kind; table: Dexie.Table<AnyRow, number> }> = [
 ]
 
 /**
- * True while a merge is writing rows that came FROM the server.
- *
- * Without this the hooks below would stamp incoming rows with this device's
- * clock, so every pull would look like a local edit, every device would think
- * it had the newest copy of everything, and the two would push their versions
- * back and forth forever.
+ * True while a merge runs. Only for fold.ts and retire.ts, which must never run
+ * inside one; the hooks go by `remoteWrites` below.
  */
 let applyingRemote = false
 
-/** For the legacy-list fold (fold.ts), which must never run inside a merge:
- *  the hooks are off then, so nothing it wrote would be recorded. */
+/**
+ * Transactions that write rows that came FROM the server.
+ *
+ * The hooks below skip them: stamped with this device's clock, every pull would
+ * look like a local edit, every device would think it had the newest copy of
+ * everything, and the two would push their versions back and forth forever.
+ *
+ * Scoped to the merge's own transactions, never a flag for the length of the
+ * merge (#1059). A merge takes a moment on a phone, and a tick made during it
+ * used to be skipped too: unstamped and never pushed, so it stayed on that
+ * device until the item was cleared.
+ */
+const remoteWrites = new WeakSet<object>()
+const fromRemote = (tx: unknown) => typeof tx === 'object' && tx != null && remoteWrites.has(tx)
+
+/** Run a merge write in a transaction the hooks leave alone. */
+function remoteWrite<T>(tables: Dexie.Table[], fn: () => Promise<T>): Promise<T> {
+  return db.transaction('rw', tables, async (tx) => {
+    remoteWrites.add(tx)
+    return fn()
+  })
+}
+
+/** For the legacy-list fold (fold.ts) and retire.ts, which must never run
+ *  inside a merge: they plan from the agreed state, which a merge is still
+ *  writing. */
 export function isApplyingRemote(): boolean {
   return applyingRemote
 }
@@ -156,7 +176,7 @@ function touched(): void {
 
 for (const { kind, table } of TABLES) {
   table.hook('creating', (_pk, obj, tx) => {
-    if (applyingRemote) return
+    if (fromRemote(tx)) return
     if (stampsOwn(tx)) {
       touched()
       return
@@ -175,7 +195,7 @@ for (const { kind, table } of TABLES) {
   })
 
   table.hook('updating', (_mods, _pk, obj, tx) => {
-    if (applyingRemote) return
+    if (fromRemote(tx)) return
     touched()
     if (stampsOwn(tx)) return
     // Returning a patch merges it into the update Dexie is already doing, so
@@ -184,7 +204,7 @@ for (const { kind, table } of TABLES) {
   })
 
   table.hook('deleting', function (_pk, obj, tx) {
-    if (applyingRemote) return
+    if (fromRemote(tx)) return
     if (stampsOwn(tx)) {
       touched()
       return
@@ -353,6 +373,13 @@ export async function applyRemote(
         // Same rule the server applies: a delete beats an edit it is at least
         // as new as, and loses to one that came after it.
         if (deletedAt != null && deletedAt >= (row.updatedAt ?? 0)) {
+          const id = row.id
+          // Read again inside the write: the row above is from before the
+          // merge started, and a tap since (#1059) is newer than this delete.
+          const unchanged = async () => {
+            const cur = await table.get(id)
+            return cur != null && (cur.updatedAt ?? 0) <= deletedAt
+          }
           const forwarding = kind === 'list' ? asForwarding(row as unknown as List) : null
           if (forwarding) {
             // A folded list is a forwarding address and must outlive any delete
@@ -361,8 +388,11 @@ export async function applyRemote(
             // no further: an edit made after the delete still wins (rule 2).
             // Also when a rename has un-folded it since (#684): it is folded again.
             try {
-              await table.put({ ...forwarding, updatedAt: deletedAt + 1 } as AnyRow)
-              restored = true
+              await remoteWrite([table], async () => {
+                if (!(await unchanged())) return
+                await table.put({ ...forwarding, updatedAt: deletedAt + 1 } as AnyRow)
+                restored = true
+              })
             } catch (err) {
               failed++
               console.warn(`sync: list ${row.uid} not kept as a forwarding address`, err)
@@ -370,8 +400,11 @@ export async function applyRemote(
             continue
           }
           try {
-            await table.delete(row.id)
-            removed++
+            await remoteWrite([table], async () => {
+              if (!(await unchanged())) return
+              await table.delete(id)
+              removed++
+            })
           } catch (err) {
             failed++
             console.warn(`sync: ${kind} ${row.uid} not deleted`, err)
@@ -412,15 +445,22 @@ export async function applyRemote(
         const row = fromWire(rec, listIdByUid)
         if (!row) continue
         try {
-          if (local?.id != null) {
-            // put, not update: the server's copy is the whole row, and a partial
-            // update would leave fields the other device cleared still set here.
-            await table.put({ ...row, id: local.id })
-            updated++
-          } else {
-            await table.add(row)
-            added++
-          }
+          await remoteWrite([table], async () => {
+            if (local?.id != null) {
+              // Read again inside the write: `local` is from before the merge
+              // started, and an edit made here since is newer than the
+              // server's copy, or a delete here since is (#1059).
+              const cur = await table.get(local.id)
+              if (!cur || (cur.updatedAt ?? 0) >= rec.updatedAt) return
+              // put, not update: the server's copy is the whole row, and a partial
+              // update would leave fields the other device cleared still set here.
+              await table.put({ ...row, id: local.id })
+              updated++
+            } else {
+              await table.add(row)
+              added++
+            }
+          })
         } catch (err) {
           // One record that will not write (a unique index it breaks) must
           // never stop the rest of the pull (#876): it used to throw here, and
@@ -512,7 +552,17 @@ async function applyCatalog(
   for (const rows of byKey.values()) {
     if (rows.length === 1 && !changed.has(rows[0].uid!)) continue
     try {
-      await db.transaction('rw', db.catalog, db.tombstones, async () => {
+      await remoteWrite([db.catalog as unknown as Dexie.Table, db.tombstones], async () => {
+        // `local` is from before the merge started. A row edited or removed
+        // here since (an add bumps its count) is newer than what this merge
+        // planned: leave the product to the next sync, which that edit has
+        // already asked for (#1059).
+        for (const r of rows) {
+          const was = localByUid.get(r.uid!)
+          if (was?.id == null) continue
+          const cur = await table.get(was.id)
+          if (!cur || cur.updatedAt !== was.updatedAt) return
+        }
         const { winner, losers } = rows.length > 1 ? mergeDuplicates(rows) : { winner: rows[0], losers: [] }
         // Losers out first: the key is unique, so the winner cannot land while one holds it.
         for (const l of losers) {
@@ -888,6 +938,18 @@ export async function keepForAccount(account: string): Promise<SyncResult> {
  */
 const PUSH_DEBOUNCE_MS = 1_200
 const POLL_MS = 20_000
+/**
+ * The platform pings the stream every 25s (devondoes platform/src/mise.ts).
+ * A stream that has said nothing for two pings is taken as dead: a slept
+ * phone, a network switch or a half-open connection ends it with no error,
+ * and it used to stay "live" with the poll off, so an open device showed an
+ * old list until it was reopened (#1059).
+ */
+const STALE_MS = 60_000
+/** Back on screen there is no reason to wait for the watchdog: a stream that
+ *  missed one ping is replaced before the next change comes. */
+const STALE_ON_SHOW_MS = 35_000
+const WATCH_MS = 15_000
 
 let scheduleLocalSync: (() => void) | null = null
 
@@ -902,7 +964,11 @@ export function startAutoSync(onResult?: (r: SyncResult) => void): () => void {
   let live = false
   let debounce: ReturnType<typeof setTimeout> | undefined
   let poll: ReturnType<typeof setInterval> | undefined
+  let reconnect: ReturnType<typeof setTimeout> | undefined
   let es: EventSource | null = null
+  /** When the stream last said anything: ready, ping or changed. */
+  let heard = 0
+  let openedBefore = false
   let retry = 0
 
   const run = async () => {
@@ -915,7 +981,9 @@ export function startAutoSync(onResult?: (r: SyncResult) => void): () => void {
     }
     running = true
     try {
-      onResult?.(await sync())
+      // Not `onResult?.(await sync())`: with no callback that skips the sync.
+      const r = await sync()
+      onResult?.(r)
     } finally {
       running = false
     }
@@ -929,7 +997,21 @@ export function startAutoSync(onResult?: (r: SyncResult) => void): () => void {
   scheduleLocalSync = () => {
     if (stopped || !syncEnabled()) return
     clearTimeout(debounce)
-    debounce = setTimeout(() => void run(), PUSH_DEBOUNCE_MS)
+    debounce = setTimeout(() => {
+      debounce = undefined
+      void run()
+    }, PUSH_DEBOUNCE_MS)
+  }
+
+  // A tick right before the phone locks: send it now, not on the next open.
+  // An ordinary sync, not a keepalive fetch, because the body is the whole
+  // store and keepalive caps it at 64 KB. A phone that suspends the page
+  // mid-request sends it again when it is next opened (onShow runs a sync).
+  const flush = () => {
+    if (debounce === undefined) return
+    clearTimeout(debounce)
+    debounce = undefined
+    void run()
   }
 
   // Poll only while the stream is not carrying the load, and only while the tab
@@ -945,43 +1027,93 @@ export function startAutoSync(onResult?: (r: SyncResult) => void): () => void {
     poll = undefined
   }
 
+  const drop = () => {
+    live = false
+    es?.close()
+    es = null
+  }
+
   const connect = () => {
-    if (stopped || !syncEnabled() || typeof EventSource === 'undefined') return
+    if (stopped || es || !syncEnabled() || typeof EventSource === 'undefined') return
+    clearTimeout(reconnect)
+    reconnect = undefined
+    let source: EventSource
     try {
-      es = new EventSource(`${ENDPOINT}/events?device=${encodeURIComponent(deviceId())}`, {
+      source = new EventSource(`${ENDPOINT}/events?device=${encodeURIComponent(deviceId())}`, {
         withCredentials: true,
       })
     } catch {
       startPoll()
       return
     }
-    es.addEventListener('ready', () => {
+    es = source
+    // Counted from the attempt, so a stream that never says ready is dropped
+    // by the watchdog too.
+    heard = Date.now()
+    const hear = () => {
+      if (es === source) heard = Date.now()
+    }
+    source.addEventListener('ready', () => {
+      if (es !== source) return
+      hear()
       live = true
       retry = 0
+      // Anything the other device sent while this one had no stream was never
+      // announced; the first stream's sync is the one startAutoSync runs.
+      if (openedBefore) void run()
+      openedBefore = true
     })
-    es.addEventListener('changed', () => void run())
-    es.onerror = () => {
+    source.addEventListener('ping', hear)
+    source.addEventListener('changed', () => {
+      hear()
+      void run()
+    })
+    source.onerror = () => {
+      // A stream already replaced; its replacement has its own handlers.
+      if (es !== source) return
       // EventSource retries on its own, but not after the server closes the
       // stream cleanly, and never with a backoff. Take it over: back off to a
       // minute so a signed-out or restarting server is not hammered, and lean
       // on the poll in the meantime.
-      live = false
-      es?.close()
-      es = null
+      drop()
       if (stopped) return
       retry = Math.min(retry + 1, 6)
-      setTimeout(connect, Math.min(1_000 * 2 ** retry, 60_000))
+      clearTimeout(reconnect)
+      reconnect = setTimeout(connect, Math.min(1_000 * 2 ** retry, 60_000))
     }
   }
 
-  const onVisible = () => {
-    if (document.visibilityState !== 'visible') return
-    void run()
-    if (!live && !es) connect()
+  /** Replace a stream quiet for longer than `quietFor`; its ready syncs what
+   *  it missed. Opens one at once if there is none, ahead of any backoff. */
+  const renew = (quietFor: number) => {
+    if (es && Date.now() - heard > quietFor) drop()
+    connect()
   }
 
-  document.addEventListener('visibilitychange', onVisible)
-  window.addEventListener('online', run)
+  // The watchdog. Only for a stream that is open and quiet: one that failed is
+  // on the backoff above. The poll covers while the new stream opens, and its
+  // ready runs the sync. Throttled or frozen with the page in the background,
+  // which is fine: onVisibility checks again the moment it is back.
+  const watch = setInterval(() => {
+    if (es && Date.now() - heard > STALE_MS) renew(STALE_MS)
+  }, WATCH_MS)
+
+  const onVisibility = () => {
+    if (document.visibilityState !== 'visible') {
+      flush()
+      return
+    }
+    renew(STALE_ON_SHOW_MS)
+    void run()
+  }
+  const onOnline = () => {
+    renew(STALE_ON_SHOW_MS)
+    void run()
+  }
+
+  document.addEventListener('visibilitychange', onVisibility)
+  window.addEventListener('pagehide', flush)
+  window.addEventListener('online', onOnline)
   startPoll()
   // A never-chosen device learns whether it is signed in first, and only then
   // opens the stream — connect() bails while sync is off.
@@ -995,9 +1127,12 @@ export function startAutoSync(onResult?: (r: SyncResult) => void): () => void {
     stopped = true
     scheduleLocalSync = null
     clearTimeout(debounce)
+    clearTimeout(reconnect)
+    clearInterval(watch)
     stopPoll()
-    es?.close()
-    document.removeEventListener('visibilitychange', onVisible)
-    window.removeEventListener('online', run)
+    drop()
+    document.removeEventListener('visibilitychange', onVisibility)
+    window.removeEventListener('pagehide', flush)
+    window.removeEventListener('online', onOnline)
   }
 }

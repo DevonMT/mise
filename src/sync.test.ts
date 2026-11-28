@@ -402,6 +402,49 @@ test('a list and its items arrive together in one merge', async () => {
   assert.equal(item?.listId, list?.id, 'the item found the list that arrived with it')
 })
 
+// A merge takes a moment on a phone. A tick made during one used to go
+// unstamped and unpushed, so it stayed on that device until cleared (#1059).
+
+/** Enough incoming rows that the merge is still writing when the tap lands. */
+const filler = (listUid: string, n: number) =>
+  Array.from({ length: n }, (_, i) => itemRec(`fill-${Math.random()}-${i}`, listUid, `Filler ${i}`, 5))
+
+async function tickDuringMerge(records: ReturnType<typeof itemRec>[], id: number) {
+  const merge = applyRemote({ records, tombstones: [] })
+  await new Promise((r) => setTimeout(r, 5))
+  await db.items.update(id, { checked: true })
+  await merge
+  return (await db.items.get(id))!
+}
+
+test('a tick made while a merge runs is stamped, so it is pushed', async () => {
+  const list = await freshList()
+  const id = await db.items.add({
+    listId: list.id, displayName: 'Guacamole', canonicalKey: 'guacamole', section: 'other',
+    checked: false, backlog: false, createdAt: 1,
+  })
+  const before = (await db.items.get(id))!.updatedAt!
+  await new Promise((r) => setTimeout(r, 2))
+  const after = await tickDuringMerge(filler(list.uid, 200), id)
+  assert.equal(after.checked, true)
+  assert.ok((after.updatedAt ?? 0) > before, 'stamped with the tap, so the next push carries it')
+})
+
+test('a merge does not overwrite a tick made after it read the row', async () => {
+  const list = await freshList()
+  const id = await db.items.add({
+    listId: list.id, displayName: 'Limes', canonicalKey: 'limes', section: 'produce',
+    checked: false, backlog: false, createdAt: 1,
+  })
+  const row = (await db.items.get(id))!
+  // The server holds a slightly newer copy (another device renamed it), and
+  // it is applied last, after the tap.
+  const server = { ...itemRec(row.uid!, list.uid, 'Limes', row.updatedAt! + 1) }
+  await new Promise((r) => setTimeout(r, 5))
+  const after = await tickDuringMerge([...filler(list.uid, 200), server], id)
+  assert.equal(after.checked, true, 'the tap is newer than the server copy and stays')
+})
+
 // ---------------------------------------------------------------------------
 // Tier changes. Both bugs here shipped and both were visible to Devon as one
 // wrong sentence: a tier-change message on a launch where nothing changed,
