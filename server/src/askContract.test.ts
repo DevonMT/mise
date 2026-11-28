@@ -342,6 +342,8 @@ test('the answer is tidied: markdown, dashes, chat openers and closers', () => {
     'Use 2 cups flour, .5 cup sugar.',
   ]
   for (const raw of unchanged) assert.equal(tidyAnswer(raw), raw, raw)
+  // So the model is asked to write ranges with "to" in the first place.
+  assert.ok(ASK_SYSTEM.includes('- Write a range of numbers with "to" ("18 to 20 minutes", "350°F to 375°F"), never with a dash.'))
   // The dash is left, the praise before it still goes.
   assert.equal(tidyAnswer('Great question — 165°F in the thickest part.'), '165°F in the thickest part.')
   // A comma before a leading-dot decimal survives; one before a full stop does not.
