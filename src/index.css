@@ -1782,15 +1782,29 @@
   box-shadow: 0 -6px 20px var(--press);
   z-index: 7;
 }
+/* On a phone the bar takes the bottom nav's place while selecting: stacked on
+   the nav, Cancel / Move / Remove sat 13px over Shopping / Recipes / Settings
+   (#1035). Cancel ends select mode and brings the nav back. */
+@media (max-width: 899px) {
+  .app:has(.select-bar) .bottomnav {
+    display: none;
+  }
+  .app:has(.select-bar) .select-bar {
+    bottom: 0;
+    padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  }
+}
 .select-bar .ghost {
   flex: 1;
 }
+/* Outlined, so Remove doesn't weigh the same as Move beside it (#1035). */
 .danger-btn {
   flex: 2;
   padding: 15px;
   border-radius: 14px;
-  background: var(--danger);
-  color: var(--accent-ink);
+  border: 1.5px solid var(--danger);
+  background: transparent;
+  color: var(--danger);
   font-weight: 800;
   font-size: 1.05rem;
 }
