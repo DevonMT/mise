@@ -269,3 +269,31 @@ export function rememberMethod(r: Pick<Recipe, 'uid' | 'id'>, id: string): void 
     /* Private mode or storage blocked: the pick just isn't remembered. */
   }
 }
+
+/**
+ * New steps for one method (or a plain recipe, `methodId` undefined), back
+ * into the recipe as a partial update (#1002): only that method's steps
+ * change, and the text copy for older builds is redone. Null when the method
+ * is gone, so a split is never filed under another method.
+ */
+export function withSteps(
+  r: Recipe,
+  methodId: string | undefined,
+  instructions: string,
+): Partial<Pick<Recipe, 'methods' | 'instructions'>> | null {
+  const text = instructions.trim() || undefined
+  if (!methodId) return hasMethods(r) ? null : { instructions: text }
+  if (!methodsOf(r).some((m) => m.id === methodId) || !Array.isArray(r.methods)) return null
+  const ids = methodIds(r.methods)
+  const methods = r.methods.map((x, n) => {
+    if (ids[n] == null) return x
+    const own = ids[n] === methodId ? { instructions: text } : {}
+    return { ...x, id: ids[n]!, ...own }
+  })
+  return { methods, instructions: methodsText(methodsOf({ methods })) }
+}
+
+/** The steps a recipe view cooks: the method's, or the plain recipe's. */
+export function stepsOf(r: Recipe, methodId: string | undefined): string | undefined {
+  return methodId ? methodsOf(r).find((m) => m.id === methodId)?.instructions : hasMethods(r) ? undefined : r.instructions
+}

@@ -21,7 +21,7 @@ Object.defineProperty(globalThis, 'window', {
 })
 ;(globalThis as unknown as { CustomEvent: unknown }).CustomEvent = class {}
 
-const { splitSteps } = await import('./CookMode')
+const { splitSteps } = await import('./stepSplit')
 const { matchesRecipe } = await import('./RecipesView')
 const { fromRow, toRow } = await import('./RecipeEditor')
 const { fillFromTable } = await import('./packSizes')

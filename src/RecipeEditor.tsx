@@ -5,6 +5,7 @@ import { SECTIONS } from './sections'
 import { Icon } from './Icon'
 import { useDialog } from './ds/useDialog'
 import { useBackLayer } from './back'
+import { SplitStepsSheet } from './SplitStepsSheet'
 
 /**
  * Edit a saved recipe in place.
@@ -113,6 +114,8 @@ export function RecipeEditor({ recipe, onClose }: { recipe: Recipe; onClose: () 
     })),
   )
   const [saving, setSaving] = useState(false)
+  // Which steps Split Steps is open on (#1002): the plain recipe's, or a method's id.
+  const [splitting, setSplitting] = useState<{ method?: string } | null>(null)
 
   const patchMethod = (id: string, p: Partial<MethodDraft>) =>
     setMethods((ms) => ms.map((m) => (m.id === id ? { ...m, ...p } : m)))
@@ -257,6 +260,20 @@ export function RecipeEditor({ recipe, onClose }: { recipe: Recipe; onClose: () 
     )
   }
 
+  // Offered under any steps with more than nothing in them. The sheet only
+  // changes the field; Save Changes is still what writes the recipe.
+  const splitButton = (text: string, target: { method?: string }) =>
+    text.trim() ? (
+      <button className="ghost ed-add ed-split-steps" onClick={() => setSplitting(target)}>
+        <Icon name="list" size={16} /> Split Steps
+      </button>
+    ) : null
+  const splitText = splitting
+    ? splitting.method
+      ? (methods.find((m) => m.id === splitting.method)?.instructions ?? '')
+      : instructions
+    : ''
+
   return (
     <div
       ref={dialogRef}
@@ -298,6 +315,7 @@ export function RecipeEditor({ recipe, onClose }: { recipe: Recipe; onClose: () 
               value={instructions}
               onChange={(e) => setInstructions(e.target.value)}
             />
+            {splitButton(instructions, {})}
           </>
         )}
         <label className="form-label" htmlFor="ed-tips">
@@ -361,6 +379,7 @@ export function RecipeEditor({ recipe, onClose }: { recipe: Recipe; onClose: () 
                   value={m.instructions}
                   onChange={(e) => patchMethod(m.id, { instructions: e.target.value })}
                 />
+                {splitButton(m.instructions, { method: m.id })}
                 <label className="form-label" htmlFor={`ed-m-tips-${m.id}`}>Tips for this method, one per line</label>
                 <textarea
                   id={`ed-m-tips-${m.id}`}
@@ -385,6 +404,16 @@ export function RecipeEditor({ recipe, onClose }: { recipe: Recipe; onClose: () 
           Save Changes
         </button>
       </div>
+      {splitting && splitText.trim() && (
+        <SplitStepsSheet
+          title={title.trim() || recipe.title}
+          text={splitText}
+          onUse={(next) =>
+            splitting.method ? patchMethod(splitting.method, { instructions: next }) : setInstructions(next)
+          }
+          onClose={() => setSplitting(null)}
+        />
+      )}
     </div>
   )
 }

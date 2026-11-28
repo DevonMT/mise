@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
-import type { Recipe } from './db'
+import { db, type Recipe } from './db'
 import { kitchenNumber } from './recipeText'
 import { recipeAmount } from './buy'
 import { Icon } from './Icon'
@@ -8,7 +8,9 @@ import { useDialog } from './ds/useDialog'
 import { useBackLayer } from './back'
 import { findDurations, formatLeft } from './cookTimer'
 import { timerKey, useStepTimers } from './useStepTimers'
-import { methodsOf, recipeView } from './methods'
+import { methodsOf, recipeView, stepsOf, withSteps } from './methods'
+import { plainPlan, splitSteps } from './stepSplit'
+import { SplitStepsSheet } from './SplitStepsSheet'
 
 /**
  * Cook mode: one step at a time, big, with the screen kept awake.
@@ -21,14 +23,8 @@ import { methodsOf, recipeView } from './methods'
  * because "do I have everything" is a question for before the pan is hot.
  */
 
-/** Split the method into steps. Captured instructions are one string, usually
- *  "1. … \n2. …", sometimes one paragraph with the numbers inline. */
-export function splitSteps(text: string | undefined): string[] {
-  if (!text?.trim()) return []
-  let parts = text.split(/\n+/)
-  if (parts.length === 1) parts = text.split(/\s(?=\d{1,2}[.)]\s)/)
-  return parts.map((p) => p.replace(/^\s*\d{1,2}[.)]\s*/, '').trim()).filter(Boolean)
-}
+/** "2", "2 and 4", "2, 4 and 5". */
+const listOf = (ns: number[]) => (ns.length < 2 ? ns.join('') : `${ns.slice(0, -1).join(', ')} and ${ns[ns.length - 1]}`)
 
 type Wake = { release: () => Promise<void> }
 
@@ -97,6 +93,23 @@ export function CookMode({
   const total = steps.length + 1 // step 0 is gathering
   const [at, setAt] = useState(0)
   const [got, setGot] = useState<Set<number>>(new Set())
+  const [splitting, setSplitting] = useState(false)
+  // Splitting renumbers the steps, so it is offered only while no timer runs:
+  // a running one is keyed to the step it started on.
+  const canSplit = steps.length > 0 && recipe.id != null && !timers.some((t) => !t.done)
+  // Steps the plain split would cut: a wait inside a longer step, named on
+  // the Gather screen so it is seen before the pan is hot.
+  const mixed = useMemo(() => plainPlan(splitSteps(view.instructions)).changes.map((c) => c.index), [view.instructions])
+
+  // Saves the accepted split (#1002) into this method's steps alone, and only
+  // if they are still what was split: a sync or another device may have
+  // changed the recipe while the sheet was open.
+  const saveSplit = async (next: string) => {
+    const fresh = recipe.id != null ? await db.recipes.get(recipe.id) : undefined
+    const patch = fresh && stepsOf(fresh, method?.id) === view.instructions ? withSteps(fresh, method?.id, next) : null
+    if (!fresh || !patch) throw new Error('These steps changed while the split was open. Open Split Steps again.')
+    await db.recipes.update(fresh.id!, patch)
+  }
 
   const choose = (id: string) => {
     if (id !== method?.id) {
@@ -266,6 +279,19 @@ export function CookMode({
             {!steps.length && (
               <p className="cook-lead">{method ? 'This method has no steps saved.' : 'This recipe has no steps saved.'}</p>
             )}
+            {canSplit && (
+              <div className="cook-split">
+                {mixed.length > 0 && (
+                  <p className="cook-split-note">
+                    {mixed.length === 1 ? 'Step' : 'Steps'} {listOf(mixed.map((i) => i + 1))}{' '}
+                    {mixed.length === 1 ? 'has a wait' : 'have waits'} mixed in with other work.
+                  </p>
+                )}
+                <button className="ghost cook-split-btn" onClick={() => setSplitting(true)}>
+                  Split Steps
+                </button>
+              </div>
+            )}
           </>
         ) : (
           <>
@@ -320,6 +346,14 @@ export function CookMode({
           </button>
         )}
       </div>
+      {splitting && (
+        <SplitStepsSheet
+          title={recipe.title}
+          text={view.instructions ?? ''}
+          onUse={saveSplit}
+          onClose={() => setSplitting(false)}
+        />
+      )}
     </div>,
     document.body,
   )

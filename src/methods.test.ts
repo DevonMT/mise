@@ -431,3 +431,42 @@ test('a crafted link: wrong types in tips, text and lines are dropped', async ()
   assert.equal(ms[0].pros, undefined)
   assert.doesNotThrow(() => m.settleMethods({ ingredients: [], tips: sharedTips('x'), methods: ms }))
 })
+
+test('a split of one method writes that method\'s steps and no other (#1002)', async () => {
+  const r = bacon()
+  const out = m.withSteps(r, 'best', '1. Line a sheet with foil.\n2. Bake on a rack at 400°F.\n3. Bake 18 minutes.')
+  assert.ok(out)
+  const after = { ...r, ...out }
+  const by = (id: string) => m.methodsOf(after).find((x) => x.id === id)!
+  assert.equal(by('best').instructions, '1. Line a sheet with foil.\n2. Bake on a rack at 400°F.\n3. Bake 18 minutes.')
+  for (const before of m.methodsOf(r).filter((x) => x.id !== 'best')) {
+    assert.deepEqual(by(before.id), before, `${before.id} untouched`)
+  }
+  // Lines and tips stay put; the text copy for older builds is redone.
+  assert.deepEqual(m.allLines(after), m.allLines(r))
+  assert.match(after.instructions!, /3\. Bake 18 minutes\./)
+  assert.equal(m.stepsOf(after, 'best'), by('best').instructions)
+
+  // Saved as a partial update, it keeps everything else on the row.
+  const id = await db.recipes.add(r)
+  await db.recipes.update(id, out)
+  const saved = await db.recipes.get(id)
+  assert.equal(saved!.title, r.title)
+  assert.deepEqual(m.methodsOf(saved!).map((x) => x.id), m.methodsOf(r).map((x) => x.id))
+  assert.equal(m.stepsOf(saved!, 'best'), by('best').instructions)
+})
+
+test('a split never lands on the wrong shape of recipe (#1002)', () => {
+  const r = bacon()
+  // A method that is gone, a recipe with methods but no method named, and a
+  // plain recipe asked about a method: all refused.
+  assert.equal(m.withSteps(r, 'gone', '1. A.'), null)
+  assert.equal(m.withSteps(r, undefined, '1. A.'), null)
+  const plain: Recipe = { title: 'Chili', servings: 4, createdAt: 1, ingredients: [line('Beans')], instructions: '1. Simmer.' }
+  assert.equal(m.withSteps(plain, 'fast', '1. A.'), null)
+  assert.deepEqual(m.withSteps(plain, undefined, '1. Simmer 20 minutes.\n2. Meanwhile, chop.'), {
+    instructions: '1. Simmer 20 minutes.\n2. Meanwhile, chop.',
+  })
+  assert.equal(m.stepsOf(plain, undefined), '1. Simmer.')
+  assert.equal(m.stepsOf(r, undefined), undefined)
+})

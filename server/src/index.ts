@@ -23,6 +23,11 @@ import {
   standardizeRequest,
   parseReply,
   standardizeReply,
+  SPLIT_SCHEMA,
+  SPLIT_SYSTEM,
+  splitPrompt,
+  splitReply,
+  splitRequest,
 } from './parseContract.js'
 import { authorize, brokerFailure, capFrom, createCallCap, unexpectedFailure } from './guard.js'
 import { timingSafeEqual } from 'node:crypto'
@@ -419,6 +424,41 @@ app.post('/api/standardize', async (c) => {
       return c.json({ error: f.error }, f.status)
     }
     const f = unexpectedFailure('fill in those sizes')
+    return c.json({ error: f.error }, f.status)
+  }
+})
+
+// Steps cut into one action each (#1002). Only proposes: the client checks
+// every answer against its step and the cook accepts it before it is saved.
+app.post('/api/split-steps', async (c) => {
+  let body: unknown
+  try {
+    body = await c.req.json()
+  } catch {
+    return c.json({ error: 'Invalid JSON body.' }, 400)
+  }
+  const req = splitRequest(body)
+  // Nothing worth asking: no model call and nothing spent.
+  if (!req) return c.json(splitReply(null))
+
+  const capped = overCap(c)
+  if (capped) return capped
+
+  try {
+    const data = await askStructured<unknown>({
+      user: c.get('caller'),
+      prompt: splitPrompt(req),
+      schema: SPLIT_SCHEMA,
+      system: SPLIT_SYSTEM,
+    })
+    return c.json(splitReply(data))
+  } catch (e) {
+    console.error('split-steps error:', e)
+    if (e instanceof BrokerError) {
+      const f = brokerFailure(e, 'split those steps', 'split')
+      return c.json({ error: f.error }, f.status)
+    }
+    const f = unexpectedFailure('split those steps')
     return c.json({ error: f.error }, f.status)
   }
 })

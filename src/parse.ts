@@ -293,3 +293,15 @@ export async function refineItems(
   const data = await postJson<{ items?: RefineItem[] }>('/api/refine', { store, area, items }, 'Refine')
   return data.items ?? []
 }
+
+/**
+ * The model's proposed cuts for a recipe's steps (#1002), as it sent them:
+ * `stepSplit.ts` `planChanges` checks each against its step before anything
+ * is shown. Same door as every AI call; the caller only asks when the account
+ * has AI (`useAiEnabled`).
+ */
+export async function splitStepsAi(title: string, steps: string[]): Promise<unknown[]> {
+  if (!steps.length) return []
+  const data = await postJson<{ steps?: unknown }>('/api/split-steps', { title, steps }, 'Split')
+  return Array.isArray(data.steps) ? data.steps : []
+}

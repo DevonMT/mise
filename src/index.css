@@ -3692,3 +3692,86 @@
 .import-method {
   margin-top: 10px;
 }
+/* Split Steps (#1002): each proposed cut as a card, ticked by default, the
+   step as it is above the steps it becomes. */
+.ss-sub {
+  margin: 4px 0 12px;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+.ss-note {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1.5px solid var(--line);
+  font-size: 0.9rem;
+}
+.ss-empty {
+  margin: 8px 0 16px;
+  font-weight: 600;
+}
+.ss-cards {
+  list-style: none;
+  margin: 0 0 14px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ss-card {
+  padding: 4px 14px 12px;
+  border-radius: 14px;
+  border: 1.5px solid var(--accent);
+  background: var(--surface);
+  min-width: 0;
+}
+.ss-card.off {
+  border-color: var(--line);
+}
+.ss-pick {
+  margin: 0;
+}
+.ss-was {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.88rem;
+  overflow-wrap: anywhere;
+}
+.ss-card.off .ss-was {
+  color: var(--ink);
+}
+.ss-to {
+  margin: 8px 0 0;
+  padding-left: 1.6em;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.ss-to li + li {
+  margin-top: 4px;
+}
+.ss-actions {
+  display: flex;
+  gap: 8px;
+}
+.ss-actions button {
+  flex: 1;
+}
+.sheet.split-steps .ss-cards {
+  max-height: 48dvh;
+  overflow-y: auto;
+}
+.sheet.split-steps.full .ss-cards {
+  max-height: none;
+}
+/* Cook Mode's Gather screen: a wait hidden in a longer step, and the way to split it. */
+.cook-split {
+  margin-top: 16px;
+}
+.cook-split-note {
+  margin: 0 0 8px;
+  color: var(--muted);
+}
+.cook-split-btn {
+  width: auto;
+}
