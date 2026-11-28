@@ -1,0 +1,105 @@
+/**
+ * Which ingredient lines a Cook Mode step names (#1034), so the step can show
+ * their amounts at the chosen servings. Cooks read a step, not the list: "stir
+ * in the taco seasoning" needs "2 packets" beside it, and a doubled recipe's
+ * amounts never reach the step's own words otherwise.
+ *
+ * Pure and deliberately cautious. A line counts when its name or key, or its
+ * head word alone when no other line shares it (and it isn't a describing
+ * word like "red" or a generic one like "sauce"), appears as whole words. Missing a
+ * line costs little (the Gather list has it); naming the wrong one would put a
+ * wrong amount beside the step, so shared and generic words never count alone.
+ */
+
+export interface NamedLine {
+  displayName: string
+  canonicalKey?: string
+}
+
+/** Lowercase words with accents off and a plain plural folded: "Jalapeños" -> "jalapeno". */
+export function stepWords(text: string): string[] {
+  return (text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().match(/[a-z]+/g) ?? []).map(stem)
+}
+
+function stem(w: string): string {
+  if (w.length > 4 && /(?:oes|ches|shes|xes)$/.test(w)) return w.slice(0, -2)
+  if (w.length > 3 && w.endsWith('s') && !/(?:ss|us|is)$/.test(w)) return w.slice(0, -1)
+  return w
+}
+
+/** Words that only describe, or name something too general to point at one line. */
+const NEVER_ALONE = new Set(
+  (
+    'a an the and or of with to for in on fresh dried ground lean large small medium big whole red green ' +
+    'yellow white black brown dark light sweet hot mild sharp extra plain low reduced fat free sodium ' +
+    'chopped diced sliced minced shredded grated crushed halved peeled cooked canned frozen raw boneless ' +
+    'skinless baby cherry bell iceberg romaine sauce oil powder seasoning juice cream water mix flake ' +
+    'extract leave seed broth stock paste sugar flour salt spray can jar bag box packet stick piece ' +
+    'cup tbsp tsp oz lb pound ounce teaspoon tablespoon clove pinch dash optional taste about'
+  ).split(' '),
+)
+
+/** The phrases a line answers to: its name and key, then its own unshared words. */
+function phrases(line: NamedLine, shared: Map<string, number>): string[][] {
+  const out: string[][] = []
+  for (const name of [line.displayName, line.canonicalKey ?? '']) {
+    const w = stepWords(name)
+    if (w.length) out.push(w)
+  }
+  // Alone, only the head word ("beef" of "lean ground beef"): "taco" in "cook
+  // the taco meat" is not the taco seasoning.
+  const heads = new Set(out.map((w) => w[w.length - 1]))
+  for (const w of heads) if (w.length > 2 && !NEVER_ALONE.has(w) && shared.get(w) === 1) out.push([w])
+  return out
+}
+
+function contains(hay: string[], needle: string[]): number {
+  outer: for (let i = 0; i + needle.length <= hay.length; i++) {
+    for (let j = 0; j < needle.length; j++) if (hay[i + j] !== needle[j]) continue outer
+    return i
+  }
+  return -1
+}
+
+/** Indices into `lines` that the step names, in the order the step names them. */
+export function linesInStep(step: string, lines: NamedLine[]): number[] {
+  const words = stepWords(step)
+  // How many lines each word belongs to: a word two lines share points at neither.
+  const shared = new Map<string, number>()
+  for (const l of lines) {
+    for (const w of new Set([...stepWords(l.displayName), ...stepWords(l.canonicalKey ?? '')])) {
+      shared.set(w, (shared.get(w) ?? 0) + 1)
+    }
+  }
+  const hits: Array<{ i: number; at: number }> = []
+  lines.forEach((l, i) => {
+    let at = -1
+    for (const p of phrases(l, shared)) {
+      const found = contains(words, p)
+      if (found >= 0 && (at < 0 || found < at)) at = found
+    }
+    if (at >= 0) hits.push({ i, at })
+  })
+  return hits.sort((a, b) => a.at - b.at || a.i - b.i).map((h) => h.i)
+}
+
+// Numbers that don't scale with servings: times, temperatures, pan sizes, step numbers.
+const FIXED = [
+  /(?:\d+(?:[.,/]\d+)?|[¼½¾⅓⅔⅛])\s*(?:(?:to|or|-|–|—)\s*\d+(?:[.,/]\d+)?\s*)?(?:seconds?|secs?|minutes?|mins?|hours?|hrs?)\b/gi,
+  /\d+\s*(?:°|º|degrees?\b)\s*[fc]?/gi,
+  /\d+\s*[x×]\s*\d+(?:\s*[x×]\s*\d+)?(?:-?\s*inch(?:es)?)?/gi,
+  /\d+(?:\.\d+)?\s*-?\s*(?:inch(?:es)?|in\.|cm)\b/gi,
+  /\b(?:step|steps|at|by)\s+\d+/gi,
+  /\d+\s*%/g,
+]
+
+/**
+ * Does the step's own text carry an amount that a scaled recipe changes?
+ * "⅓ cup water", "4 large bowls", "about 12 spoonfuls". Times, temperatures,
+ * pan sizes and "at 13" don't count.
+ */
+export function hasOwnAmount(step: string): boolean {
+  let s = step
+  for (const re of FIXED) s = s.replace(re, ' ')
+  return /\d|[¼½¾⅓⅔⅛]/.test(s)
+}

@@ -10,6 +10,7 @@ import { findDurations, formatLeft } from './cookTimer'
 import { timerKey, useStepTimers } from './useStepTimers'
 import { methodsOf, recipeView, stepsOf, withSteps } from './methods'
 import { plainPlan, rewritable, splitSteps } from './stepSplit'
+import { hasOwnAmount, linesInStep } from './stepLines'
 import { SplitStepsSheet } from './SplitStepsSheet'
 import { useAiEnabled } from './edition'
 import { askContext } from './ask'
@@ -345,6 +346,35 @@ export function CookMode({
           <>
             {method && <p className="cook-method-on">{method.name}</p>}
             <p className="cook-step">{steps[at - 1]}</p>
+            {(() => {
+              // The lines this step names, at the chosen servings (#1034).
+              const named = linesInStep(steps[at - 1], view.ingredients)
+              if (!named.length) return null
+              return (
+                <ul className="cook-step-lines" aria-label="Ingredients in this step">
+                  {named.map((i) => {
+                    const ing = view.ingredients[i]
+                    return (
+                      <li key={i} className="cook-step-line">
+                        <span className="cook-amt">
+                          {ing.amountEstimated && amount(ing.quantity, ing.unit) ? '≈ ' : ''}
+                          {amount(ing.quantity, ing.unit, ing.quantityMax)}
+                        </span>
+                        <span className="cook-name">{ing.displayName}</span>
+                      </li>
+                    )
+                  })}
+                </ul>
+              )
+            })()}
+            {factor !== 1 && hasOwnAmount(steps[at - 1]) && (
+              <p className="cook-scale-note">
+                Amounts written in this step are for{' '}
+                {recipe.servings
+                  ? `${kitchenNumber(recipe.servings)} servings. You're making ${kitchenNumber(recipe.servings * factor)}.`
+                  : `one batch. You're making ×${kitchenNumber(factor)}.`}
+              </p>
+            )}
             {findDurations(steps[at - 1]).map((d) => {
               const t = timers.find((x) => x.key === timerKey(at, d) && !x.done)
               return t ? (

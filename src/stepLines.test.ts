@@ -1,0 +1,86 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { hasOwnAmount, linesInStep, stepWords } from './stepLines'
+
+// Devon's taco bowls, as stored.
+const taco = [
+  ['lean ground beef', 'ground beef'],
+  ['taco seasoning', 'taco seasoning'],
+  ['black beans', 'black beans'],
+  ['red kidney beans', 'kidney beans'],
+  ['shredded iceberg or romaine lettuce', 'lettuce'],
+  ['shredded sharp cheddar cheese', 'cheddar cheese'],
+  ['salsa', 'salsa'],
+  ['sour cream', 'sour cream'],
+  ['guacamole', 'guacamole'],
+  ['avocado', 'avocado'],
+  ['refried beans', 'refried beans'],
+  ['cherry tomatoes', 'cherry tomatoes'],
+  ['bell pepper', 'bell pepper'],
+  ['red onion', 'red onion'],
+  ['sliced black olives', 'black olives'],
+  ['canned sweet corn', 'corn canned'],
+  ['green onions', 'green onion'],
+  ['jalapeño', 'jalapeno'],
+  ['fresh cilantro', 'cilantro'],
+  ['lime', 'lime'],
+  ['hot sauce', 'hot sauce'],
+].map(([displayName, canonicalKey]) => ({ displayName, canonicalKey }))
+
+const names = (step: string, lines = taco) => linesInStep(step, lines).map((i) => lines[i].displayName)
+
+test('folds accents and plain plurals', () => {
+  assert.deepEqual(stepWords('Jalapeños, tomatoes and Onions'), ['jalapeno', 'tomato', 'and', 'onion'])
+  assert.deepEqual(stepWords('the glass of grass'), ['the', 'glass', 'of', 'grass'])
+})
+
+test("finds each taco step's lines, in the step's order", () => {
+  assert.deepEqual(
+    names('Cook the taco meat: brown the ground beef in a large skillet over medium-high heat for 6 to 8 minutes, until cooked through. Drain the fat.'),
+    ['lean ground beef'],
+  )
+  assert.deepEqual(
+    names('Add the beans: rinse and drain the black beans and kidney beans. Stir them into the beef with the taco seasoning and ⅓ cup water. Reduce heat to low and simmer 4 to 5 minutes, until the sauce thickens and the beans are hot. Remove from the heat.'),
+    ['black beans', 'red kidney beans', 'lean ground beef', 'taco seasoning'],
+  )
+  assert.deepEqual(
+    names('Prep your toppings while it simmers: halve the tomatoes, dice the bell pepper and red onion, slice the green onions and jalapeño, drain the corn and olives, dice the avocado, cut the lime into wedges.'),
+    ['cherry tomatoes', 'bell pepper', 'red onion', 'green onions', 'jalapeño', 'canned sweet corn', 'sliced black olives', 'avocado', 'lime'],
+  )
+  assert.deepEqual(names('If using refried beans, warm them in a small saucepan or the microwave, stirring once, until smooth.'), ['refried beans'])
+  assert.deepEqual(
+    names('Top to taste: veggies, salsa, guacamole or avocado, sour cream, cilantro, and a squeeze of lime or a dash of hot sauce.'),
+    ['salsa', 'guacamole', 'avocado', 'sour cream', 'fresh cilantro', 'lime', 'hot sauce'],
+  )
+})
+
+test('a shared, describing or generic word never points at a line alone', () => {
+  // "beans" is three lines, "hot" describes, "sauce" is generic, "taco" isn't seasoning's head.
+  assert.deepEqual(names('Warm the beans until hot.'), [])
+  assert.deepEqual(names('Cook the taco meat.'), [])
+  const lines = [
+    { displayName: 'soy sauce', canonicalKey: 'soy sauce' },
+    { displayName: 'olive oil', canonicalKey: 'olive oil' },
+    { displayName: 'orange', canonicalKey: 'orange' },
+    { displayName: 'orange extract', canonicalKey: 'orange extract' },
+  ]
+  assert.deepEqual(names('Stir the sauce and oil together.', lines), [])
+  assert.deepEqual(names('Zest the orange, then add the orange extract.', lines), ['orange', 'orange extract'])
+})
+
+test('a one-line recipe still finds its only line', () => {
+  const bacon = [{ displayName: 'thick-cut bacon', canonicalKey: 'thick-cut bacon' }]
+  assert.deepEqual(names('Lay the bacon on the air fry tray. Air Fry at 400°F.', bacon), ['thick-cut bacon'])
+  assert.deepEqual(names('Flip at 6 minutes.', bacon), [])
+})
+
+test("an amount in the step's own words, never a time, temperature or pan", () => {
+  assert.equal(hasOwnAmount('Stir them into the beef with the taco seasoning and ⅓ cup water.'), true)
+  assert.equal(hasOwnAmount('Divide the lettuce among 4 large bowls (about 1½ cups each).'), true)
+  assert.equal(hasOwnAmount('Drop the dough in about 12 spoonfuls.'), true)
+  assert.equal(hasOwnAmount('Simmer 4 to 5 minutes, then 10 min more.'), false)
+  assert.equal(hasOwnAmount('Bake at 400°F, or 425 degrees F.'), false)
+  assert.equal(hasOwnAmount('Grease a 9x13 dish and a 10-inch skillet.'), false)
+  assert.equal(hasOwnAmount('Start checking at 10 minutes; done by 13.'), false)
+  assert.equal(hasOwnAmount('Repeat step 2.'), false)
+})

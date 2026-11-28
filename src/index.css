@@ -3470,6 +3470,31 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+/* The lines a step names, at the chosen servings (#1034). */
+.cook-step-lines {
+  list-style: none;
+  margin: 4px 0 12px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  overflow: hidden;
+}
+.cook-step-line {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  font-size: 1.1rem;
+}
+.cook-step-line:last-child {
+  border-bottom: none;
+}
+.cook-scale-note {
+  color: var(--muted);
+  margin: 0 0 12px;
+}
 /* Step timers (#1001). */
 .cook-timers {
   flex: 0 0 auto;
