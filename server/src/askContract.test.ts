@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { ASK_ERRORS, ASK_LIMITS, ASK_MAX_TOKENS, ASK_SCHEMA, ASK_SYSTEM, USDA_ROWS, VOICE, askPrompt, askReply, askRequest, tidyAnswer, type AskRequest } from './askContract.js'
+import { ASK_ERRORS, ASK_LIMITS, ASK_MAX_TOKENS, ASK_SCHEMA, ASK_SYSTEM, USDA_ROWS, VOICE, askPrompt, askReply, askRequest, cutAtSentence, tidyAnswer, type AskRequest } from './askContract.js'
 import { cleanPlace } from './parseContract.js'
 import { authorize } from './guard.js'
 import { existsSync, readFileSync } from 'node:fs'
@@ -163,6 +163,16 @@ test('the USDA table is the chart, row by row, and every row is in the prompt', 
   assert.ok(!USDA_ROWS.some((r) => /casserole/i.test(r) && r.includes('160°F')))
 })
 
+test('food sitting out: never longer than the list, for any cooked or perishable food', () => {
+  assert.ok(
+    ASK_SYSTEM.includes(
+      '- Never give a longer time than the list for food sitting out, or a shorter rest than the list. The sitting-out row covers any cooked or perishable food, the other foods below included.',
+    ),
+  )
+  assert.ok(!ASK_SYSTEM.includes('Never give a shorter time than the list for food sitting out'))
+  assert.ok(ASK_SYSTEM.includes('in the thickest part; for a sauce or soup, stir and read the middle.'))
+})
+
 test('the safety rules are unconditional and say what to do when unsure', () => {
   assert.match(ASK_SYSTEM, /Whenever your answer names an internal temperature .*, whatever was asked .*, it is never below this list\./)
   assert.match(ASK_SYSTEM, /medium-rare burger/)
@@ -180,16 +190,48 @@ test('the safety rules are unconditional and say what to do when unsure', () => 
   assert.ok(ASK_SYSTEM.indexOf('FOOD SAFETY') > ASK_SYSTEM.indexOf('VOICE'))
 })
 
-test('a cake or onion "done?" gets the recipe cues, not a meat temperature', () => {
-  assert.match(
-    ASK_SYSTEM,
-    /For other food \(baking, vegetables, pasta, rice, and sauces without egg\), answer doneness from the recipe's cues and how the food looks, smells or feels\. No internal temperature and no foodsafety\.gov for those unless the cook asks whether something is safe to eat\. A sauce, custard or curd thickened with egg \(hollandaise, custard, lemon curd\) is an egg dish: the egg rule applies\./,
+test('a cake or onion "done?" gets the recipe cues; a dish with meat, egg or a casserole does not', () => {
+  assert.ok(
+    ASK_SYSTEM.includes(
+      "- Food that contains any of the foods above, or is a casserole (stuffed peppers, a pot pie, a pasta bake, fried rice with egg, a meat sauce, an egg-thickened sauce such as hollandaise, custard or lemon curd) counts as that food, not as other food.",
+    ),
   )
+  assert.ok(
+    ASK_SYSTEM.includes(
+      "- For other food (baking, vegetables, plain pasta, plain rice, sauces without meat or egg), answer doneness from the recipe's cues and how the food looks, smells or feels. No internal temperature beyond one the recipe itself gives, and no foodsafety.gov, unless the cook asks whether something is safe to eat.",
+    ),
+  )
+  // The contains rule comes before the other-food rule.
+  assert.ok(ASK_SYSTEM.indexOf('- Food that contains') < ASK_SYSTEM.indexOf('- For other food'))
   assert.match(ASK_SYSTEM, /If one of those foods is not on the list/)
 })
 
+test('cuts end on a sentence, never inside a number', () => {
+  // The 1,200 cut runs after tidying, at the last sentence end before it.
+  const filler = 'Keep the pan at medium heat and turn it now and then. '.repeat(21) // 1,134 chars
+  const long = `${filler}The thickest part reads 165°F on a thermometer. ${'Rest it. '.repeat(40)}`
+  assert.ok(long.indexOf('165°F') < 1200 && long.indexOf('165°F') + 5 > 1190 - 60)
+  const r = askReply({ answer: long })!.answer
+  assert.ok(r.length <= 1200)
+  assert.match(r, /[.!?]$/)
+  assert.ok(!/ 16$| 1$/.test(r))
+  // A sentence that straddles the limit goes whole, not cut through "165°F".
+  const straddle = `${'a'.repeat(1180)}. It reads 165°F in the middle of the thickest part.`
+  assert.equal(askReply({ answer: straddle })!.answer, `${'a'.repeat(1180)}.`)
+  // The 2,000 cut on the raw answer works the same way.
+  const raw = `${'Stir it. '.repeat(221)}It reads 165°F when done. More.`
+  const t = tidyAnswer(raw)
+  assert.ok(t.length <= 2000)
+  assert.match(t, /Stir it\.$/)
+  // Decimals are not sentence ends; with no sentence end at all, a space; else a hard cut.
+  assert.equal(cutAtSentence('Use 1.5 cups of stock now', 12), 'Use 1.5 cups')
+  assert.equal(cutAtSentence('Use 1.5 cups of stock now', 10), 'Use 1.5')
+  assert.equal(cutAtSentence('x'.repeat(30), 10), 'x'.repeat(10))
+  assert.equal(cutAtSentence('Short.', 10), 'Short.')
+})
+
 test('the prompt gives a word budget, and the token cap is only a backstop above it', () => {
-  assert.match(ASK_SYSTEM, /any answer stays under 60 words\. Numbered steps, only when asked for steps: at most six, one short sentence each, under 90 words in all\./)
+  assert.match(ASK_SYSTEM, /- Length: an answer stays under 60 words; numbered steps, only when asked for, at most six, one short sentence each, under 90 words in all\./)
   // 90 words is about 120 tokens; the JSON wrapper and a margin fit under 400.
   assert.equal(ASK_MAX_TOKENS, 400)
 })
@@ -223,11 +265,12 @@ test('the answer is tidied: markdown, dashes, chat openers and closers', () => {
     ['Add `2 tbsp` butter.', 'Add 2 tbsp butter.'],
     // Numbered steps keep their lines and numbers.
     ['1. Pat it dry.\n\n2. Salt it.\n3. Roast it.', '1. Pat it dry.\n2. Salt it.\n3. Roast it.'],
-    // Dashes: punctuation becomes a comma, a number range reads "to".
+    // Dashes used as punctuation become commas.
     ['Roast it — skin side up — for an hour.', 'Roast it, skin side up, for an hour.'],
-    ['Bake 18–20 minutes.', 'Bake 18 to 20 minutes.'],
-    ['Simmer 4 - 5 minutes - until thick.', 'Simmer 4 to 5 minutes, until thick.'],
     ['It needs rest – about 15 minutes.', 'It needs rest, about 15 minutes.'],
+    ['Pat it dry -- then salt it.', 'Pat it dry, then salt it.'],
+    ['Pat it dry - then salt it.', 'Pat it dry, then salt it.'],
+    ['Rest it 15 minutes—the juices settle.', 'Rest it 15 minutes, the juices settle.'],
     // Hyphenated words stay.
     ['Use a medium-high flame and a well-oiled pan.', 'Use a medium-high flame and a well-oiled pan.'],
     // Openers.
@@ -240,14 +283,6 @@ test('the answer is tidied: markdown, dashes, chat openers and closers', () => {
     ['Use butter. Let me know if you need anything else.', 'Use butter.'],
     ['Use butter. Feel free to add thyme. Cook 5 minutes.', 'Use butter. Feel free to add thyme. Cook 5 minutes.'],
     ['Rest it 15 minutes.\nEnjoy your meal!', 'Rest it 15 minutes.'],
-    // Ranges with units read "to"; plain numbers and hyphens are left alone.
-    ['Bake 350°F - 375°F until golden.', 'Bake 350°F to 375°F until golden.'],
-    ['Chill it 5 °C – 10 °C.', 'Chill it 5 °C to 10 °C.'],
-    ['Heat to 350F – 375F.', 'Heat to 350F to 375F.'],
-    // A spaced em dash is always punctuation, even between two temperatures.
-    ['Heat to 350F — 375F.', 'Heat to 350F, 375F.'],
-    ['Bake at 350-375°F, about 1/2 hour.', 'Bake at 350-375°F, about 1/2 hour.'],
-    ['Freeze below -18°C.', 'Freeze below -18°C.'],
     // Advice that starts like a closer stays.
     ['Bake at 350°F. Feel free to skip the salt.', 'Bake at 350°F. Feel free to skip the salt.'],
     ['Cook it. Enjoy the crust that forms on top.', 'Cook it. Enjoy the crust that forms on top.'],
@@ -263,22 +298,6 @@ test('the answer is tidied: markdown, dashes, chat openers and closers', () => {
     ['Great question, cook it to 165°F in the thickest part. Check with a food thermometer.', 'Cook it to 165°F in the thickest part. Check with a food thermometer.'],
     ['Great question — 165°F in the thickest part.', '165°F in the thickest part.'],
     ['Happy to help with that! Rest it 15 minutes.', 'Rest it 15 minutes.'],
-    // A dash between numbers is a range only when it is one.
-    ['The recipe says 150°F — 165°F is the safe figure.', 'The recipe says 150°F, 165°F is the safe figure.'],
-    ['Roast at 425°F – 20 minutes per pound.', 'Roast at 425°F, 20 minutes per pound.'],
-    ['Use the amount in step 2 — 3 tablespoons.', 'Use the amount in step 2, 3 tablespoons.'],
-    ['Freeze it at 0°F (–18°C).', 'Freeze it at 0°F (-18°C).'],
-    ['Rest 10 minutes — 15 for a big bird.', 'Rest 10 minutes, 15 for a big bird.'],
-    ['Cook 4–6 minutes per side.', 'Cook 4 to 6 minutes per side.'],
-    // Fraction glyphs and singular or plural units still make a range.
-    ['Use 1½ - 2 cups.', 'Use 1½ to 2 cups.'],
-    ['Use 1½–2 cups.', 'Use 1½ to 2 cups.'],
-    ['Add ½ – ¾ cup of broth.', 'Add ½ to ¾ cup of broth.'],
-    ['Simmer 1 hour – 2 hours.', 'Simmer 1 hour to 2 hours.'],
-    ['Use 1 cup - 2 cups.', 'Use 1 cup to 2 cups.'],
-    ['Roll it 1 inch – 2 inches thick.', 'Roll it 1 inch to 2 inches thick.'],
-    ['Rest 1 minute – 2 minutes.', 'Rest 1 minute to 2 minutes.'],
-    ['Bake 1 hour – 20 minutes more.', 'Bake 1 hour, 20 minutes more.'],
     // Praise before "but" stays rather than leave a fragment (rare, on purpose).
     ['Great question, but use 1.5 cups.', 'Great question, but use 1.5 cups.'],
     // Never empties an answer that is only filler.
@@ -286,6 +305,40 @@ test('the answer is tidied: markdown, dashes, chat openers and closers', () => {
     ['Hope this helps!', 'Hope this helps!'],
   ]
   for (const [raw, want] of cases) assert.equal(tidyAnswer(raw), want, raw)
+  // A dash that touches a number is left exactly as written, whatever it is.
+  const unchanged = [
+    'The recipe says 150°F—165°F is the safe figure.',
+    'The recipe says 150°F — 165°F is the safe figure.',
+    'Take it to 165°F—15°F above what the recipe says.',
+    'Give it 15 minutes—5 minutes longer than the recipe.',
+    'Use the amount in step 2—3 tablespoons.',
+    'Use the amount in step 2 — 3 tablespoons.',
+    'Heat it to 150°F -- 165°F is safer.',
+    'Bake 18–20 minutes.',
+    'Simmer 4 - 5 minutes.',
+    'Bake 350°F - 375°F until golden.',
+    'Chill it 5 °C – 10 °C.',
+    'Heat to 350F – 375F.',
+    'Heat to 350F — 375F.',
+    'Roast at 425°F – 20 minutes per pound.',
+    'Freeze it at 0°F (–18°C).',
+    'Rest 10 minutes — 15 for a big bird.',
+    'Use 1½ - 2 cups.',
+    'Add ½ – ¾ cup of broth.',
+    'Simmer 1 hour – 2 hours.',
+    'Fill it 50% – no more.',
+    'Bake at 350-375°F, about 1/2 hour.',
+    'Freeze below -18°C.',
+    'Use 2 cups flour, .5 cup sugar.',
+  ]
+  for (const raw of unchanged) assert.equal(tidyAnswer(raw), raw, raw)
+  // The dash is left, the praise before it still goes.
+  assert.equal(tidyAnswer('Great question — 165°F in the thickest part.'), '165°F in the thickest part.')
+  // A comma before a leading-dot decimal survives; one before a full stop does not.
+  assert.equal(tidyAnswer('Rest it — .'), 'Rest it.')
+  // A closer that was its own numbered step takes its number with it.
+  assert.equal(tidyAnswer('1. Pat it dry.\n2. Roast it.\n3. Enjoy!'), '1. Pat it dry.\n2. Roast it.')
+  assert.equal(tidyAnswer('1. Pat it dry.\n2. Roast it.\n3. Hope this helps!'), '1. Pat it dry.\n2. Roast it.')
   // No pattern runs long on a huge answer: it is cut to 2,000 characters first.
   for (const huge of ['1'.repeat(50000), '1.'.repeat(50000), '1/'.repeat(50000), '1' + ' '.repeat(50000) + 'x', 'great question' + ' '.repeat(50000)]) {
     const t0 = Date.now()
@@ -293,7 +346,7 @@ test('the answer is tidied: markdown, dashes, chat openers and closers', () => {
     assert.ok(Date.now() - t0 < 500, `slow on ${huge.slice(0, 12)}...`)
   }
   // The reply runs it.
-  assert.deepEqual(askReply({ answer: 'Great question! **165°F** — then rest it. Hope this helps!' }), { answer: '165°F, then rest it.' })
+  assert.deepEqual(askReply({ answer: 'Great question! **165°F**, then rest it. Hope this helps!' }), { answer: '165°F, then rest it.' })
 })
 
 test('the schema is one answer string', () => {

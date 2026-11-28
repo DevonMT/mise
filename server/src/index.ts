@@ -454,10 +454,8 @@ app.post('/api/ask', async (c) => {
       prompt: askPrompt(req),
       schema: ASK_SCHEMA,
       system: ASK_SYSTEM,
-      // The voice guide's length cap (Section 8): about 120 tokens for a
-      // cook-mode answer, with room for a short numbered list when asked for
-      // steps and for the JSON wrapper. Over it, the structured answer fails
-      // and the phone gets "couldn't answer", never a cut-off sentence.
+      // A backstop only; the prompt's word budget keeps answers short (see
+      // ASK_MAX_TOKENS for why it sits well above the budget).
       maxTokens: ASK_MAX_TOKENS,
       // The cook closed Ask or moved on: stop waiting on the broker. Whether
       // the broker then stops the model call is the broker's business.
