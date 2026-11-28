@@ -4,7 +4,8 @@ import { db, liveLists, type Recipe } from './db'
 import { KINDS, listIcon } from './kinds'
 import { addItem, formatBuy, type NewItem } from './list'
 import { createList } from './lists'
-import { decodeShare, shareHashIn, sharedPack, sharedToItem, type SharedItem, type SharePayload } from './share'
+import { decodeShare, shareHashIn, sharedMethods, sharedPack, sharedToItem, sharedToLine, type SharedItem, type SharePayload } from './share'
+import { newMethodId, settleMethods } from './methods'
 import { Icon } from './Icon'
 import { Sheet } from './Sheet'
 import { Field } from './Field'
@@ -98,21 +99,16 @@ export function ImportSheet({
   if (payload.t === 'recipe') {
     const save = async () => {
       setBusy(true)
+      const ingredients = payload.ingredients.map(sharedToLine)
+      // Methods ride along when the link has them (#1029); settled, so the
+      // text copy in `instructions` is this build's, not the link's.
+      const methods = sharedMethods(payload.methods, newMethodId)
       const recipe: Omit<Recipe, 'id'> = {
         title: payload.title,
         servings: payload.servings,
-        ingredients: payload.ingredients.map((i) => ({
-          displayName: i.n,
-          canonicalKey: i.k,
-          quantity: i.q,
-          unit: i.u,
-          ...sharedPack(i),
-          section: i.s,
-          optional: i.x || undefined,
-          quantityMax: typeof i.m === 'number' && i.q != null && i.m > i.q ? i.m : undefined,
-        })),
-        instructions: payload.instructions,
-        tips: payload.tips,
+        ...(methods
+          ? settleMethods({ ingredients, tips: payload.tips, methods })
+          : { ingredients, instructions: payload.instructions, tips: payload.tips, methods: undefined }),
         createdAt: Date.now(),
       }
       const existing = await db.recipes.where('title').equals(recipe.title).first()
@@ -129,6 +125,7 @@ export function ImportSheet({
           {payload.servings ? `Serves ${payload.servings} · ` : ''}
           {payload.ingredients.length} ingredients
           {payload.instructions ? ' · includes steps' : ''}
+          {Array.isArray(payload.methods) && payload.methods.length >= 2 ? ` · ${payload.methods.length} methods` : ''}
         </p>
         <div className="ing-list">
           {payload.ingredients.map((i, idx) => (

@@ -17,14 +17,18 @@ import { RecipeEditor } from './RecipeEditor'
 import { CookMode } from './CookMode'
 import { IngredientSheet } from './IngredientSheet'
 import { MatchNames } from './MatchNamesSheet'
+import { allLines, methodsOf, recipeView, rememberMethod, rememberedMethod } from './methods'
 
 /** Title or any ingredient, case- and accent-insensitive: "jack" finds the
  *  enchiladas by their cheese. Exported for the tests. */
-export function matchesRecipe(r: Pick<Recipe, 'title' | 'ingredients'>, q: string): boolean {
+export function matchesRecipe(r: Pick<Recipe, 'title' | 'ingredients' | 'methods'>, q: string): boolean {
   const norm = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
   const words = norm(q).split(/\s+/).filter(Boolean)
   if (!words.length) return true
-  const hay = norm([r.title, ...r.ingredients.map((i) => i.displayName)].join(' '))
+  // A method's name and its own lines count too (#1029): "air fry" finds the bacon.
+  const ms = methodsOf(r)
+  const lines = [...r.ingredients, ...ms.flatMap((m) => m.ingredients)]
+  const hay = norm([r.title, ...ms.map((m) => m.name), ...lines.map((i) => i.displayName)].join(' '))
   return words.every((w) => hay.includes(w))
 }
 
@@ -116,8 +120,8 @@ export function RecipesView({
               <span className="recipe-title">{r.title}</span>
               <span className="recipe-sub">
                 {r.servings ? `serves ${r.servings} · ` : ''}
-                {r.ingredients.length} ingredients
-                {r.instructions ? ' · has steps' : ''}
+                {allLines(r).length} ingredients
+                {methodsOf(r).length >= 2 ? ` · ${methodsOf(r).length} methods` : r.instructions ? ' · has steps' : ''}
                 {r.tips && r.tips.length > 0 ? ' · has tips' : ''}
               </span>
             </button>
@@ -147,13 +151,27 @@ function RecipeDetail({
   const factor = base ? n / base : n
   const step = base ? 1 : 0.5
   const min = base ? 1 : 0.5
-  // Which optional ingredients (by index into recipe.ingredients) to include.
+  // Which optional ingredients (by index into view.ingredients) to include.
   const [optSel, setOptSel] = useState<Set<number>>(new Set())
 
-  const indexed = recipe.ingredients.map((ing, i) => ({ ing, i }))
+  // The method being looked at (#1029). A plain recipe's view is itself.
+  // Opens on the one last picked on this device.
+  const methods = methodsOf(recipe)
+  const [methodId, setMethodId] = useState<string | null>(() => rememberedMethod(recipe))
+  const view = recipeView(recipe, methodId)
+  const pickMethod = (id: string) => {
+    if (id === view.method?.id) return
+    setMethodId(id)
+    rememberMethod(recipe, id)
+    // Shared lines come first in every view, so their picks still mean the
+    // same line; a method's own optional lines are that method's business.
+    setOptSel((s) => new Set([...s].filter((i) => i < view.sharedCount)))
+  }
+
+  const indexed = view.ingredients.map((ing, i) => ({ ing, i }))
   const required = indexed.filter((x) => !x.ing.optional)
   const optional = indexed.filter((x) => x.ing.optional)
-  const tips = recipe.tips ?? []
+  const tips = view.tips ?? []
 
   const toggleOpt = (i: number) =>
     setOptSel((s) => {
@@ -185,7 +203,7 @@ function RecipeDetail({
   const [sharing, setSharing] = useState(false)
   const [editing, setEditing] = useState(false)
   const [cooking, setCooking] = useState(false)
-  // Which ingredient's sheet is open (index into recipe.ingredients).
+  // Which ingredient's sheet is open (index into view.ingredients).
   const [picked, setPicked] = useState<number | null>(null)
   useBackLayer(sharing, () => setSharing(false))
   useBackLayer(picked !== null, () => setPicked(null))
@@ -196,7 +214,7 @@ function RecipeDetail({
   // everything else.
   const textRecipe = () => {
     setSharing(false)
-    location.href = smsHref(recipeText(recipe, factor))
+    location.href = smsHref(recipeText(view, factor))
   }
   const textLink = async () => {
     const url = await link()
@@ -214,7 +232,7 @@ ${url}`)
     }
   }
   const copy = async (what: 'text' | 'link') => {
-    const value = what === 'text' ? recipeText(recipe, factor) : await link()
+    const value = what === 'text' ? recipeText(view, factor) : await link()
     setSharing(false)
     try {
       await navigator.clipboard.writeText(value)
@@ -249,11 +267,12 @@ ${url}`)
       </span>
     )
   }
-  const anyEstimate = recipe.ingredients.some((i) => i.sizeEstimated || i.amountEstimated)
+  const anyEstimate = view.ingredients.some((i) => i.sizeEstimated || i.amountEstimated)
 
   const aiOn = useAiEnabled()
   const [standardizing, setStandardizing] = useState(false)
-  const standardizable = useMemo(() => canStandardize(recipe.ingredients, aiOn), [recipe.ingredients, aiOn])
+  // Standardize fills every method's lines at once (recipes.ts).
+  const standardizable = useMemo(() => canStandardize(allLines(recipe), aiOn), [recipe, aiOn])
   const standardize = async () => {
     setStandardizing(true)
     try {
@@ -283,6 +302,37 @@ ${url}`)
           <Icon name="share" size={20} />
         </button>
       </div>
+
+      {methods.length >= 2 && view.method && (
+        <div className="method-pick">
+          <div className="method-pills" role="group" aria-label="Method">
+            {methods.map((m) => {
+              const on = m.id === view.method!.id
+              return (
+                <button key={m.id} className={on ? 'chip on' : 'chip'} aria-pressed={on} onClick={() => pickMethod(m.id)}>
+                  {m.name}
+                </button>
+              )
+            })}
+          </div>
+          {(view.method.pros || view.method.cons) && (
+            <dl className="method-why">
+              {view.method.pros && (
+                <div>
+                  <dt>Pros</dt>
+                  <dd>{view.method.pros}</dd>
+                </div>
+              )}
+              {view.method.cons && (
+                <div>
+                  <dt>Cons</dt>
+                  <dd>{view.method.cons}</dd>
+                </div>
+              )}
+            </dl>
+          )}
+        </div>
+      )}
 
       <div className="scaler">
         <span className="scaler-label">{base ? 'Servings' : 'Batch ×'}</span>
@@ -360,10 +410,10 @@ ${url}`)
 
       <MatchNames recipe={recipe} onToast={onToast} />
 
-      {recipe.instructions && (
+      {view.instructions && (
         <div className="steps">
           <h4 className="steps-head">Instructions</h4>
-          <p className="steps-body">{recipe.instructions}</p>
+          <p className="steps-body">{view.instructions}</p>
         </div>
       )}
 
@@ -380,7 +430,7 @@ ${url}`)
         </div>
       )}
 
-      {recipe.instructions?.trim() && (
+      {(methods.length >= 2 ? methods.some((m) => m.instructions?.trim()) : recipe.instructions?.trim()) && (
         <button className="ghost cook-start" onClick={() => setCooking(true)}>
           Start cooking
         </button>
@@ -392,9 +442,9 @@ ${url}`)
         Delete Recipe
       </button>
 
-      {picked !== null && recipe.ingredients[picked] && (
+      {picked !== null && view.ingredients[picked] && (
         <IngredientSheet
-          ing={recipe.ingredients[picked]}
+          ing={view.ingredients[picked]}
           factor={factor}
           activeListId={activeListId}
           onClose={() => setPicked(null)}
@@ -403,7 +453,7 @@ ${url}`)
       )}
       {adding && (
         <AddRecipeSheet
-          recipe={recipe}
+          recipe={view}
           factor={factor}
           includeOptional={optSel}
           listId={adding.id}
@@ -421,6 +471,8 @@ ${url}`)
       {cooking && (
         <CookMode
           recipe={recipe}
+          methodId={view.method?.id}
+          onPickMethod={pickMethod}
           factor={factor}
           includeOptional={optSel}
           onToggleOptional={toggleOpt}

@@ -280,6 +280,39 @@ export interface Recipe {
   tips?: string[]
   source?: string
   createdAt: number
+  /**
+   * Ways to cook the same dish (#1029): "Oven Bacon, Three Ways". Absent, or
+   * fewer than two, is a plain recipe; saving never leaves exactly one
+   * (methods.ts `settleMethods` folds it back in).
+   *
+   * With methods, the fields above change meaning slightly, and stay readable
+   * by a build from before methods existed:
+   * - `ingredients` and `tips` are what EVERY method uses. A method cooks with
+   *   these plus its own. An older build shows and edits only these, and its
+   *   edits are real edits a newer build keeps.
+   * - `instructions` is a read-only text copy of every method (`methodsText`),
+   *   written on each save, so an older build and an older share-link reader
+   *   still show all of them. This build never reads it while methods exist.
+   *
+   * Unindexed, so no Dexie version bump: it rides the recipe row's sync body,
+   * which the platform stores as opaque JSON. Every write to a recipe is a
+   * partial `update`, so a build that does not know this field never drops it.
+   */
+  methods?: RecipeMethod[]
+}
+
+/** One way to cook a recipe (#1029). */
+export interface RecipeMethod {
+  /** Stable within its recipe: keys, the remembered pick. Never shown. */
+  id: string
+  name: string
+  pros?: string
+  cons?: string
+  /** This method's own lines, beyond the recipe's shared `ingredients`. */
+  ingredients: RecipeIngredient[]
+  /** Free-text steps, like Recipe.instructions. */
+  instructions?: string
+  tips?: string[]
 }
 
 /**

@@ -5,6 +5,7 @@ import { getInStockKeys } from './lists'
 import { getStapleKeys, isStaple, standardizeLines, type ParseResult } from './parse'
 import { changedCount, fillFromTable, filledCount, listAmount, mergeEstimate, openGaps } from './packSizes'
 import { learnSizes, refreshLearnedSizes } from './learnedSizes'
+import { allLines, recipeView, rememberedMethod, withAllLines } from './methods'
 
 const KNOWN_UNITS = new Set([
   'cup', 'cups', 'tbsp', 'tsp', 'oz', 'lb', 'lbs', 'g', 'kg', 'ml', 'l',
@@ -78,6 +79,10 @@ export async function saveRecipeFromParse(result: ParseResult): Promise<number |
     tips: tips.length ? tips : undefined,
     source: undefined,
     createdAt: Date.now(),
+    // A parse is one method. Saving over a recipe of the same title replaces
+    // it whole, so methods it had must go too, or its old methods would sit
+    // beside the new shared lines (#1029). update() deletes an undefined key.
+    methods: undefined,
   }
 
   const existing = await db.recipes.where('title').equals(recipe.title).first()
@@ -114,10 +119,20 @@ export async function standardizeRecipe(recipe: Recipe, ai: boolean): Promise<St
   // Learned sizes (#814) fill before the model is asked, so a product Mise
   // already knows is never sent again.
   await refreshLearnedSizes().catch(() => {})
-  const before = recipe.ingredients
+  // Every line, every method's too (#1029): one tap fills the whole recipe.
+  const before = allLines(recipe)
   let lines = before.map(fillFromTable)
   const save = async () => {
-    if (changedCount(before, lines) > 0) await db.recipes.update(recipe.id!, { ingredients: lines })
+    if (changedCount(before, lines) === 0) return
+    // Filed back by position, into the recipe as it is now; skipped if a
+    // line was added or removed meanwhile (the next tap fills it).
+    await db.transaction('rw', db.recipes, async () => {
+      const now = await db.recipes.get(recipe.id!)
+      const patch = now && allLines(now).every((l, i) => l.displayName === before[i]?.displayName)
+        ? withAllLines(now, lines)
+        : null
+      if (patch) await db.recipes.update(recipe.id!, patch)
+    })
   }
   await save()
   // One call asks about at most 60 lines (the server's STANDARDIZE_MAX_LINES);
@@ -149,8 +164,10 @@ export async function standardizeRecipe(recipe: Recipe, ai: boolean): Promise<St
     // still at the index (and with the name) it was asked about.
     const now = await db.recipes.get(recipe.id)
     if (!now) return { filled: 0 }
-    const merged = now.ingredients.map((l, i) => (l.displayName === lines[i]?.displayName ? tried(l, i) : l))
-    if (changedCount(now.ingredients, merged) > 0) await db.recipes.update(recipe.id, { ingredients: merged })
+    const nowLines = allLines(now)
+    const merged = nowLines.map((l, i) => (l.displayName === lines[i]?.displayName ? tried(l, i) : l))
+    const patch = withAllLines(now, merged)
+    if (patch && changedCount(nowLines, merged) > 0) await db.recipes.update(recipe.id, patch)
     // Only what the model answered just now teaches a size (#814). A size
     // already on the recipe may have come from a learned size the person has
     // since deleted or edited, and must not bring it back.
@@ -333,7 +350,10 @@ export async function shopTheWeek(
   const before = await db.items.filter((i) => i.listId === listId).toArray()
   const skipped: Skipped[] = []
   for (const [uid, factor] of factorByUid) {
-    skipped.push(...(await addRecipeToList(byUid.get(uid)!, factor, listId)).skipped)
+    // A plan entry names a recipe, not a method (#1029): it buys the one last
+    // picked on this device, else the first.
+    const r = byUid.get(uid)!
+    skipped.push(...(await addRecipeToList(recipeView(r, rememberedMethod(r)), factor, listId)).skipped)
   }
 
   const undo = async () => {

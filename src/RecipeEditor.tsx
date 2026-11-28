@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { canonicalize, db, type Recipe, type RecipeIngredient, type Section } from './db'
+import { methodsOf, newMethodId, settleMethods } from './methods'
 import { SECTIONS } from './sections'
 import { Icon } from './Icon'
 import { useDialog } from './ds/useDialog'
@@ -64,100 +65,186 @@ export function fromRow(r: Row): RecipeIngredient | null {
 export type { Row as EditorRow }
 export { toRow }
 
+/** A method as the editor holds it (#1029): text fields as typed. */
+type MethodDraft = {
+  id: string
+  name: string
+  pros: string
+  cons: string
+  rows: Row[]
+  instructions: string
+  tips: string
+}
+
+const blankMethod = (instructions = ''): MethodDraft => ({
+  id: newMethodId(),
+  name: '',
+  pros: '',
+  cons: '',
+  rows: [],
+  instructions,
+  tips: '',
+})
+
+const splitTips = (t: string) => t.split('\n').map((x) => x.trim()).filter(Boolean)
+const fromRows = (rows: Row[]) => rows.map(fromRow).filter((i): i is RecipeIngredient => i !== null)
+
+type RowsUpdate = (fn: (rs: Row[]) => Row[]) => void
+
 export function RecipeEditor({ recipe, onClose }: { recipe: Recipe; onClose: () => void }) {
   const dialogRef = useDialog(onClose)
   useBackLayer(true, onClose)
+  const had = methodsOf(recipe)
   const [title, setTitle] = useState(recipe.title)
   const [servings, setServings] = useState(recipe.servings ? String(recipe.servings) : '')
   const [rows, setRows] = useState<Row[]>(() => recipe.ingredients.map(toRow))
-  const [instructions, setInstructions] = useState(recipe.instructions ?? '')
+  // With methods, `instructions` is only their text copy (methods.ts), not steps of its own.
+  const [instructions, setInstructions] = useState(had.length ? '' : (recipe.instructions ?? ''))
   const [tips, setTips] = useState((recipe.tips ?? []).join('\n'))
+  const [methods, setMethods] = useState<MethodDraft[]>(() =>
+    had.map((m) => ({
+      id: m.id,
+      name: m.name,
+      pros: m.pros ?? '',
+      cons: m.cons ?? '',
+      rows: m.ingredients.map(toRow),
+      instructions: m.instructions ?? '',
+      tips: (m.tips ?? []).join('\n'),
+    })),
+  )
   const [saving, setSaving] = useState(false)
 
-  const patch = (key: number, p: Partial<Row>) =>
-    setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...p } : r)))
+  const patchMethod = (id: string, p: Partial<MethodDraft>) =>
+    setMethods((ms) => ms.map((m) => (m.id === id ? { ...m, ...p } : m)))
+  const methodRows = (id: string): RowsUpdate => (fn) =>
+    setMethods((ms) => ms.map((m) => (m.id === id ? { ...m, rows: fn(m.rows) } : m)))
+  const move = (id: string, by: -1 | 1) =>
+    setMethods((ms) => {
+      const i = ms.findIndex((m) => m.id === id)
+      const j = i + by
+      if (i < 0 || j < 0 || j >= ms.length) return ms
+      const next = [...ms]
+      ;[next[i], next[j]] = [next[j], next[i]]
+      return next
+    })
+  // Splitting a plain recipe: its steps become the first method's, and a
+  // second, blank one is there to fill in.
+  const split = () => {
+    setMethods([blankMethod(instructions), blankMethod()])
+    setInstructions('')
+  }
 
-  const addRow = (optional: boolean) =>
-    setRows((rs) => [
-      ...rs,
-      toRow({ displayName: '', canonicalKey: '', section: 'other' as Section, optional: optional || undefined }),
-    ])
-
-  const canSave = title.trim().length > 0 && rows.some((r) => r.displayName.trim())
+  const canSave =
+    title.trim().length > 0 &&
+    (rows.some((r) => r.displayName.trim()) || methods.some((m) => m.rows.some((r) => r.displayName.trim())))
 
   const save = async () => {
     if (!canSave || recipe.id == null) return
     setSaving(true)
-    const ingredients = rows.map(fromRow).filter((i): i is RecipeIngredient => i !== null)
     await db.recipes.update(recipe.id, {
       title: title.trim(),
       servings: servings.trim() ? Number(servings) || 0 : 0,
-      ingredients,
-      instructions: instructions.trim() || undefined,
-      tips: tips.split('\n').map((t) => t.trim()).filter(Boolean),
+      ...settleMethods({
+        ingredients: fromRows(rows),
+        instructions,
+        tips: splitTips(tips),
+        methods: methods.map((m) => ({
+          id: m.id,
+          name: m.name,
+          pros: m.pros,
+          cons: m.cons,
+          ingredients: fromRows(m.rows),
+          instructions: m.instructions,
+          tips: splitTips(m.tips),
+        })),
+      }),
     })
     onClose()
   }
 
-  const required = rows.filter((r) => !r.optional)
-  const optional = rows.filter((r) => r.optional)
+  const rowEditor = (r: Row, update: RowsUpdate) => {
+    const patch = (p: Partial<Row>) => update((rs) => rs.map((x) => (x.key === r.key ? { ...x, ...p } : x)))
+    return (
+      <div key={r.key} className="ed-row">
+        <label className="cell ed-qty">
+          <span className="cell-cap">Amount</span>
+          <input
+            className="field"
+            inputMode="decimal"
+            value={r.qtyText}
+            onChange={(e) => patch({ qtyText: e.target.value })}
+          />
+        </label>
+        <label className="cell ed-unit">
+          <span className="cell-cap">Unit</span>
+          <input
+            className="field"
+            value={r.unit ?? ''}
+            onChange={(e) => patch({ unit: e.target.value })}
+          />
+        </label>
+        <label className="cell ed-name">
+          <span className="cell-cap">Ingredient</span>
+          <input
+            className="field"
+            value={r.displayName}
+            onChange={(e) => patch({ displayName: e.target.value })}
+          />
+        </label>
+        <select
+          className="field ed-section"
+          aria-label="Aisle"
+          value={r.section}
+          onChange={(e) => patch({ section: e.target.value as Section })}
+        >
+          {SECTIONS.map((s) => (
+            <option key={s.key} value={s.key}>
+              {s.label}
+            </option>
+          ))}
+        </select>
+        <button
+          className={r.optional ? 'ed-opt on' : 'ed-opt'}
+          onClick={() => patch({ optional: !r.optional || undefined })}
+          aria-pressed={!!r.optional}
+          title={r.optional ? 'Optional — move to main ingredients' : 'Main — make optional'}
+        >
+          {r.optional ? 'optional' : 'main'}
+        </button>
+        <button
+          className="ed-del"
+          onClick={() => update((rs) => rs.filter((x) => x.key !== r.key))}
+          aria-label={`Remove ${r.displayName || 'ingredient'}`}
+        >
+          <Icon name="x" size={16} />
+        </button>
+      </div>
+    )
+  }
 
-  const rowEditor = (r: Row) => (
-    <div key={r.key} className="ed-row">
-      <label className="cell ed-qty">
-        <span className="cell-cap">Amount</span>
-        <input
-          className="field"
-          inputMode="decimal"
-          value={r.qtyText}
-          onChange={(e) => patch(r.key, { qtyText: e.target.value })}
-        />
-      </label>
-      <label className="cell ed-unit">
-        <span className="cell-cap">Unit</span>
-        <input
-          className="field"
-          value={r.unit ?? ''}
-          onChange={(e) => patch(r.key, { unit: e.target.value })}
-        />
-      </label>
-      <label className="cell ed-name">
-        <span className="cell-cap">Ingredient</span>
-        <input
-          className="field"
-          value={r.displayName}
-          onChange={(e) => patch(r.key, { displayName: e.target.value })}
-        />
-      </label>
-      <select
-        className="field ed-section"
-        aria-label="Aisle"
-        value={r.section}
-        onChange={(e) => patch(r.key, { section: e.target.value as Section })}
-      >
-        {SECTIONS.map((s) => (
-          <option key={s.key} value={s.key}>
-            {s.label}
-          </option>
-        ))}
-      </select>
-      <button
-        className={r.optional ? 'ed-opt on' : 'ed-opt'}
-        onClick={() => patch(r.key, { optional: !r.optional || undefined })}
-        aria-pressed={!!r.optional}
-        title={r.optional ? 'Optional — move to main ingredients' : 'Main — make optional'}
-      >
-        {r.optional ? 'optional' : 'main'}
-      </button>
-      <button
-        className="ed-del"
-        onClick={() => setRows((rs) => rs.filter((x) => x.key !== r.key))}
-        aria-label={`Remove ${r.displayName || 'ingredient'}`}
-      >
-        <Icon name="x" size={16} />
-      </button>
-    </div>
-  )
+  /** One ingredient list: the main lines, then the optional ones. */
+  const rowsBlock = (list: Row[], update: RowsUpdate, label: string) => {
+    const addRow = (optional: boolean) =>
+      update((rs) => [
+        ...rs,
+        toRow({ displayName: '', canonicalKey: '', section: 'other' as Section, optional: optional || undefined }),
+      ])
+    return (
+      <>
+        <label className="form-label">{label}</label>
+        {list.filter((r) => !r.optional).map((r) => rowEditor(r, update))}
+        <button className="ghost ed-add" onClick={() => addRow(false)}>
+          <Icon name="plus" size={16} /> Add ingredient
+        </button>
+
+        <label className="form-label">Optional — by taste</label>
+        {list.filter((r) => r.optional).map((r) => rowEditor(r, update))}
+        <button className="ghost ed-add" onClick={() => addRow(true)}>
+          <Icon name="plus" size={16} /> Add optional
+        </button>
+      </>
+    )
+  }
 
   return (
     <div
@@ -189,27 +276,97 @@ export function RecipeEditor({ recipe, onClose }: { recipe: Recipe; onClose: () 
           onChange={(e) => setServings(e.target.value)}
         />
 
-        <label className="form-label">Ingredients</label>
-        {required.map(rowEditor)}
-        <button className="ghost ed-add" onClick={() => addRow(false)}>
-          <Icon name="plus" size={16} /> Add ingredient
-        </button>
+        {rowsBlock(rows, setRows, methods.length ? 'Ingredients every method uses' : 'Ingredients')}
 
-        <label className="form-label">Optional — by taste</label>
-        {optional.map(rowEditor)}
-        <button className="ghost ed-add" onClick={() => addRow(true)}>
-          <Icon name="plus" size={16} /> Add optional
-        </button>
-
-        <label className="form-label" htmlFor="ed-steps">Steps, one per line</label>
-        <textarea
-          id="ed-steps"
-          className="field textarea ed-steps"
-          value={instructions}
-          onChange={(e) => setInstructions(e.target.value)}
-        />
-        <label className="form-label" htmlFor="ed-tips">Tips, one per line</label>
+        {methods.length === 0 && (
+          <>
+            <label className="form-label" htmlFor="ed-steps">Steps, one per line</label>
+            <textarea
+              id="ed-steps"
+              className="field textarea ed-steps"
+              value={instructions}
+              onChange={(e) => setInstructions(e.target.value)}
+            />
+          </>
+        )}
+        <label className="form-label" htmlFor="ed-tips">
+          {methods.length ? 'Tips for every method, one per line' : 'Tips, one per line'}
+        </label>
         <textarea id="ed-tips" className="field textarea" value={tips} onChange={(e) => setTips(e.target.value)} />
+
+        {methods.length === 0 ? (
+          <div className="ed-split">
+            <button className="ghost ed-add" onClick={split}>
+              <Icon name="plus" size={16} /> Split Into Methods
+            </button>
+            <p className="ed-note">For one dish cooked more than one way. Each method gets its own steps and extra ingredients.</p>
+          </div>
+        ) : (
+          <>
+            <h3 className="ed-methods-head">Methods</h3>
+            {methods.map((m, n) => (
+              <section key={m.id} className="ed-method" aria-label={m.name.trim() || `Method ${n + 1}`}>
+                <div className="ed-method-bar">
+                  <span className="ed-method-num">Method {n + 1}</span>
+                  <button className="ed-method-btn" onClick={() => move(m.id, -1)} disabled={n === 0}>
+                    Move Up
+                  </button>
+                  <button className="ed-method-btn" onClick={() => move(m.id, 1)} disabled={n === methods.length - 1}>
+                    Move Down
+                  </button>
+                  <button
+                    className="ed-method-btn danger"
+                    onClick={() => setMethods((ms) => ms.filter((x) => x.id !== m.id))}
+                  >
+                    Remove
+                  </button>
+                </div>
+                <label className="form-label" htmlFor={`ed-m-name-${m.id}`}>Method name</label>
+                <input
+                  id={`ed-m-name-${m.id}`}
+                  className="field"
+                  value={m.name}
+                  onChange={(e) => patchMethod(m.id, { name: e.target.value })}
+                />
+                <label className="form-label" htmlFor={`ed-m-pros-${m.id}`}>Pros</label>
+                <input
+                  id={`ed-m-pros-${m.id}`}
+                  className="field"
+                  value={m.pros}
+                  onChange={(e) => patchMethod(m.id, { pros: e.target.value })}
+                />
+                <label className="form-label" htmlFor={`ed-m-cons-${m.id}`}>Cons</label>
+                <input
+                  id={`ed-m-cons-${m.id}`}
+                  className="field"
+                  value={m.cons}
+                  onChange={(e) => patchMethod(m.id, { cons: e.target.value })}
+                />
+                {rowsBlock(m.rows, methodRows(m.id), 'Ingredients only this method uses')}
+                <label className="form-label" htmlFor={`ed-m-steps-${m.id}`}>Steps, one per line</label>
+                <textarea
+                  id={`ed-m-steps-${m.id}`}
+                  className="field textarea ed-steps"
+                  value={m.instructions}
+                  onChange={(e) => patchMethod(m.id, { instructions: e.target.value })}
+                />
+                <label className="form-label" htmlFor={`ed-m-tips-${m.id}`}>Tips for this method, one per line</label>
+                <textarea
+                  id={`ed-m-tips-${m.id}`}
+                  className="field textarea"
+                  value={m.tips}
+                  onChange={(e) => patchMethod(m.id, { tips: e.target.value })}
+                />
+              </section>
+            ))}
+            {methods.length === 1 && (
+              <p className="ed-note">With one method, this saves as a plain recipe: its steps and ingredients join the rest.</p>
+            )}
+            <button className="ghost ed-add" onClick={() => setMethods((ms) => [...ms, blankMethod()])}>
+              <Icon name="plus" size={16} /> Add a Method
+            </button>
+          </>
+        )}
       </div>
 
       <div className="fullview-foot">

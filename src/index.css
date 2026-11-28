@@ -3212,6 +3212,131 @@
   .ed-del { grid-area: del; }
 }
 
+/* ---- Recipe methods (#1029) ---------------------------------------------- *
+ * One dish, several ways to cook it. The detail page picks one with pills;
+ * the editor and the New Recipe form stack one card per method. */
+.method-pick {
+  margin: 2px 2px 14px;
+}
+.method-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.method-pills .chip {
+  min-height: 44px;
+  text-align: left;
+}
+.method-why {
+  margin: 10px 0 0;
+  display: grid;
+  gap: 4px;
+  font-size: 0.92rem;
+}
+.method-why div {
+  display: flex;
+  gap: 8px;
+}
+.method-why dt {
+  flex: 0 0 3.2em;
+  font-weight: 700;
+  color: var(--muted);
+}
+.method-why dd {
+  margin: 0;
+  min-width: 0;
+}
+.ed-split {
+  margin-top: 18px;
+}
+.ed-note {
+  margin: 8px 2px 0;
+  font-size: 0.88rem;
+  color: var(--muted);
+}
+.ed-methods-head {
+  margin: 26px 2px 4px;
+  font-size: 1.05rem;
+}
+.ed-method {
+  margin-top: 12px;
+  padding: 4px 12px 14px;
+  border: 1.5px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.ed-method-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 0 2px;
+}
+.ed-method-num {
+  margin-right: auto;
+  font-weight: 800;
+}
+.ed-method-btn {
+  min-height: 40px;
+  padding: 6px 12px;
+  border: 1.5px solid var(--line);
+  border-radius: 999px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--ink);
+  background: transparent;
+}
+.ed-method-btn:disabled {
+  opacity: 0.4;
+}
+.ed-method-btn.danger {
+  color: var(--danger);
+}
+/* Cook Mode's first question when a recipe has methods. */
+.cook-methods {
+  display: grid;
+  gap: 10px;
+}
+.cook-method {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  padding: 14px 16px;
+  border: 1.5px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  text-align: left;
+}
+.cook-method.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.cook-method-name {
+  font-size: 1.2rem;
+  font-weight: 800;
+}
+.cook-method-why {
+  font-size: 0.95rem;
+  color: var(--muted);
+}
+.cook-method-on {
+  margin: 0 0 8px;
+  font-size: 0.82rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--accent);
+}
+@media (max-height: 520px) and (orientation: landscape) {
+  .cook-methods {
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  }
+  .cook-method {
+    padding: 10px 14px;
+  }
+}
+
 /* ---- Cook mode --------------------------------------------------------- */
 .cook-start {
   width: 100%;

@@ -6,6 +6,7 @@ import { Sheet } from './Sheet'
 import { Icon } from './Icon'
 import { useBackLayer } from './back'
 import { acceptCards, loadNameSources, nameCards, type NameCard, type NameSource } from './matchNames'
+import { allLines } from './methods'
 
 /**
  * Match My Names (#812), recipe detail: a row under the ingredients that shows
@@ -23,7 +24,8 @@ const lines = (n: number) => `${n} ${n === 1 ? 'line' : 'lines'}`
 
 export function MatchNames({ recipe, onToast }: { recipe: Recipe; onToast: (msg: string) => void }) {
   const sources = useLiveQuery(loadNameSources, [], EMPTY)
-  const cards = useMemo(() => nameCards(recipe.ingredients, sources), [recipe.ingredients, sources])
+  // Every method's lines too (#1029), so one sheet covers the whole recipe.
+  const cards = useMemo(() => nameCards(allLines(recipe), sources), [recipe, sources])
   const [open, setOpen] = useState(false)
   useBackLayer(open, () => setOpen(false))
 
@@ -128,7 +130,7 @@ function MatchNamesSheet({
       </p>
       <ul className="mn-cards">
         {shown.map((c) => {
-          const moves = recipe.ingredients[c.index]?.section !== c.to.section
+          const moves = allLines(recipe)[c.index]?.section !== c.to.section
           return (
             <li key={cardId(c)} className="mn-card">
               <p className="mn-was">

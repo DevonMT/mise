@@ -1,4 +1,5 @@
-import { db, type Item, type ListKind, type Recipe, type Section } from './db'
+import { db, type Item, type ListKind, type Recipe, type RecipeIngredient, type RecipeMethod, type Section } from './db'
+import { methodsOf } from './methods'
 
 /**
  * Sharing without a server.
@@ -40,7 +41,23 @@ export type SharePayload =
       ingredients: SharedItem[]
       instructions?: string
       tips?: string[]
+      /**
+       * Methods (#1029), two or more. Added under v 1 on purpose: a reader
+       * from before them rejects any other v, and skips a key it doesn't know.
+       * That reader then shows `ingredients` (the shared lines) and
+       * `instructions`, which here is every method as text (methodsText).
+       */
+      methods?: SharedMethod[]
     }
+
+export interface SharedMethod {
+  name: string
+  pros?: string
+  cons?: string
+  ingredients: SharedItem[]
+  instructions?: string
+  tips?: string[]
+}
 
 /* ---- base64url (no padding, URL-safe) ---- */
 
@@ -201,7 +218,61 @@ export function shareRecipePayload(recipe: Recipe): SharePayload {
     ingredients: recipe.ingredients.map(toShared),
     ...(recipe.instructions ? { instructions: recipe.instructions } : {}),
     ...(recipe.tips && recipe.tips.length ? { tips: recipe.tips } : {}),
+    ...(methodsOf(recipe).length >= 2
+      ? {
+          methods: methodsOf(recipe).map((m) => ({
+            name: m.name,
+            ...(m.pros ? { pros: m.pros } : {}),
+            ...(m.cons ? { cons: m.cons } : {}),
+            ingredients: m.ingredients.map(toShared),
+            ...(m.instructions ? { instructions: m.instructions } : {}),
+            ...(m.tips && m.tips.length ? { tips: m.tips } : {}),
+          })),
+        }
+      : {}),
   }
+}
+
+/** A shared recipe line back into a recipe line. */
+export function sharedToLine(i: SharedItem): RecipeIngredient {
+  return {
+    displayName: i.n,
+    canonicalKey: i.k,
+    quantity: i.q,
+    unit: i.u,
+    ...sharedPack(i),
+    section: i.s,
+    optional: i.x || undefined,
+    quantityMax: typeof i.m === 'number' && i.q != null && i.m > i.q ? i.m : undefined,
+  }
+}
+
+const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v : undefined)
+
+/**
+ * A link's methods, read defensively: it is text from somebody else's link.
+ * Anything malformed is dropped; fewer than two left means a plain recipe.
+ * `id`s are minted here, since a link carries none.
+ */
+export function sharedMethods(raw: unknown, mint: () => string): RecipeMethod[] | undefined {
+  if (!Array.isArray(raw)) return undefined
+  const out: RecipeMethod[] = []
+  for (const m of raw as Array<Partial<SharedMethod>>) {
+    if (!m || typeof m !== 'object' || !str(m.name) || !Array.isArray(m.ingredients)) continue
+    const tips = Array.isArray(m.tips) ? m.tips.filter((t): t is string => !!str(t)) : []
+    out.push({
+      id: mint(),
+      name: m.name!.trim(),
+      ...(str(m.pros) ? { pros: m.pros } : {}),
+      ...(str(m.cons) ? { cons: m.cons } : {}),
+      ingredients: m.ingredients
+        .filter((i): i is SharedItem => !!i && typeof i.n === 'string' && typeof i.k === 'string')
+        .map(sharedToLine),
+      ...(str(m.instructions) ? { instructions: m.instructions } : {}),
+      ...(tips.length ? { tips } : {}),
+    })
+  }
+  return out.length >= 2 ? out : undefined
 }
 
 export function sharedToItem(s: SharedItem): Omit<Item, 'id' | 'listId'> {

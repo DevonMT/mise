@@ -8,6 +8,7 @@ import { useDialog } from './ds/useDialog'
 import { useBackLayer } from './back'
 import { findDurations, formatLeft } from './cookTimer'
 import { timerKey, useStepTimers } from './useStepTimers'
+import { methodsOf, recipeView } from './methods'
 
 /**
  * Cook mode: one step at a time, big, with the screen kept awake.
@@ -58,14 +59,21 @@ function useWakeLock() {
 
 export function CookMode({
   recipe,
+  methodId,
+  onPickMethod,
   factor,
   includeOptional,
   onToggleOptional,
   onClose,
 }: {
+  /** The whole recipe; Cook Mode cooks one method's view of it (#1029). */
   recipe: Recipe
+  /** The method picked on the detail page, if the recipe has methods. */
+  methodId?: string
+  /** Picks a method. The pick lives on the detail page, like the optional set. */
+  onPickMethod: (id: string) => void
   factor: number
-  /** Indices into recipe.ingredients of the optional ones chosen on the detail page. */
+  /** Indices into the method's view.ingredients of the optional ones chosen on the detail page. */
   includeOptional: Set<number>
   /** Flips one optional ingredient's include state. The set lives on the detail
    *  page, so a choice made here is still there when cooking ends (#1000). */
@@ -77,12 +85,32 @@ export function CookMode({
   useWakeLock()
   const { timers, now, start, remove } = useStepTimers()
 
-  const steps = splitSteps(recipe.instructions)
+  // With methods, the first question is which one (#1029); then only that
+  // method's lines and steps.
+  const methods = methodsOf(recipe)
+  const choosing = methods.length >= 2
+  const [picking, setPicking] = useState(choosing)
+  const view = recipeView(recipe, methodId)
+  const method = view.method
+
+  const steps = splitSteps(view.instructions)
   const total = steps.length + 1 // step 0 is gathering
   const [at, setAt] = useState(0)
   const [got, setGot] = useState<Set<number>>(new Set())
 
-  const indexed = recipe.ingredients.map((ing, i) => ({ ing, i }))
+  const choose = (id: string) => {
+    if (id !== method?.id) {
+      // Another method's lines and steps: what was ticked and timed was for
+      // the old one.
+      setGot(new Set())
+      for (const t of timers) remove(t.key)
+      onPickMethod(id)
+    }
+    setAt(0)
+    setPicking(false)
+  }
+
+  const indexed = view.ingredients.map((ing, i) => ({ ing, i }))
   const required = indexed.filter(({ ing }) => !ing.optional)
   const optional = indexed.filter(({ ing }) => ing.optional)
 
@@ -127,7 +155,7 @@ export function CookMode({
           {recipe.title}
         </h2>
         <span className="cook-count">
-          {at === 0 ? 'Gather' : `Step ${at} of ${steps.length}`}
+          {picking ? 'Method' : at === 0 ? 'Gather' : `Step ${at} of ${steps.length}`}
         </span>
       </div>
 
@@ -164,8 +192,27 @@ export function CookMode({
       })()}
 
       <div className="fullview-body cook-body">
-        {at === 0 ? (
+        {picking ? (
           <>
+            <p className="cook-lead">Which method?</p>
+            <div className="cook-methods">
+              {methods.map((m) => (
+                <button
+                  key={m.id}
+                  className={m.id === method?.id ? 'cook-method on' : 'cook-method'}
+                  aria-pressed={m.id === method?.id}
+                  onClick={() => choose(m.id)}
+                >
+                  <span className="cook-method-name">{m.name}</span>
+                  {m.pros && <span className="cook-method-why">Pros: {m.pros}</span>}
+                  {m.cons && <span className="cook-method-why">Cons: {m.cons}</span>}
+                </button>
+              ))}
+            </div>
+          </>
+        ) : at === 0 ? (
+          <>
+            {method && <p className="cook-method-on">{method.name}</p>}
             <p className="cook-lead">
               Get these out.{factor !== 1 ? ` Amounts are for ${recipe.servings ? kitchenNumber(recipe.servings * factor) + ' servings' : `×${kitchenNumber(factor)}`}.` : ''}
             </p>
@@ -216,10 +263,13 @@ export function CookMode({
                 </div>
               </section>
             )}
-            {!steps.length && <p className="cook-lead">This recipe has no steps saved.</p>}
+            {!steps.length && (
+              <p className="cook-lead">{method ? 'This method has no steps saved.' : 'This recipe has no steps saved.'}</p>
+            )}
           </>
         ) : (
           <>
+            {method && <p className="cook-method-on">{method.name}</p>}
             <p className="cook-step">{steps[at - 1]}</p>
             {findDurations(steps[at - 1]).map((d) => {
               const t = timers.find((x) => x.key === timerKey(at, d) && !x.done)
@@ -249,10 +299,18 @@ export function CookMode({
       </div>
 
       <div className="fullview-foot cook-foot">
-        <button className="ghost" onClick={() => setAt((a) => a - 1)} disabled={at === 0}>
+        <button
+          className="ghost"
+          onClick={() => (at === 0 ? setPicking(true) : setAt((a) => a - 1))}
+          disabled={picking || (at === 0 && !choosing)}
+        >
           Back
         </button>
-        {at < total - 1 ? (
+        {picking ? (
+          <button className="primary" onClick={() => method && choose(method.id)}>
+            Gather
+          </button>
+        ) : at < total - 1 ? (
           <button className="primary" onClick={() => setAt((a) => a + 1)}>
             {at === 0 ? 'Start cooking' : 'Next step'}
           </button>
