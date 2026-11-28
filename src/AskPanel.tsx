@@ -174,6 +174,7 @@ export function AskPanel({
             <button
               type="button"
               className="cook-timer-btn cook-ask-start"
+              disabled={busy}
               onClick={() => {
                 markVoiceNoticeSeen()
                 setNotice(false)

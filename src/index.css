@@ -3688,6 +3688,9 @@
   background: var(--accent);
   color: var(--accent-ink);
 }
+.cook-ask-start:disabled {
+  opacity: 0.45;
+}
 
 /*
  * A phone on its side (#999) is ~375px tall. The desktop dialog rule gives the

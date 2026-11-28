@@ -206,6 +206,13 @@ export function useSpeak() {
   const [speaking, setSpeaking] = useState(false)
   const check = useRef<ReturnType<typeof setTimeout> | null>(null)
 
+  // Chrome returns no voices until it has loaded them, and only starts
+  // loading on the first getVoices() call; ask early so the first answer can
+  // already get an on-device voice.
+  useEffect(() => {
+    if (canSpeak()) window.speechSynthesis.getVoices()
+  }, [])
+
   const say = useCallback((text: string) => {
     if (!canSpeak()) return
     const synth = window.speechSynthesis
@@ -233,6 +240,7 @@ export function useSpeak() {
    */
   const warm = useCallback(() => {
     if (!canSpeak()) return
+    window.speechSynthesis.getVoices()
     const u = new SpeechSynthesisUtterance(' ')
     u.volume = 0
     window.speechSynthesis.speak(u)
