@@ -769,7 +769,7 @@ async function syncOnce(): Promise<SyncResult> {
     return { ok: false, reason: 'forbidden', message: 'This account doesn’t have access to Mise. Request it on devondoes.dev.' }
   }
   if (!res.ok) {
-    return { ok: false, reason: 'error', message: `Server said ${res.status}.` }
+    return { ok: false, reason: 'error', message: `Sync didn’t go through (error ${res.status}). Try again.` }
   }
 
   let state: State
