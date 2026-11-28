@@ -218,10 +218,24 @@ export const REFINE_SCHEMA = {
  * A place the shopper typed (a store name, a ZIP or a city), made safe to put in
  * a prompt: one line, no control characters, capped. A pasted paragraph must
  * not become instructions or cost a page of tokens.
+ *
+ * Invisible characters go too (#1003): format characters (zero-width spaces,
+ * bidi overrides, the Unicode tag block that can spell out hidden text),
+ * private-use and unassigned code points. The zero-width joiner and non-joiner
+ * stay: emoji sequences and Persian or Indic text need them, and one
+ * character alone hides nothing. A model reads them; the person
+ * looking at the recipe never sees them. A cut that splits a surrogate pair
+ * drops the stray half.
  */
 export function cleanPlace(v: unknown, max = 60): string {
   if (typeof v !== 'string') return ''
-  return v.replace(/\p{Cc}+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, max)
+  return v
+    .replace(/\p{Cc}+/gu, ' ')
+    .replace(/(?![\u200c\u200d])[\p{Cf}\p{Co}\p{Cn}]/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, max)
+    .replace(/\p{Cs}+$/u, '')
 }
 
 /**
@@ -546,7 +560,14 @@ export function splitRequest(body: unknown): { recipe: string; steps: SplitStep[
   let total = 0
   b.steps.forEach((raw, index) => {
     if (steps.length >= SPLIT_MAX_STEPS || typeof raw !== 'string') return
-    const text = raw.replace(/\p{Cc}+/gu, ' ').replace(/\s+/g, ' ').trim()
+    // As cleanPlace (#1003): control characters become spaces, and invisible
+    // ones (format, private-use, unassigned; not the ZWJ/ZWNJ) go, so a step
+    // can't carry hidden text to the model.
+    const text = raw
+      .replace(/\p{Cc}+/gu, ' ')
+      .replace(/(?![‌‍])[\p{Cf}\p{Co}\p{Cn}]/gu, '')
+      .replace(/\s+/g, ' ')
+      .trim()
     if (!text || text.length > SPLIT_MAX_STEP_CHARS || total + text.length > SPLIT_MAX_TOTAL_CHARS) return
     total += text.length
     steps.push({ index, text })

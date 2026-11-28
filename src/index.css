@@ -3544,6 +3544,154 @@
   margin: 0;
 }
 
+/* Ask (#1003): a question about the step on screen. The head button is on
+   every step; the panel sits under the step, so the step stays in sight. */
+/* Only a box while Ask sits beside a step on a short landscape screen. */
+.cook-main {
+  display: contents;
+}
+.cook-ask-open {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1.5px solid var(--accent);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 700;
+}
+.cook-ask-open.on {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.cook-ask {
+  margin-top: 20px;
+  padding: 12px 14px 14px;
+  border: 1.5px solid var(--accent);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.cook-ask-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.cook-ask-top .cook-group {
+  margin: 0;
+}
+.cook-ask-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--muted);
+}
+.cook-ask-text {
+  resize: vertical;
+  line-height: 1.4;
+  font-family: inherit;
+}
+.cook-ask-actions {
+  display: grid;
+  grid-template-columns: 3fr 2fr;
+  gap: 10px;
+  margin-top: 10px;
+}
+.cook-ask-actions.no-mic {
+  grid-template-columns: 1fr;
+}
+/* Big enough to hit with a knuckle. */
+.cook-ask-mic {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 64px;
+  padding: 12px;
+  border: 1.5px solid var(--accent);
+  border-radius: 16px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font: inherit;
+  font-size: 1.15rem;
+  font-weight: 800;
+}
+.cook-ask-mic.on {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.cook-ask-mic:disabled {
+  opacity: 0.45;
+}
+.cook-ask-actions .primary {
+  min-height: 64px;
+  padding-block: 12px;
+}
+.cook-ask-out:empty {
+  display: none;
+}
+.cook-ask-out {
+  margin-top: 12px;
+}
+.cook-ask-out .cook-lead {
+  margin: 0;
+}
+.cook-ask-error {
+  margin: 0;
+  color: var(--danger);
+  font-weight: 600;
+}
+.cook-ask-q {
+  margin: 0 0 6px;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+.cook-ask-a {
+  margin: 0;
+  font-size: 1.2rem;
+  line-height: 1.45;
+  /* A numbered list, when asked for steps, keeps its lines. The wrap style is
+     set on its own: text-wrap and white-space both set the wrap mode. */
+  white-space: pre-line;
+  text-wrap-style: pretty;
+}
+.cook-ask-read {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+}
+.cook-ask-notice {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--accent-soft);
+}
+.cook-ask-notice p {
+  margin: 0;
+}
+.cook-ask-start {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.cook-ask-start:disabled {
+  opacity: 0.45;
+}
+
 /*
  * A phone on its side (#999) is ~375px tall. The desktop dialog rule gives the
  * box 84% of that and the portrait head (67px) and foot (82px) took half of
@@ -3630,6 +3778,47 @@
   }
   .cook-clock {
     font-size: 1.6rem;
+  }
+  .cook-ask {
+    margin-top: 12px;
+    padding: 8px 12px 10px;
+  }
+  /* Ask sits beside the step (or the gather list), each scrolling on its
+     own, so what the question is about stays in sight. */
+  .cook-body.asking {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    column-gap: 16px;
+    overflow: hidden;
+  }
+  .cook-body.asking > .cook-main,
+  .cook-body.asking > .cook-ask {
+    min-height: 0;
+    overflow-y: auto;
+  }
+  .cook-body.asking > .cook-main {
+    display: block;
+  }
+  .cook-body.asking .cook-gather {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .cook-body.asking .cook-gather > .cook-ing:nth-child(odd),
+  .cook-body.asking .cook-gather > .cook-wrap:nth-child(odd) {
+    border-right: none;
+  }
+  .cook-body.asking > .cook-ask {
+    margin-top: 0;
+    align-self: start;
+    max-height: 100%;
+  }
+  .cook-ask-mic,
+  .cook-ask-actions .primary {
+    min-height: 52px;
+    padding-block: 8px;
+  }
+  .cook-ask-a {
+    font-size: 1.1rem;
   }
 }
 

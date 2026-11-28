@@ -81,11 +81,37 @@ export function fileToDataUrl(file: File): Promise<string> {
  * The endpoint lives on the mini behind the platform gateway; being signed in
  * is what authorises the call. Errors are phrased for a phone, not a console.
  */
-async function postJson<T>(path: string, body: unknown, label: string, opts: { signal?: AbortSignal } = {}): Promise<T> {
+export async function postJson<T>(
+  path: string,
+  body: unknown,
+  label: string,
+  opts: { signal?: AbortSignal; unreachable?: string } = {},
+): Promise<T> {
+  // A caller's own cancel (Cook Mode's Ask closing) aborts the same request,
+  // body read included. One already cancelled sends nothing.
+  const cancelled = () => new DOMException('The request was cancelled.', 'AbortError')
+  if (opts.signal?.aborted) throw cancelled()
   const ctrl = new AbortController()
+  const cancel = () => ctrl.abort()
+  opts.signal?.addEventListener('abort', cancel)
+  try {
+    return await sendJson<T>(path, body, label, ctrl, opts.unreachable, () => {
+      if (opts.signal?.aborted) throw cancelled()
+    })
+  } finally {
+    opts.signal?.removeEventListener('abort', cancel)
+  }
+}
+
+async function sendJson<T>(
+  path: string,
+  body: unknown,
+  label: string,
+  ctrl: AbortController,
+  unreachable: string | undefined,
+  checkCancelled: () => void,
+): Promise<T> {
   const timer = setTimeout(() => ctrl.abort(), 45_000)
-  // The caller's own abort (a sheet closed mid-request) stops the fetch too.
-  opts.signal?.addEventListener('abort', () => ctrl.abort(), { once: true })
   let res: Response
   try {
     res = await fetch(`${PARSE_URL}${path}`, {
@@ -99,17 +125,19 @@ async function postJson<T>(path: string, body: unknown, label: string, opts: { s
       signal: ctrl.signal,
     })
   } catch (e) {
+    checkCancelled()
     if (e instanceof DOMException && e.name === 'AbortError') {
       throw new Error(`${label} timed out. Check your connection and try again.`)
     }
     // fetch rejects (TypeError "Failed to fetch") when the server is
     // unreachable. Since the move off the tailnet this is an ordinary
     // connectivity problem, not "Tailscale is off".
-    throw new Error("Can't reach the parser. Check your connection and try again.")
+    throw new Error(unreachable ?? "Can't reach the parser. Check your connection and try again.")
   } finally {
     clearTimeout(timer)
   }
   const data = await res.json().catch(() => ({}))
+  checkCancelled()
   // 401 and 403 are different problems: one is "you are signed out", the other
   // is "you are signed in but nobody has given you this app". Sending someone
   // to the wrong fix wastes their time.
@@ -300,10 +328,14 @@ export async function refineItems(
  * The model's proposed cuts for a recipe's steps (#1002), as it sent them:
  * `stepSplit.ts` `planChanges` checks each against its step before anything
  * is shown. Same door as every AI call; the caller only asks when the account
- * has AI (`useAiEnabled`).
+ * has AI (`useAiEnabled`). A cancel (the sheet closed) rejects with an
+ * AbortError, which the sheet ignores.
  */
 export async function splitStepsAi(title: string, steps: string[], signal?: AbortSignal): Promise<unknown[]> {
   if (!steps.length) return []
-  const data = await postJson<{ steps?: unknown }>('/api/split-steps', { title, steps }, 'Split', { signal })
+  const data = await postJson<{ steps?: unknown }>('/api/split-steps', { title, steps }, 'Split', {
+    signal,
+    unreachable: "Can't reach Mise's AI. Check your connection and try again.",
+  })
   return Array.isArray(data.steps) ? data.steps : []
 }

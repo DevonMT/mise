@@ -188,3 +188,9 @@ test('split-steps asks back only for the steps the model cut (architect 7)', () 
   assert.match(SPLIT_SYSTEM, /Return an entry only for each step you cut/)
   assert.doesNotMatch(SPLIT_SYSTEM, /one entry per step you were given/)
 })
+
+test('split-steps drops invisible characters from step text, as cleanPlace does (#1003 merge)', () => {
+  const tag = String.fromCodePoint(0xe0041, 0xe0042)
+  const req = splitRequest({ steps: [`Simmer\u200b 20 minutes${tag};\u202e meanwhile chop\u200d.`] })
+  assert.equal(req?.steps[0].text, 'Simmer 20 minutes; meanwhile chop\u200d.')
+})

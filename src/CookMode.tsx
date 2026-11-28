@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { db, type Recipe } from './db'
 import { kitchenNumber } from './recipeText'
@@ -11,6 +11,9 @@ import { timerKey, useStepTimers } from './useStepTimers'
 import { methodsOf, recipeView, stepsOf, withSteps } from './methods'
 import { plainPlan, rewritable, splitSteps } from './stepSplit'
 import { SplitStepsSheet } from './SplitStepsSheet'
+import { useAiEnabled } from './edition'
+import { askContext } from './ask'
+import { AskPanel } from './AskPanel'
 
 /**
  * Cook mode: one step at a time, big, with the screen kept awake.
@@ -76,7 +79,16 @@ export function CookMode({
   onToggleOptional: (i: number) => void
   onClose: () => void
 }) {
-  const dialogRef = useDialog(onClose)
+  // Ask (#1003): open across steps, its question and answer per step.
+  const aiOn = useAiEnabled()
+  const [asking, setAsking] = useState(false)
+  const closeAsk = useCallback(() => setAsking(false), [])
+  // Escape closes Ask before Cook Mode. A stable handler too: useDialog moves
+  // focus to the first control whenever its handler changes, which would pull
+  // it out of the question box whenever the detail page re-rendered.
+  const escRef = useRef(onClose)
+  const onEscape = useCallback(() => escRef.current(), [])
+  const dialogRef = useDialog(onEscape)
   useBackLayer(true, onClose)
   useWakeLock()
   const { timers, now, start, remove } = useStepTimers()
@@ -86,6 +98,14 @@ export function CookMode({
   const methods = methodsOf(recipe)
   const choosing = methods.length >= 2
   const [picking, setPicking] = useState(choosing)
+  // One answer to "is Ask showing?" for the render, Escape and the back
+  // button, so a hidden Ask (no AI, or the method picker) never swallows a
+  // press meant for Cook Mode.
+  const askOpen = aiOn && asking && !picking
+  useEffect(() => {
+    escRef.current = askOpen ? closeAsk : onClose
+  })
+  useBackLayer(askOpen, closeAsk)
   const view = recipeView(recipe, methodId)
   const method = view.method
 
@@ -182,6 +202,16 @@ export function CookMode({
         <span className="cook-count">
           {picking ? 'Method' : at === 0 ? 'Gather' : `Step ${at} of ${steps.length}`}
         </span>
+        {aiOn && !picking && (
+          <button
+            className={askOpen ? 'cook-ask-open on' : 'cook-ask-open'}
+            aria-pressed={askOpen}
+            onClick={() => setAsking((a) => !a)}
+          >
+            <Icon name="message" size={20} />
+            Ask
+          </button>
+        )}
       </div>
 
       {(() => {
@@ -216,7 +246,9 @@ export function CookMode({
         )
       })()}
 
-      <div className="fullview-body cook-body">
+      <div className={askOpen ? 'fullview-body cook-body asking' : 'fullview-body cook-body'}>
+        {/* A box of its own only in landscape Ask (index.css); otherwise display: contents. */}
+        <div className="cook-main">
         {picking ? (
           <>
             <p className="cook-lead">Which method?</p>
@@ -333,6 +365,15 @@ export function CookMode({
               )
             })}
           </>
+        )}
+        </div>
+        {askOpen && (
+          <AskPanel
+            key={`${method?.id ?? ''}:${at}`}
+            gathering={at === 0}
+            context={() => askContext(recipe, method?.id, factor, includeOptional, steps, at)}
+            onClose={closeAsk}
+          />
         )}
       </div>
 
