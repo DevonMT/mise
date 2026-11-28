@@ -122,7 +122,7 @@ export function RecipesView({
               <span className="recipe-title">{r.title}</span>
               <span className="recipe-sub">
                 {r.servings ? `serves ${r.servings} · ` : ''}
-                {allLines(r).length} ingredients
+                {allLines(r).length} {allLines(r).length === 1 ? 'ingredient' : 'ingredients'}
                 {methodsOf(r).length >= 2 ? ` · ${methodsOf(r).length} methods` : r.instructions ? ' · has steps' : ''}
                 {r.tips && r.tips.length > 0 ? ' · has tips' : ''}
               </span>
