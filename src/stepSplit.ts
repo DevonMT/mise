@@ -58,6 +58,8 @@ const NUMBER_WORDS = new Set([
 const DROPPABLE = new Set(['and', 'then', 'meanwhile', 'also', 'next', 'while'])
 /** Words a part may add, at most, on average: "While it simmers," is three. */
 const ADDED_PER_PART = 4
+/** Words that turn an instruction around: never added, only kept. */
+const NEGATING = new Set(['not', 'no', 'never', "don't", 'don’t', 'dont', 'without', 'avoid'])
 
 interface Tokens {
   words: string[]
@@ -99,7 +101,10 @@ function counts(ws: string[]): Map<string, number> {
  *   seconds" or "2 minutes"), and no new one appears.
  * - Every word of the original is still there (a joining word such as "and"
  *   or "then" may go at a cut), so no instruction is dropped.
- * - Only a few words are added (a lead like "While it simmers,").
+ * - Those words are still in the same order, so no action is moved ahead of
+ *   another and no two things trade places ("the salt and the sugar").
+ * - Only a few words are added (a lead like "While it simmers,"), and never
+ *   one that turns an instruction around ("not", "never").
  */
 export function keepsEverything(original: string, parts: string[]): boolean {
   const before = tokens(original)
@@ -115,6 +120,17 @@ export function keepsEverything(original: string, parts: string[]): boolean {
   const have = counts(after.flatMap((t) => t.words).map(stem))
   for (const [w, n] of need) if ((have.get(w) ?? 0) < n) return false
 
+  // In order: the original's kept words, read through the parts end to end,
+  // with added words allowed in between.
+  const flat = after.flatMap((t) => t.words).map(stem)
+  let at = 0
+  for (const w of before.words.filter((x) => !DROPPABLE.has(x)).map(stem)) {
+    while (at < flat.length && flat[at] !== w) at++
+    if (at++ >= flat.length) return false
+  }
+
+  for (const w of NEGATING) if ((have.get(w) ?? 0) > (had.get(w) ?? 0)) return false
+
   const extra = [...have].reduce((sum, [w, n]) => sum + Math.max(0, n - (had.get(w) ?? 0)), 0)
   return extra <= ADDED_PER_PART * parts.length
 }
@@ -123,6 +139,9 @@ export function keepsEverything(original: string, parts: string[]): boolean {
 
 /** Words before a period that do not end a sentence ("1 tbsp. butter"). */
 const ABBREVIATION = /\b(?:tsp|tbsp|tbs|oz|lb|lbs|min|mins|hr|hrs|sec|secs|approx|pkg|qt|pt|fl|no|vs|dr|st|in|ft|doz|deg|temp|etc|e\.g|i\.e)\.$/i
+/** ...except a time right after its number ("simmer 20 min. Stir"): before a
+ *  capital, that period ends the sentence, and it is the wait that matters. */
+const TIME_END = /\d\s*(?:min|mins|hr|hrs|sec|secs)\.$/i
 
 /** A step with something slow in it: a stated time, overnight, or a
  *  "meanwhile" that says other work happens during a wait. */
@@ -150,17 +169,21 @@ export function plainParts(step: string): string[] {
   const cuts: Array<{ at: number; skip: number }> = []
   // Sentence ends, not after an abbreviation.
   for (const m of s.matchAll(/[.!?]["'’”)]?(\s+)(?=[A-Z])/g)) {
-    if (ABBREVIATION.test(s.slice(0, m.index + 1))) continue
+    const upTo = s.slice(0, m.index + 1)
+    if (ABBREVIATION.test(upTo) && !TIME_END.test(upTo)) continue
     cuts.push({ at: m.index + m[0].length - m[1].length, skip: m[1].length })
   }
+  // Inside a "Meanwhile" sentence, a semicolon or ", then" is more work during
+  // the wait: cutting it off would lose that it happens during the wait.
+  const inMeanwhile = (i: number) => /\bmeanwhile\b[^.!?]*$/i.test(s.slice(0, i))
   // Semicolons.
-  for (const m of s.matchAll(/;\s+/g)) cuts.push({ at: m.index, skip: m[0].length })
+  for (const m of s.matchAll(/;\s+/g)) if (!inMeanwhile(m.index)) cuts.push({ at: m.index, skip: m[0].length })
   // "…, meanwhile …" inside a sentence.
   for (const m of s.matchAll(/,\s+(?=meanwhile\b)/gi)) cuts.push({ at: m.index, skip: m[0].length })
   // ", then …" / " and then …" right after a stated time: "Cook 5 minutes, then add".
   for (const m of s.matchAll(/(?:,\s*(?:and\s+)?|\s+and\s+)(?=then\s)/gi)) {
     const clauseStart = Math.max(s.lastIndexOf('. ', m.index), s.lastIndexOf('; ', m.index), 0)
-    if (findDurations(s.slice(clauseStart, m.index)).length) cuts.push({ at: m.index, skip: m[0].length })
+    if (!inMeanwhile(m.index) && findDurations(s.slice(clauseStart, m.index)).length) cuts.push({ at: m.index, skip: m[0].length })
   }
   if (!cuts.length) return [step]
   cuts.sort((a, b) => a.at - b.at)

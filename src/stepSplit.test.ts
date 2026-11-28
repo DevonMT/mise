@@ -81,7 +81,7 @@ test('a step of quick actions is left alone', () => {
 test('the plain split does not cut at an abbreviation, a decimal or a parenthesis', () => {
   assert.deepEqual(plainParts('Add 1 tbsp. Butter and cook 5 minutes.'), ['Add 1 tbsp. Butter and cook 5 minutes.'])
   assert.deepEqual(plainParts('Simmer 1.5 hours (about 90 minutes).'), ['Simmer 1.5 hours (about 90 minutes).'])
-  assert.deepEqual(plainParts('Bake 20 min. Cool.'), ['Bake 20 min. Cool.'])
+  assert.deepEqual(plainParts('Cut into 2 in. Pieces and bake 20 minutes.'), ['Cut into 2 in. Pieces and bake 20 minutes.'])
 })
 
 test('the gate refuses a split that changes, drops or adds an amount', () => {
@@ -196,4 +196,32 @@ test('a refused model split falls back to the plain cut for that step only', () 
   assert.deepEqual(merged.plainFor, [0])
   // Step 3 has no wait, so the plain split leaves it alone: kept as written.
   assert.deepEqual(merged.kept, [2])
+})
+
+test('the gate refuses reordered parts, traded words and an added "not" (review)', () => {
+  assert.equal(
+    keepsEverything('Preheat the oven to 350°F. Bake 20 minutes.', ['Bake 20 minutes.', 'Preheat the oven to 350°F.']),
+    false,
+  )
+  assert.equal(
+    keepsEverything('Add the salt and the sugar, simmer 20 minutes.', ['Add the sugar and the salt.', 'Simmer 20 minutes.']),
+    false,
+  )
+  assert.equal(keepsEverything('Simmer 20 minutes; stir the sauce.', ['Simmer 20 minutes.', 'Do not stir the sauce.']), false)
+  assert.equal(keepsEverything('Simmer 20 minutes; stir the sauce.', ['Simmer 20 minutes.', 'Never stir the sauce.']), false)
+  // A "not" the recipe wrote is kept, and allowed.
+  assert.ok(keepsEverything('Bake 20 minutes; do not open the door.', ['Bake 20 minutes.', 'Do not open the door.']))
+})
+
+test('a time written "20 min." still ends its sentence, and a meanwhile keeps its work together (review)', () => {
+  assert.deepEqual(
+    plainParts('Bring to a boil, then reduce heat and simmer 20 min. Meanwhile, chop the onion; toast bread.'),
+    ['Bring to a boil, then reduce heat and simmer 20 min.', 'Meanwhile, chop the onion; toast bread.'],
+  )
+  assert.deepEqual(plainParts('Bake 25 min. Cool on a rack.'), ['Bake 25 min.', 'Cool on a rack.'])
+  // "Meanwhile, … , then …" stays one step too.
+  assert.deepEqual(
+    plainParts('Roast 30 minutes. Meanwhile, cook the rice 15 minutes, then fluff it.'),
+    ['Roast 30 minutes.', 'Meanwhile, cook the rice 15 minutes, then fluff it.'],
+  )
 })
