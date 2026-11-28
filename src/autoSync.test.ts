@@ -201,3 +201,18 @@ test('a change from the other device syncs once and does not push back', async (
   const got = await db.items.where('canonicalKey').equals('guacamole').first()
   assert.equal(got?.checked, true)
 })
+
+test('a first stream that fails before ready still leaves its replacement to catch up', async () => {
+  stop()
+  FakeStream.all = []
+  stop = startAutoSync()
+  await settle()
+  const first = latest()
+  first.onerror?.()
+  await advance(3_000) // the backoff
+  assert.equal(FakeStream.all.length, 2)
+  pushes = 0
+  latest().say('ready')
+  await settle()
+  assert.equal(pushes, 1)
+})

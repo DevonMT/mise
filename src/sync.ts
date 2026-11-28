@@ -968,7 +968,7 @@ export function startAutoSync(onResult?: (r: SyncResult) => void): () => void {
   let es: EventSource | null = null
   /** When the stream last said anything: ready, ping or changed. */
   let heard = 0
-  let openedBefore = false
+  let attempted = false
   let retry = 0
 
   const run = async () => {
@@ -1047,6 +1047,11 @@ export function startAutoSync(onResult?: (r: SyncResult) => void): () => void {
       return
     }
     es = source
+    // Only the very first stream skips the catch-up sync below: startAutoSync
+    // runs one beside it. Decided here, not on ready, so a first stream that
+    // fails before ready still leaves its replacement to catch up.
+    const first = !attempted
+    attempted = true
     // Counted from the attempt, so a stream that never says ready is dropped
     // by the watchdog too.
     heard = Date.now()
@@ -1059,9 +1064,8 @@ export function startAutoSync(onResult?: (r: SyncResult) => void): () => void {
       live = true
       retry = 0
       // Anything the other device sent while this one had no stream was never
-      // announced; the first stream's sync is the one startAutoSync runs.
-      if (openedBefore) void run()
-      openedBefore = true
+      // announced.
+      if (!first) void run()
     })
     source.addEventListener('ping', hear)
     source.addEventListener('changed', () => {
