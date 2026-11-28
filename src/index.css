@@ -1701,9 +1701,12 @@
 .ing-tap:active {
   background: var(--accent-soft);
 }
+/* Include (the row) and add-to-list (the cart) are two targets: the cart is
+   its own box 8px from the row instead of a cell split off by a rule (#1035). */
 .opt-wrap {
   display: flex;
   align-items: stretch;
+  gap: var(--space-2);
   border-bottom: 1px solid var(--line);
 }
 .opt-wrap:last-child {
@@ -1716,13 +1719,16 @@
 }
 .opt-more {
   flex: 0 0 auto;
-  width: 48px;
+  width: var(--tap);
+  min-height: var(--tap);
+  margin: 6px 6px 6px 0;
   display: flex;
   align-items: center;
   justify-content: center;
   color: var(--muted);
   background: var(--surface);
-  border-left: 1px solid var(--line);
+  border: 1px solid var(--line);
+  border-radius: 10px;
 }
 .ing-sheet-qty {
   margin: 0 2px 8px;
