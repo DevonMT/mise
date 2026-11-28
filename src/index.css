@@ -1130,6 +1130,18 @@
   gap: 10px;
   margin-top: 12px;
 }
+/* The item sheet's buttons: Save, Favorite and Delete each take the full
+   width, and Delete stands apart from the two that keep the item (#1035). */
+.fav-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.edit-actions:has(> .danger) {
+  margin-top: var(--space-5);
+}
 .ghost {
   flex: 1;
   padding: 14px;
