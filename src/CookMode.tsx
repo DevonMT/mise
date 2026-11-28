@@ -268,6 +268,14 @@ export function CookMode({
     </>
   )
 
+  // What a timer is for, from its step's first words: "Step 3, Flip at 6 minutes"
+  // means something three steps later; "Step 3" alone doesn't (#1034).
+  const about = (step: number) => {
+    const w = (steps[step - 1] ?? '').split(/s+/).filter(Boolean)
+    const head = w.slice(0, 4).join(' ').replace(/[.,;:!?]+$/, '')
+    return head + (w.length > 4 ? '…' : '')
+  }
+
   // The recipe's tips, shared then the method's: doneness cues and swaps the
   // cook needs at the stove, not only on the detail page (#1034).
   const tips = view.tips ?? []
@@ -337,7 +345,7 @@ export function CookMode({
               t.done ? (
                 <div key={t.key} className="cook-alarm" role="alert">
                   <span>
-                    Timer done: step {t.step}, {t.label}
+                    Timer done: step {t.step}, {about(t.step)}
                   </span>
                   <button className="cook-timer-btn" onClick={() => remove(t.key)}>
                     Dismiss
@@ -346,7 +354,7 @@ export function CookMode({
               ) : (
                 <div key={t.key} className="cook-alarm running">
                   <button className="cook-timer-jump" onClick={() => setAt(t.step)}>
-                    Step {t.step}: <b>{formatLeft(t.endsAt - now)}</b> left
+                    Step {t.step}, {about(t.step)}: <b>{formatLeft(t.endsAt - now)}</b> left
                   </button>
                   <button className="cook-timer-btn" onClick={() => remove(t.key)}>
                     Cancel Timer
