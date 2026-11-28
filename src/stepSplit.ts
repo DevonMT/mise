@@ -241,3 +241,19 @@ export function applyChanges(text: string, changes: StepChange[]): string {
   })
   return stepsText(out, isNumbered(text))
 }
+
+/**
+ * The model's plan, with the plain split standing in for any step whose model
+ * split the gate refused: that step still gets its sentence-break cut, if it
+ * has one, instead of none. `kept` is then only the steps with no cut at all;
+ * `plainFor` names the ones cut the plain way.
+ */
+export function withFallback(model: SplitPlan, plain: SplitPlan): SplitPlan & { plainFor: number[] } {
+  const stand = plain.changes.filter((c) => model.kept.includes(c.index))
+  const plainFor = stand.map((c) => c.index)
+  return {
+    changes: [...model.changes, ...stand].sort((a, b) => a.index - b.index),
+    kept: model.kept.filter((i) => !plainFor.includes(i)),
+    plainFor,
+  }
+}

@@ -3750,19 +3750,24 @@
 .ss-to li + li {
   margin-top: 4px;
 }
+/* Stuck to the bottom of the sheet, so a long list of cuts (or a short
+   landscape phone) never scrolls the buttons away. */
 .ss-actions {
-  display: flex;
+  position: sticky;
+  /* Into .sheet-body's bottom padding, so nothing shows under the row. */
+  bottom: calc(-24px - env(safe-area-inset-bottom, 0px));
+  display: grid;
+  grid-template-columns: 1fr 1.4fr;
   gap: 8px;
+  padding: 10px 0 calc(24px + env(safe-area-inset-bottom, 0px));
+  background: var(--surface);
 }
 .ss-actions button {
-  flex: 1;
+  white-space: nowrap;
 }
-.sheet.split-steps .ss-cards {
-  max-height: 48dvh;
-  overflow-y: auto;
-}
-.sheet.split-steps.full .ss-cards {
-  max-height: none;
+/* Close alone (nothing to split, or still asking) takes the row. */
+.ss-actions button:only-child {
+  grid-column: 1 / -1;
 }
 /* Cook Mode's Gather screen: a wait hidden in a longer step, and the way to split it. */
 .cook-split {

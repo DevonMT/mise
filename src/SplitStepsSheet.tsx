@@ -4,7 +4,7 @@ import { Icon } from './Icon'
 import { useBackLayer } from './back'
 import { useAiEnabled } from './edition'
 import { splitStepsAi } from './parse'
-import { applyChanges, plainPlan, planChanges, splitSteps, type SplitPlan } from './stepSplit'
+import { applyChanges, plainPlan, planChanges, splitSteps, withFallback, type SplitPlan } from './stepSplit'
 
 /**
  * Split Steps (#1002): the proposed cuts, step by step, for the cook to take
@@ -34,7 +34,7 @@ export function SplitStepsSheet({
   const steps = useMemo(() => splitSteps(text), [text])
   const plain = useMemo(() => plainPlan(steps), [steps])
   // The model's plan, or why there isn't one. Null while it is being asked.
-  const [asked, setAsked] = useState<{ plan?: SplitPlan; error?: string } | null>(null)
+  const [asked, setAsked] = useState<{ plan?: SplitPlan & { plainFor: number[] }; error?: string } | null>(null)
   const [off, setOff] = useState<Set<number>>(new Set())
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState('')
@@ -43,7 +43,8 @@ export function SplitStepsSheet({
     if (!ai) return
     let alive = true
     splitStepsAi(title, steps).then(
-      (proposals) => alive && setAsked({ plan: planChanges(steps, proposals) }),
+      // A step whose model split was refused gets the plain cut instead.
+      (proposals) => alive && setAsked({ plan: withFallback(planChanges(steps, proposals), plainPlan(steps)) }),
       (e: unknown) => alive && setAsked({ error: e instanceof Error ? e.message : String(e) }),
     )
     return () => {
@@ -52,7 +53,9 @@ export function SplitStepsSheet({
   }, [ai, title, steps])
 
   const loading = ai && asked === null
-  const plan = ai && asked?.plan ? asked.plan : plain
+  const plan: SplitPlan & { plainFor?: number[] } = ai && asked?.plan ? asked.plan : plain
+  const nums = (is: number[]) => is.map((i) => i + 1).join(', ')
+  const steps1 = (is: number[]) => `${is.length === 1 ? 'step' : 'steps'} ${nums(is)}`
   const picked = plan.changes.filter((c) => !off.has(c.index))
 
   // Where each change's first new step lands, counting the ticked cuts above it.
@@ -100,14 +103,19 @@ export function SplitStepsSheet({
               {asked.error} These cuts are at sentence breaks only.
             </p>
           )}
+          {!!plan.plainFor?.length && (
+            <p className="ss-note">
+              The AI's split of {steps1(plan.plainFor)} changed an amount or left words out, so Mise cut{' '}
+              {plan.plainFor.length === 1 ? 'it' : 'them'} at sentence breaks only.
+            </p>
+          )}
           {plan.kept.length > 0 && (
             <p className="ss-note">
-              Kept {plan.kept.length === 1 ? 'step' : 'steps'} {plan.kept.map((i) => i + 1).join(', ')} as
-              written: the split changed an amount or left words out.
+              Kept {steps1(plan.kept)} as written: the split changed an amount or left words out.
             </p>
           )}
           {plan.changes.length === 0 ? (
-            <p className="ss-empty">Nothing to split. Each step is already one action.</p>
+            plan.kept.length === 0 && <p className="ss-empty">Nothing to split. Each step is already one action.</p>
           ) : (
             <ul className="ss-cards">
               {plan.changes.map((c) => {

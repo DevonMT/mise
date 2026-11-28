@@ -93,7 +93,9 @@ export function CookMode({
   const total = steps.length + 1 // step 0 is gathering
   const [at, setAt] = useState(0)
   const [got, setGot] = useState<Set<number>>(new Set())
-  const [splitting, setSplitting] = useState(false)
+  // The steps as they were when Split Steps opened: the sheet works from this
+  // copy, so a sync landing mid-review never swaps the cuts under the cook.
+  const [splitting, setSplitting] = useState<string | null>(null)
   // Splitting renumbers the steps, so it is offered only while no timer runs:
   // a running one is keyed to the step it started on.
   const canSplit = steps.length > 0 && recipe.id != null && !timers.some((t) => !t.done)
@@ -104,9 +106,9 @@ export function CookMode({
   // Saves the accepted split (#1002) into this method's steps alone, and only
   // if they are still what was split: a sync or another device may have
   // changed the recipe while the sheet was open.
-  const saveSplit = async (next: string) => {
+  const saveSplit = async (from: string, next: string) => {
     const fresh = recipe.id != null ? await db.recipes.get(recipe.id) : undefined
-    const patch = fresh && stepsOf(fresh, method?.id) === view.instructions ? withSteps(fresh, method?.id, next) : null
+    const patch = fresh && (stepsOf(fresh, method?.id) ?? '') === from ? withSteps(fresh, method?.id, next) : null
     if (!fresh || !patch) throw new Error('These steps changed while the split was open. Open Split Steps again.')
     await db.recipes.update(fresh.id!, patch)
   }
@@ -287,7 +289,7 @@ export function CookMode({
                     {mixed.length === 1 ? 'has a wait' : 'have waits'} mixed in with other work.
                   </p>
                 )}
-                <button className="ghost cook-split-btn" onClick={() => setSplitting(true)}>
+                <button className="ghost cook-split-btn" onClick={() => setSplitting(view.instructions ?? '')}>
                   Split Steps
                 </button>
               </div>
@@ -346,12 +348,12 @@ export function CookMode({
           </button>
         )}
       </div>
-      {splitting && (
+      {splitting !== null && (
         <SplitStepsSheet
           title={recipe.title}
-          text={view.instructions ?? ''}
-          onUse={saveSplit}
-          onClose={() => setSplitting(false)}
+          text={splitting}
+          onUse={(next) => saveSplit(splitting, next)}
+          onClose={() => setSplitting(null)}
         />
       )}
     </div>,

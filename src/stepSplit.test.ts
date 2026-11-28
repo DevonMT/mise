@@ -5,7 +5,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  applyChanges, hasWait, isNumbered, keepsEverything, plainParts, plainPlan, planChanges, splitSteps, stepsText,
+  applyChanges, hasWait, isNumbered, keepsEverything, plainParts, plainPlan, planChanges, splitSteps, stepsText, withFallback,
 } from './stepSplit'
 import { findDurations } from './cookTimer'
 
@@ -174,4 +174,26 @@ test('splitting twice changes nothing the second time', () => {
 test('a step number needs a space, so 1.5 cups keeps its 1', () => {
   assert.deepEqual(splitSteps('1.5 cups milk go in last.\n2. Stir.'), ['1.5 cups milk go in last.', 'Stir.'])
   assert.equal(isNumbered('1.5 cups milk'), false)
+})
+
+test('a refused model split falls back to the plain cut for that step only', () => {
+  const steps = [
+    'Bake at 400°F for 18 minutes; meanwhile scramble the eggs.',
+    'Air fry 5 minutes, then flip and cook 4 to 5 minutes more.',
+    'Stir and serve.',
+  ]
+  const model = planChanges(steps, [
+    { index: 0, parts: ['Bake at 400°F for 15 minutes.', 'Meanwhile, scramble the eggs.'] },
+    { index: 1, parts: ['Air fry 5 minutes.', 'Flip and cook 4 to 5 minutes more.'] },
+    { index: 2, parts: ['Stir.', 'Serve 2 people.'] },
+  ])
+  assert.deepEqual(model.kept, [0, 2])
+  const merged = withFallback(model, plainPlan(steps))
+  assert.deepEqual(merged.changes.map((c) => [c.index, c.after]), [
+    [0, ['Bake at 400°F for 18 minutes.', 'Meanwhile, scramble the eggs.']],
+    [1, ['Air fry 5 minutes.', 'Flip and cook 4 to 5 minutes more.']],
+  ])
+  assert.deepEqual(merged.plainFor, [0])
+  // Step 3 has no wait, so the plain split leaves it alone: kept as written.
+  assert.deepEqual(merged.kept, [2])
 })
