@@ -1866,16 +1866,21 @@
   max-height: 42vh;
   overflow-y: auto;
 }
+/* Add and Unfavorite are two boxes 8px apart: as one box split by a rule, a
+   tap that missed the + by a little took the item out of favorites (#1035). */
 .qa-chip {
   display: flex;
   align-items: stretch;
+  gap: var(--space-2);
   min-height: 54px;
+}
+.qa-add,
+.qa-star {
   border: 1.5px solid var(--line);
   border-radius: 14px;
-  overflow: hidden;
   background: var(--surface);
 }
-.qa-chip.added {
+.qa-chip.added .qa-add {
   border-color: var(--accent);
   background: var(--accent-soft);
 }
@@ -1918,7 +1923,6 @@
   font-size: 1.3rem;
   line-height: 1;
   color: var(--muted);
-  border-left: 1.5px solid var(--line);
 }
 .qa-star.on {
   color: var(--fav);
