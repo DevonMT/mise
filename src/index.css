@@ -569,6 +569,18 @@
 .two-btn .field {
   flex: 1;
 }
+/* Two buttons side by side when their labels fit on one line, one above the
+   other when they don't: at 375px "Back Up to a File" and "Paste a Shared
+   Link" wrapped inside half-width buttons 72px tall (#1035). */
+.two-btn:not(:has(.field)),
+.switcher-foot {
+  flex-wrap: wrap;
+}
+.two-btn:not(:has(.field)) > .ghost,
+.switcher-foot > .ghost {
+  flex: 1 1 auto;
+  white-space: nowrap;
+}
 /* Learned Sizes (#814): one row per learned package size, actions on the right
    (under the name on a narrow phone). */
 .learned-list {
