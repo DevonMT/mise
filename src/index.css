@@ -3470,6 +3470,23 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+/* Picking a cook back up, and the leave question (#1034). */
+.cook-resume {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 12px;
+  color: var(--muted);
+}
+.cook-resume .ghost {
+  flex: 0 0 auto;
+}
+.cook-leave-sheet .primary,
+.cook-leave-sheet .ghost {
+  width: 100%;
+  margin-top: 10px;
+}
 /* The lines a step names, at the chosen servings (#1034). */
 .cook-step-lines {
   list-style: none;

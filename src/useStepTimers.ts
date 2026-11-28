@@ -64,10 +64,11 @@ function alertDone(ctx: AudioContext | null) {
   }
 }
 
-export function useStepTimers() {
-  const [timers, setTimers] = useState<StepTimer[]>([])
-  const [clock, setClock] = useState<CookClock | null>(null)
-  const clockRef = useRef<CookClock | null>(null)
+/** `initial`: a cook picked up where it was left (cookSession.ts). */
+export function useStepTimers(initial?: { timers: StepTimer[]; clock: CookClock | null } | null) {
+  const [timers, setTimers] = useState<StepTimer[]>(() => initial?.timers ?? [])
+  const [clock, setClock] = useState<CookClock | null>(() => initial?.clock ?? null)
+  const clockRef = useRef<CookClock | null>(initial?.clock ?? null)
   const [now, setNow] = useState(() => Date.now())
   // Made inside the Start Timer tap: a browser only lets audio begin from one.
   const audio = useRef<AudioContext | null>(null)

@@ -11,6 +11,14 @@ import { timerKey, useStepTimers } from './useStepTimers'
 import { methodsOf, recipeView, stepsOf, withSteps } from './methods'
 import { plainPlan, rewritable, splitSteps } from './stepSplit'
 import { hasOwnAmount, linesInStep } from './stepLines'
+import { clearCook, cookSig, loadCook, saveCook } from './cookSession'
+import { Sheet } from './Sheet'
+
+/** Cook Mode's back-button layer, remounted to take a fresh history entry. */
+function BackLayer({ onBack }: { onBack: () => void }) {
+  useBackLayer(true, onBack)
+  return null
+}
 import { SplitStepsSheet } from './SplitStepsSheet'
 import { useAiEnabled } from './edition'
 import { askContext } from './ask'
@@ -87,38 +95,108 @@ export function CookMode({
   // Escape closes Ask before Cook Mode. A stable handler too: useDialog moves
   // focus to the first control whenever its handler changes, which would pull
   // it out of the question box whenever the detail page re-rendered.
-  const escRef = useRef(onClose)
+  const escRef = useRef<() => void>(onClose)
   const onEscape = useCallback(() => escRef.current(), [])
   const dialogRef = useDialog(onEscape)
-  useBackLayer(true, onClose)
   useWakeLock()
-  const { timers, clock, now, start, remove, reset } = useStepTimers()
 
   // With methods, the first question is which one (#1029); then only that
   // method's lines and steps.
   const methods = methodsOf(recipe)
   const choosing = methods.length >= 2
-  const [picking, setPicking] = useState(choosing)
+  const view = recipeView(recipe, methodId)
+  const method = view.method
+  const steps = splitSteps(view.instructions)
+  const total = steps.length + 1 // step 0 is gathering
+
+  // Where this cook was left on this device, if it still fits (#1034).
+  const uid = recipe.uid ?? (recipe.id != null ? `id${recipe.id}` : null)
+  const sig = cookSig(view.instructions, view.ingredients.map((i) => i.displayName))
+  const [saved] = useState(() => (uid ? loadCook(uid, sig, method?.id ?? null, Date.now()) : null))
+  const [resumed, setResumed] = useState(() => !!saved && (saved.at > 0 || saved.got.length > 0 || saved.timers.length > 0))
+  const { timers, clock, now, start, remove, reset } = useStepTimers(saved)
+  const [picking, setPicking] = useState(choosing && !saved)
   // One answer to "is Ask showing?" for the render, Escape and the back
   // button, so a hidden Ask (no AI, or the method picker) never swallows a
   // press meant for Cook Mode.
   const askOpen = aiOn && asking && !picking
-  useEffect(() => {
-    // Split Steps (#1002) sits on top of both, so it closes first.
-    escRef.current = splitting !== null ? () => setSplitting(null) : askOpen ? closeAsk : onClose
-  })
-  useBackLayer(askOpen, closeAsk)
-  const view = recipeView(recipe, methodId)
-  const method = view.method
-
-  const steps = splitSteps(view.instructions)
-  const total = steps.length + 1 // step 0 is gathering
-  const [at, setAt] = useState(0)
-  const [got, setGot] = useState<Set<number>>(new Set())
+  const [at, setAt] = useState(() => Math.min(saved?.at ?? 0, steps.length))
+  const [got, setGot] = useState<Set<number>>(() => new Set(saved?.got ?? []))
   // The steps as they were when Split Steps opened: the sheet works from this
   // copy, so a sync landing mid-review never swaps the cuts under the cook.
   const [splitting, setSplitting] = useState<string | null>(null)
-  const behind = splitting !== null
+  // "Leave Cook Mode?": asked only while a timer runs, since a closed Cook
+  // Mode can't ring. Everything else is kept for next time.
+  const [leaving, setLeaving] = useState(false)
+  const running = timers.filter((t) => !t.done).length
+  const leave = () => (running ? setLeaving(true) : onClose())
+  const behind = splitting !== null || leaving
+  useEffect(() => {
+    // Split Steps (#1002) and the leave question sit on top, so they close first.
+    escRef.current =
+      splitting !== null
+        ? () => setSplitting(null)
+        : leaving
+          ? () => setLeaving(false)
+          : askOpen
+            ? closeAsk
+            : leave
+  })
+  // Back takes Cook Mode's history entry even when it only closes a sheet or
+  // asks first, so the layer is mounted again (`backGen`) to get a new one.
+  const [backGen, setBackGen] = useState(0)
+  const onBack = () => {
+    if (splitting !== null) setSplitting(null)
+    else if (leaving) setLeaving(false)
+    else if (running) setLeaving(true)
+    else return onClose()
+    setBackGen((g) => g + 1)
+  }
+  useBackLayer(askOpen, closeAsk)
+
+  // Ticks and timers outlive a back swipe: saved per recipe, this device only.
+  const restored = useRef(false)
+  useEffect(() => {
+    // The optional picks live on the detail page: put the saved ones back once.
+    if (!saved || restored.current) return
+    restored.current = true
+    for (const i of saved.include) if (view.ingredients[i]?.optional && !includeOptional.has(i)) onToggleOptional(i)
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- once, on open
+  }, [])
+  const includeKey = [...includeOptional].sort((a, b) => a - b).join(',')
+  useEffect(() => {
+    if (!uid) return
+    if (picking || (at === 0 && got.size === 0 && timers.length === 0)) return clearCook(uid)
+    saveCook(uid, {
+      v: 1,
+      sig,
+      method: method?.id ?? null,
+      at,
+      got: [...got],
+      include: includeKey ? includeKey.split(',').map(Number) : [],
+      timers,
+      clock,
+      savedAt: Date.now(),
+    })
+  }, [uid, sig, method?.id, picking, at, got, timers, clock, includeKey])
+  useEffect(() => {
+    if (saved && at !== Math.min(saved.at, steps.length)) setResumed(false)
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- only a move off the saved step
+  }, [at])
+  const startOver = () => {
+    reset()
+    setGot(new Set())
+    setAt(0)
+    setPicking(choosing)
+    setResumed(false)
+    if (uid) clearCook(uid)
+  }
+  /** The last step's button: this cook is over, so nothing is kept for next time. */
+  const finish = () => {
+    if (running) return setLeaving(true)
+    if (uid) clearCook(uid)
+    onClose()
+  }
   // Splitting renumbers the steps, so it is offered only with no timer at all:
   // a running one is keyed to the step it started on, and a finished one's
   // banner still names its step until it is dismissed.
@@ -195,10 +273,11 @@ export function CookMode({
       tabIndex={-1}
       className="fullview cook-mode"
     >
+      <BackLayer key={backGen} onBack={onBack} />
       {/* While Split Steps is open, everything behind it is inert, so Tab can't
           leave the sheet for a control under the scrim (#1002). */}
       <div className="fullview-head" inert={behind}>
-        <button className="icon-back" onClick={onClose} aria-label="Leave cook mode">
+        <button className="icon-back" onClick={leave} aria-label="Leave Cook Mode">
           <Icon name="x" size={22} />
         </button>
         <h2 className="detail-title" id="cook-title">
@@ -254,6 +333,14 @@ export function CookMode({
       <div className={askOpen ? 'fullview-body cook-body asking' : 'fullview-body cook-body'} inert={behind}>
         {/* A box of its own only in landscape Ask (index.css); otherwise display: contents. */}
         <div className="cook-main">
+        {resumed && !picking && (
+          <div className="cook-resume">
+            <span>Picked up where you left off.</span>
+            <button className="ghost" onClick={startOver}>
+              Start Over
+            </button>
+          </div>
+        )}
         {picking ? (
           <>
             <p className="cook-lead">Which method?</p>
@@ -437,11 +524,26 @@ export function CookMode({
             {at === 0 ? 'Start Cooking' : 'Next Step'}
           </button>
         ) : (
-          <button className="primary" onClick={onClose}>
+          <button className="primary" onClick={finish}>
             Done
           </button>
         )}
       </div>
+      {leaving && (
+        <Sheet className="cook-leave-sheet" label="Leave Cook Mode" onClose={() => setLeaving(false)}>
+          <h3 className="sheet-title">Leave Cook Mode?</h3>
+          <p className="review-hint">
+            {running === 1 ? 'Your timer' : `Your ${running} timers`} can't ring while Cook Mode is closed. Open it
+            again to see {running === 1 ? 'it' : 'them'}.
+          </p>
+          <button className="primary" onClick={() => setLeaving(false)}>
+            Keep Cooking
+          </button>
+          <button className="ghost" onClick={onClose}>
+            Leave Cook Mode
+          </button>
+        </Sheet>
+      )}
       {splitting !== null && (
         <SplitStepsSheet
           title={recipe.title}
