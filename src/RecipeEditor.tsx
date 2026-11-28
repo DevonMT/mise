@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { canonicalize, db, type Recipe, type RecipeIngredient, type Section } from './db'
 import { methodsOf, newMethodId, settleMethods } from './methods'
 import { SECTIONS } from './sections'
@@ -285,7 +286,11 @@ export function RecipeEditor({ recipe, onClose }: { recipe: Recipe; onClose: () 
       : instructions
     : ''
 
-  return (
+  // On the body, not inside the app: the estate bar is a sticky sibling above
+  // everything in `.app` (z-index 50 over an isolated `.app`), so inside it
+  // this view's head, close button and all, sat under the bar on a phone
+  // (#1035, #1004; Cook Mode did the same in #999).
+  return createPortal(
     <div
       ref={dialogRef}
       role="dialog"
@@ -427,6 +432,7 @@ export function RecipeEditor({ recipe, onClose }: { recipe: Recipe; onClose: () 
           onClose={() => setSplitting(null)}
         />
       )}
-    </div>
+    </div>,
+    document.body,
   )
 }

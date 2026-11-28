@@ -120,8 +120,8 @@
   letter-spacing: -0.03em;
 }
 .icon-btn {
-  width: 42px;
-  height: 42px;
+  width: var(--tap);
+  height: var(--tap);
   border-radius: 13px;
   color: var(--ink);
   display: flex;
@@ -192,6 +192,7 @@
 }
 .tab {
   flex: 1;
+  min-height: var(--tap);
   padding: 10px;
   border-radius: 11px;
   font-size: 0.95rem;
@@ -403,6 +404,28 @@
   background: var(--accent-soft);
 }
 
+/* A phone on its side (812x375): the estate bar, this page's top bar and the
+   bottom nav took 199px of 375 and left a list about 170px tall (#1035). The
+   top bar and the nav go slim (icon beside label, 48px); every target stays
+   44px. */
+@media (max-height: 520px) and (orientation: landscape) {
+  :root {
+    --nav-h: 48px;
+  }
+  .topbar {
+    padding-block: var(--space-1);
+    padding-top: max(var(--space-1), env(safe-area-inset-top, 0px));
+  }
+  .navbtn {
+    flex-direction: row;
+    gap: var(--space-2);
+    font-size: 0.8rem;
+  }
+  .navbtn-icon {
+    padding: 2px 8px;
+  }
+}
+
 /* ---- Undo toast ---- */
 .toast {
   position: fixed;
@@ -568,6 +591,18 @@
 .two-btn .field {
   flex: 1;
 }
+/* Two buttons side by side when their labels fit on one line, one above the
+   other when they don't: at 375px "Back Up to a File" and "Paste a Shared
+   Link" wrapped inside half-width buttons 72px tall (#1035). */
+.two-btn:not(:has(.field)),
+.switcher-foot {
+  flex-wrap: wrap;
+}
+.two-btn:not(:has(.field)) > .ghost,
+.switcher-foot > .ghost {
+  flex: 1 1 auto;
+  white-space: nowrap;
+}
 /* Learned Sizes (#814): one row per learned package size, actions on the right
    (under the name on a narrow phone). */
 .learned-list {
@@ -665,11 +700,11 @@
 }
 .aisle-moves {
   display: flex;
-  gap: 6px;
+  gap: var(--space-2);
 }
 .aisle-move {
-  width: 38px;
-  height: 38px;
+  width: var(--tap);
+  height: var(--tap);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -932,7 +967,8 @@
 .sheet {
   width: 100%;
   max-width: 640px;
-  max-height: 92dvh;
+  /* 100% is the backdrop's height (see .app .backdrop below). */
+  max-height: min(92dvh, 100%);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -944,8 +980,23 @@
 }
 /* Dragged up to full: the sheet owns the screen and its body scrolls. */
 .sheet.full {
-  height: 92dvh;
+  height: min(92dvh, 100%);
 }
+/*
+ * A sheet inside `.app` sits under the estate bar (z-index 50 over an isolated
+ * `.app`), so its backdrop starts below the bar and the sheet never grows past
+ * the backdrop's top. On a short landscape screen 92dvh (or a centred 80dvh
+ * dialog) put a sheet's title 19px under the bar (#1035). Sheets opened inside
+ * a fullview (on the body, over the bar) keep the whole window.
+ * --bar-h is the bar's height: ds/chrome.css sets 56px on the v2 bar.
+ */
+.app {
+  --bar-h: 56px;
+}
+.app .backdrop {
+  top: var(--bar-h);
+}
+
 .sheet-body {
   flex: 1;
   min-height: 0;
@@ -1050,6 +1101,7 @@
   list-style: none;
   display: flex;
   align-items: center;
+  min-height: var(--tap);
   gap: 6px;
   padding: 6px 2px;
   font-size: 0.85rem;
@@ -1078,6 +1130,7 @@
   margin: 16px 0 18px;
 }
 .chip {
+  min-height: var(--tap);
   padding: 9px 13px;
   border-radius: 999px;
   border: 1.5px solid var(--line);
@@ -1103,10 +1156,29 @@
 .primary:active {
   filter: brightness(0.95);
 }
+/* A sheet's main button keeps its distance from the field above it: the price
+   box, the notes box and the paste hint all touched it (#1035). Block, so the
+   margin collapses with a field's own bottom margin instead of adding to it. */
+.sheet-body > .primary:not(:first-child) {
+  display: block;
+  margin-top: var(--space-4);
+}
 .edit-actions {
   display: flex;
   gap: 10px;
   margin-top: 12px;
+}
+/* The item sheet's buttons: Save, Favorite and Delete each take the full
+   width, and Delete stands apart from the two that keep the item (#1035). */
+.fav-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.edit-actions:has(> .danger) {
+  margin-top: var(--space-5);
 }
 .ghost {
   flex: 1;
@@ -1144,6 +1216,11 @@
 .menu-item.danger .icon {
   color: var(--danger);
 }
+/* Clearing a list sat flush under Select Items: a step apart, below the rule,
+   so a slip lands on nothing (#1035). */
+.menu-item + .menu-item.danger {
+  margin-top: var(--space-2);
+}
 
 /* ---- Capture / Review / Settings ---- */
 .sheet-title {
@@ -1151,6 +1228,11 @@
   font-size: 1.2rem;
   font-weight: 800;
   letter-spacing: -0.01em;
+}
+/* 6px from the title to a field's label read as the label's own heading (the
+   label sits 4px over its box). Collapses with the title's margin (#1035). */
+.sheet-title + .field-wrap {
+  margin-top: var(--space-3);
 }
 .textarea {
   min-height: 140px;
@@ -1207,19 +1289,30 @@
   opacity: 1;
 }
 .rev-check {
+  /* A 44px target drawn as a 30px box: the negative margins keep the row's
+     layout where the 30px button had it, and the extra width goes left so the
+     target stays 8px from the Buy line beside it (#1035). */
+  position: relative;
+  isolation: isolate;
   flex: 0 0 auto;
-  width: 30px;
-  height: 30px;
-  margin-top: 4px;
-  border-radius: 8px;
-  border: 2px solid var(--line);
+  width: var(--tap);
+  height: var(--tap);
+  margin: -3px -2px 0 -12px;
   color: var(--accent-ink);
   font-weight: 900;
   display: flex;
   align-items: center;
   justify-content: center;
 }
-.rev-row.on .rev-check {
+.rev-check::before {
+  content: '';
+  position: absolute;
+  inset: 7px 2px 7px 12px;
+  z-index: -1;
+  border-radius: 8px;
+  border: 2px solid var(--line);
+}
+.rev-row.on .rev-check::before {
   background: var(--accent);
   border-color: var(--accent);
 }
@@ -1293,7 +1386,7 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 38px;
+  height: var(--tap);
   padding: 0 16px 0 12px;
   border-radius: 12px;
   background: var(--accent);
@@ -1377,8 +1470,8 @@
 }
 .icon-back {
   flex: 0 0 auto;
-  width: 38px;
-  height: 38px;
+  width: var(--tap);
+  height: var(--tap);
   border-radius: 11px;
   font-size: 1.6rem;
   line-height: 1;
@@ -1399,10 +1492,21 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Beside three 44px buttons a phone cut "Oven Bacon, Three Ways" to "Oven
+   Bacon, Three W…": a recipe's name wraps to a second line instead (#1035). */
+.detail-head .detail-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.2;
+}
 .icon-share {
   flex: 0 0 auto;
-  width: 38px;
-  height: 38px;
+  width: var(--tap);
+  height: var(--tap);
   border-radius: 11px;
   font-size: 1.2rem;
   font-weight: 800;
@@ -1428,8 +1532,8 @@
   gap: 4px;
 }
 .stepper button {
-  width: 40px;
-  height: 40px;
+  width: var(--tap);
+  height: var(--tap);
   border-radius: 12px;
   background: var(--accent-soft);
   color: var(--accent);
@@ -1469,7 +1573,7 @@
 .buy-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--space-2);
   margin-top: 8px;
 }
 .buy-chips .chip {
@@ -1488,7 +1592,11 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  /* 44px to tap, laid out at its old 24px: the margins give the padding back
+     (#1035). */
+  min-height: var(--tap);
   padding: 2px 0;
+  margin-block: -10px;
   border: 0;
   background: none;
   font: inherit;
@@ -1504,6 +1612,15 @@
   border: 1px solid var(--line);
   border-radius: 14px;
   margin-bottom: 14px;
+}
+/* On the recipe page the list is part of the page: capped, it scrolled inside
+   the scrolling page and a thumb on it stopped moving the page (#1035). The
+   cap stays for the import sheet's lists. */
+.detail-head ~ .ing-list,
+.detail-head ~ .opt-block .ing-list {
+  max-height: none;
+  /* Still clipped to the rounded corners, but not a scroller. */
+  overflow: clip;
 }
 .ing-row {
   display: flex;
@@ -1570,9 +1687,12 @@
 .ing-tap:active {
   background: var(--accent-soft);
 }
+/* Include (the row) and add-to-list (the cart) are two targets: the cart is
+   its own box 8px from the row instead of a cell split off by a rule (#1035). */
 .opt-wrap {
   display: flex;
   align-items: stretch;
+  gap: var(--space-2);
   border-bottom: 1px solid var(--line);
 }
 .opt-wrap:last-child {
@@ -1585,13 +1705,16 @@
 }
 .opt-more {
   flex: 0 0 auto;
-  width: 48px;
+  width: var(--tap);
+  min-height: var(--tap);
+  margin: 6px 6px 6px 0;
   display: flex;
   align-items: center;
   justify-content: center;
   color: var(--muted);
   background: var(--surface);
-  border-left: 1px solid var(--line);
+  border: 1px solid var(--line);
+  border-radius: 10px;
 }
 .ing-sheet-qty {
   margin: 0 2px 8px;
@@ -1711,15 +1834,29 @@
   box-shadow: 0 -6px 20px var(--press);
   z-index: 7;
 }
+/* On a phone the bar takes the bottom nav's place while selecting: stacked on
+   the nav, Cancel / Move / Remove sat 13px over Shopping / Recipes / Settings
+   (#1035). Cancel ends select mode and brings the nav back. */
+@media (max-width: 899px) {
+  .app:has(.select-bar) .bottomnav {
+    display: none;
+  }
+  .app:has(.select-bar) .select-bar {
+    bottom: 0;
+    padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  }
+}
 .select-bar .ghost {
   flex: 1;
 }
+/* Outlined, so Remove doesn't weigh the same as Move beside it (#1035). */
 .danger-btn {
   flex: 2;
   padding: 15px;
   border-radius: 14px;
-  background: var(--danger);
-  color: var(--accent-ink);
+  border: 1.5px solid var(--danger);
+  background: transparent;
+  color: var(--danger);
   font-weight: 800;
   font-size: 1.05rem;
 }
@@ -1830,16 +1967,21 @@
   max-height: 42vh;
   overflow-y: auto;
 }
+/* Add and Unfavorite are two boxes 8px apart: as one box split by a rule, a
+   tap that missed the + by a little took the item out of favorites (#1035). */
 .qa-chip {
   display: flex;
   align-items: stretch;
+  gap: var(--space-2);
   min-height: 54px;
+}
+.qa-add,
+.qa-star {
   border: 1.5px solid var(--line);
   border-radius: 14px;
-  overflow: hidden;
   background: var(--surface);
 }
-.qa-chip.added {
+.qa-chip.added .qa-add {
   border-color: var(--accent);
   background: var(--accent-soft);
 }
@@ -1882,7 +2024,6 @@
   font-size: 1.3rem;
   line-height: 1;
   color: var(--muted);
-  border-left: 1.5px solid var(--line);
 }
 .qa-star.on {
   color: var(--fav);
@@ -1896,8 +2037,10 @@
   display: flex;
   align-items: baseline;
   gap: 8px;
-  width: calc(100% - 32px);
-  margin: 2px 16px 0;
+  /* Edge to edge with the rows under it, and as far from the first aisle as
+     the aisles are from each other (it was inset 16px and 6px away; #1035). */
+  width: 100%;
+  margin: 2px 0 var(--space-4);
   padding: 10px 14px;
   border-radius: 12px;
   background: var(--accent-soft);
@@ -1936,10 +2079,13 @@
 }
 
 /* ---- Full-screen view (Refine) — no draggable sheet, taps reliably ---- */
+/* Every fullview renders on document.body (a portal) and covers the estate
+   bar, which is sticky at z-index 50: inside `.app` its head sat under the
+   bar on a phone (#999 Cook Mode, #1035 editor, #1004 Refine). */
 .fullview {
   position: fixed;
   inset: 0;
-  z-index: 20;
+  z-index: 60;
   max-width: 640px;
   margin: 0 auto;
   background: var(--bg);
@@ -2481,6 +2627,8 @@
    list you scan, not an article, and type that grows with the viewport past a
    point just wastes the width the grid below is there to use. */
 :root {
+  /* The smallest thing a finger is asked to hit (#1035). */
+  --tap: 44px;
   --step-row: clamp(1rem, 0.97rem + 0.14vw, 1.06rem);
   --step-head: clamp(0.72rem, 0.7rem + 0.08vw, 0.76rem);
   --rail: 232px;
@@ -2866,12 +3014,12 @@
   }
   .sheet {
     max-width: 460px;
-    max-height: min(80dvh, 720px);
+    max-height: min(80dvh, 720px, 100%);
     border-radius: 18px;
     padding-top: 6px;
     animation: dialog-in 0.16s cubic-bezier(0.2, 0.8, 0.2, 1);
   }
-  .sheet.full { max-height: min(80dvh, 720px); }
+  .sheet.full { max-height: min(80dvh, 720px, 100%); }
   .sheet.menu { max-width: 340px; }
   /* The handle is the affordance for a drag that does not exist here. */
   .grab-zone { display: none; }
@@ -2929,7 +3077,7 @@
 }
 .seg-btn {
   flex: 1;
-  min-height: 40px;
+  min-height: var(--tap);
   border: 0;
   border-radius: 10px;
   background: none;
@@ -2967,10 +3115,12 @@
     overflow-y: auto;
     overscroll-behavior: contain;
   }
+  /* Rail rows were 2px (lists) and 4px (tabs) apart, which read as one block
+     and invited the wrong click (#1035). */
   .nav-tabs {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: var(--space-2);
   }
   /* The rail's own "List" tab is what the list column replaces. Keeping both
      would name the same destination twice, a row apart. */
@@ -2995,7 +3145,7 @@
   .rail-lists [role='tablist'] {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: var(--space-2);
   }
   .rail-lists .navbtn-label {
     /* A list can be called anything; the rail is a fixed width. */
@@ -3004,7 +3154,8 @@
     white-space: nowrap;
   }
   .rail-manage {
-    margin-top: 6px;
+    width: 100%;
+    margin-top: var(--space-2);
     color: var(--muted);
   }
 }
@@ -3040,7 +3191,7 @@
 /* ---- Scheduling controls (meal plan, routine) ---------------------------- */
 .day-picker {
   display: flex;
-  gap: 6px;
+  gap: var(--space-2);
   margin: 10px 0 4px;
 }
 .day-opt {
@@ -3171,11 +3322,12 @@
   grid-template-areas:
     'qty unit name'
     'aisle aisle act';
-  gap: 6px;
+  gap: var(--space-2);
   padding: 10px 0;
   border-bottom: 1px solid var(--line);
 }
 .ed-row .field {
+  min-height: var(--tap);
   padding: 9px 10px;
   font-size: 0.95rem;
   border-radius: var(--radius);
@@ -3190,7 +3342,7 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  min-height: 36px;
+  min-height: var(--tap);
   font-size: 0.9rem;
   font-weight: 600;
   color: var(--ink);
@@ -3205,8 +3357,8 @@
 .ed-del {
   grid-area: act;
   justify-self: end;
-  width: 36px;
-  height: 36px;
+  width: var(--tap);
+  height: var(--tap);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -3223,7 +3375,7 @@
 }
 @media (min-width: 700px) {
   .ed-row {
-    grid-template-columns: 64px 80px 1fr 170px auto 36px;
+    grid-template-columns: 64px 80px 1fr 170px auto var(--tap);
     grid-template-areas: 'qty unit name aisle opt del';
     align-items: end;
   }
@@ -3288,7 +3440,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-2);
   padding: 8px 0 2px;
 }
 .ed-method-num {
@@ -3296,7 +3448,7 @@
   font-weight: 800;
 }
 .ed-method-btn {
-  min-height: 40px;
+  min-height: var(--tap);
   padding: 6px 12px;
   border: 1.5px solid var(--line);
   border-radius: 999px;
@@ -3310,6 +3462,13 @@
 }
 .ed-method-btn.danger {
   color: var(--danger);
+}
+/* Remove a whole method sat 6px from Move Down (#1035). On a phone it wraps to
+   its own row; wider, it keeps a clear space from the moves. */
+@media (min-width: 700px) {
+  .ed-method-btn.danger {
+    margin-inline-start: var(--space-4);
+  }
 }
 /* Cook Mode's first question when a recipe has methods. */
 .cook-methods {
