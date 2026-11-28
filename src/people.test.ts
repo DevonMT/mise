@@ -64,3 +64,18 @@ test("a refused share brings back the platform's reason, and offline is null", a
     globalThis.fetch = real
   }
 })
+
+test('friends: unreachable is null, an empty answer is an empty list (#617)', async () => {
+  const real = globalThis.fetch
+  try {
+    globalThis.fetch = (async () => { throw new TypeError('offline') }) as typeof fetch
+    assert.equal(await people.friends(), null)
+    globalThis.fetch = (async () => new Response('{}', { status: 401 })) as typeof fetch
+    assert.equal(await people.friends(), null)
+    globalThis.fetch = (async () => new Response(JSON.stringify({ friends: [] }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } })) as typeof fetch
+    assert.deepEqual(await people.friends(), [])
+  } finally {
+    globalThis.fetch = real
+  }
+})

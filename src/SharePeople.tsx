@@ -39,10 +39,15 @@ export function SharePeople({
   // offered, rather than offered and refused.
   const inStep = !!listUid && !listUid.startsWith('default:')
   const [friends, setFriends] = useState<people.Person[] | null>(null)
+  // The platform could not be asked: not the same as having nobody (#617).
+  const [failed, setFailed] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
 
   useEffect(() => {
-    void people.friends().then(setFriends)
+    void people.friends().then((f) => {
+      if (f) setFriends(f)
+      else setFailed(true)
+    })
   }, [])
 
   const send = async (p: people.Person) => {
@@ -70,13 +75,20 @@ export function SharePeople({
     <Sheet className="people-sheet" label={`Share ${listName}`} onClose={onClose}>
         <h3 className="sheet-title">Share “{listName}”</h3>
 
-        {friends === null && <p className="hint">Looking…</p>}
+        {friends === null && !failed && <p className="hint">Looking…</p>}
+
+        {failed && (
+          <p className="hint">
+            Mise couldn’t load your friends. Check that you’re online and signed in, then
+            try again.
+          </p>
+        )}
 
         {friends?.length === 0 && (
           <p className="hint">
-            Nobody to share with yet. Connect with people on{' '}
-            <a href="https://devondoes.dev/friends">devondoes.dev</a> and they will
-            appear here.
+            No friends to share with yet. Add them on{' '}
+            <a href="https://devondoes.dev/people?tab=friends">devondoes.dev</a> and
+            they show up here.
           </p>
         )}
 
