@@ -192,6 +192,7 @@
 }
 .tab {
   flex: 1;
+  min-height: var(--tap);
   padding: 10px;
   border-radius: 11px;
   font-size: 0.95rem;
@@ -1050,6 +1051,7 @@
   list-style: none;
   display: flex;
   align-items: center;
+  min-height: var(--tap);
   gap: 6px;
   padding: 6px 2px;
   font-size: 0.85rem;
@@ -1078,6 +1080,7 @@
   margin: 16px 0 18px;
 }
 .chip {
+  min-height: var(--tap);
   padding: 9px 13px;
   border-radius: 999px;
   border: 1.5px solid var(--line);
@@ -1451,8 +1454,8 @@
   gap: 4px;
 }
 .stepper button {
-  width: 40px;
-  height: 40px;
+  width: var(--tap);
+  height: var(--tap);
   border-radius: 12px;
   background: var(--accent-soft);
   color: var(--accent);
@@ -1473,7 +1476,7 @@
 .mult-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--space-2);
 }
 .mult-chips .chip {
   padding: 7px 11px;
@@ -1506,7 +1509,7 @@
 .buy-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--space-2);
   margin-top: 8px;
 }
 .buy-chips .chip {
@@ -2953,7 +2956,7 @@
 }
 .seg-btn {
   flex: 1;
-  min-height: 40px;
+  min-height: var(--tap);
   border: 0;
   border-radius: 10px;
   background: none;
@@ -3064,7 +3067,7 @@
 /* ---- Scheduling controls (meal plan, routine) ---------------------------- */
 .day-picker {
   display: flex;
-  gap: 6px;
+  gap: var(--space-2);
   margin: 10px 0 4px;
 }
 .day-opt {
