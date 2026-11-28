@@ -301,7 +301,12 @@ export interface Recipe {
   methods?: RecipeMethod[]
 }
 
-/** One way to cook a recipe (#1029). */
+/**
+ * One way to cook something (#1029). Self-contained on purpose: nothing in it
+ * points at a Recipe, so a later Guide (bacon three ways as a how-to) can hold
+ * the same methods, and methodsOf / methodsText / toSharedMethod /
+ * sharedMethods take anything with `methods`.
+ */
 export interface RecipeMethod {
   /** Stable within its recipe: keys, the remembered pick. Never shown. */
   id: string

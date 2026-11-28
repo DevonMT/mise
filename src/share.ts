@@ -220,16 +220,22 @@ export function shareRecipePayload(recipe: Recipe): SharePayload {
     ...(recipe.tips && recipe.tips.length ? { tips: recipe.tips } : {}),
     ...(methodsOf(recipe).length >= 2
       ? {
-          methods: methodsOf(recipe).map((m) => ({
-            name: m.name,
-            ...(m.pros ? { pros: m.pros } : {}),
-            ...(m.cons ? { cons: m.cons } : {}),
-            ingredients: m.ingredients.map(toShared),
-            ...(m.instructions ? { instructions: m.instructions } : {}),
-            ...(m.tips && m.tips.length ? { tips: m.tips } : {}),
-          })),
+          methods: methodsOf(recipe).map(toSharedMethod),
         }
       : {}),
+  }
+}
+
+/** One method for a link. Takes a method alone, not a recipe, so anything
+ *  else that holds methods (a later Guide) can share them the same way. */
+export function toSharedMethod(m: RecipeMethod): SharedMethod {
+  return {
+    name: m.name,
+    ...(m.pros ? { pros: m.pros } : {}),
+    ...(m.cons ? { cons: m.cons } : {}),
+    ingredients: m.ingredients.map(toShared),
+    ...(m.instructions ? { instructions: m.instructions } : {}),
+    ...(m.tips && m.tips.length ? { tips: m.tips } : {}),
   }
 }
 
