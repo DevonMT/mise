@@ -1932,10 +1932,13 @@
 }
 
 /* ---- Full-screen view (Refine) — no draggable sheet, taps reliably ---- */
+/* Every fullview renders on document.body (a portal) and covers the estate
+   bar, which is sticky at z-index 50: inside `.app` its head sat under the
+   bar on a phone (#999 Cook Mode, #1035 editor, #1004 Refine). */
 .fullview {
   position: fixed;
   inset: 0;
-  z-index: 20;
+  z-index: 60;
   max-width: 640px;
   margin: 0 auto;
   background: var(--bg);

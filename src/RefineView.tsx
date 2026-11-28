@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useDialog } from './ds/useDialog'
 import { db, type Item, type Section } from './db'
 import { applyRefinement, setAisle } from './catalog'
@@ -158,7 +159,11 @@ export function RefineSheet({ listId, onClose }: { listId: number; onClose: () =
 
   const dialogRef = useDialog(onClose)
 
-  return (
+  // On the body, not inside the app: the estate bar is a sticky sibling above
+  // everything in `.app` (z-index 50 over an isolated `.app`), so inside it
+  // this view's head, close button and all, sat under the bar on a phone
+  // (#1035, #1004; Cook Mode did the same in #999).
+  return createPortal(
     <div
       ref={dialogRef}
       role="dialog"
@@ -289,6 +294,7 @@ export function RefineSheet({ listId, onClose }: { listId: number; onClose: () =
           Done
         </button>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
