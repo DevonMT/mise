@@ -230,3 +230,9 @@ test('plain name cards (#818): a brand gets its plain name, or his own name for 
   assert.equal(chili.to.displayName, 'turkey chili no beans')
   assert.equal(chili.to.canonicalKey, 'turkey chili')
 })
+
+test('condensed milk is not milk; condensed still describes a soup (#821)', () => {
+  assert.equal(closeness(line('condensed milk', 'condensed milk'), src('Milk', 'milk')), -1)
+  assert.equal(closeness(line('sweetened condensed milk', 'sweetened condensed milk'), src('Milk', 'milk')), -1)
+  assert.ok(closeness(line('condensed tomato soup', 'condensed tomato soup'), src('Tomato soup', 'tomato soup')) > 0)
+})

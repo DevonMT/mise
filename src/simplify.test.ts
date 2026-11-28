@@ -195,3 +195,11 @@ test('recipe adds: a spoon amount goes on as the name alone, garlic cloves as he
   assert.equal(g.length, 1)
   assert.equal(g[0].unit, 'head')
 })
+
+test('milk and condensed milk stay two rows (Fable round 1)', async () => {
+  await addItem({ listId: main, displayName: 'Milk', section: 'dairy' })
+  await addItem({ listId: main, displayName: 'condensed milk', section: 'pantry', quantity: 1, unit: 'can' })
+  await addItem({ listId: main, displayName: 'sweetened condensed milk', section: 'pantry', quantity: 1, unit: 'can' })
+  const names = (await rows(main)).map((r) => r.displayName).sort()
+  assert.deepEqual(names, ['Milk', 'condensed milk', 'sweetened condensed milk'])
+})

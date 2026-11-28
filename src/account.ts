@@ -50,6 +50,9 @@ export function bindAccount(id: string | null): void {
 const DATA_KEYS = [
   ...SYNCED_KEYS, 'mise.activeList', 'mise.aisleOrder', 'mise.sync.folded', 'mise.sync.last',
   'mise.refineAsked',
+  // The "My list" -> "Grocery Trip" check is per device and per lists (#821):
+  // the next account's lists get their own.
+  'mise.retire.named',
 ]
 
 /**

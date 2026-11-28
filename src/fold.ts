@@ -134,13 +134,14 @@ export const movedName = (name: string) => `${name.trim()} (moved)`
 const SHARES_TTL_MS = 10 * 60_000
 let sharesMemo: { at: number; uids: Set<string> } | null = null
 
-async function sharedNow(): Promise<Set<string> | null> {
+/** Exported for retire.ts (#821), which skips shared lists the same way. */
+export async function sharedNow(): Promise<Set<string> | null> {
   const uids = await sharedListUids()
   sharesMemo = uids ? { at: Date.now(), uids } : null
   return uids
 }
 
-const knownShared = (uid: string) =>
+export const knownShared = (uid: string) =>
   !!sharesMemo && Date.now() - sharesMemo.at < SHARES_TTL_MS && sharesMemo.uids.has(uid)
 
 /** For the tests. */

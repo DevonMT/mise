@@ -74,12 +74,14 @@ export interface BuyLine {
  * cream's "2 tbsp" (a weight per cup) and broth's cups are already sized
  * before this is asked.
  */
-export function buyAnySize(unit: string | undefined | null): boolean {
+export function buyAnySize(unit: string | undefined | null, quantity?: number | null): boolean {
   // Devon's call (2026-11-28): a spoon, a pinch, a dash or "to taste" is one
   // jar or bottle of any size. "T" is a tablespoon and "t" a teaspoon; both
-  // are spoons, so case doesn't matter here.
+  // are spoons, so case doesn't matter here. A metric recipe's spoon is ml:
+  // up to 30 ml (two tablespoons) counts the same (Fable round 1).
   const u = (unit ?? '').trim().toLowerCase().replace(/\.$/, '').replace(/\s+/g, ' ')
-  return /^(t|tsps?|teaspoons?|tbsps?|tbs|tbl|tablespoons?|pinch(es)?|dash(es)?|to taste)$/.test(u)
+  if (/^(ml|mls|milliliters?|millilitres?)$/.test(u)) return quantity != null && quantity > 0 && quantity <= 30
+  return /^(t|tsps?|teaspoons?|tb|tbs|tbl|tbls|tblsp|tbsps?|tablespoons?|dsp|dessertspoons?|pinch(es)?|dash(es)?|to taste)$/.test(u)
 }
 
 /** Cloves in a head of garlic, for buying: a typical head has 10 to 12. */
@@ -227,7 +229,7 @@ export function buyLine(l: RecipeIngredient, factor = 1, size?: PackSize): BuyLi
   }
   const heads = garlicHeads(l, factor)
   if (heads != null) return { plan: null, sizes, loose: { quantity: heads, unit: 'head' } }
-  if (buyAnySize(l.unit)) return { plan: null, sizes, anySize: true }
+  if (buyAnySize(l.unit, q)) return { plan: null, sizes, anySize: true }
   // Loose produce and meat are bought by the pound or the piece: nothing to refine.
   const loose = l.section === 'produce' || l.section === 'meat'
   return { plan: null, sizes, open: q != null && !loose ? 'refine' : undefined }

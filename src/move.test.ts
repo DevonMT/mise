@@ -190,3 +190,34 @@ test('a sub-list whose parent was folded follows it to the shared list', async (
   assert.deepEqual(listTree(lists).map((x) => [x.list.name, x.sub]).filter(([n]) => n !== 'My list (moved)'),
     [['My list', false], ['Later', true]])
 })
+
+// Fable round 1, #821: a merge can change the target's unit, name and pack too.
+test('Undo of a merge puts the target back whole: unit, name and pack', async () => {
+  const sub = await createSubList((await db.lists.get(main))!, 'Saved for Later')
+  const oil = await add(main, 'olive oil', { quantity: 4, unit: 'tbsp', section: 'pantry' })
+  const moved = await add(sub, 'olive oil', { quantity: 1, unit: 'cup', section: 'pantry' })
+  const r = await moveItems([moved], { listId: main, backlog: false })
+  assert.equal(r.merged, 1)
+  const merged = (await db.items.get(oil))!
+  assert.equal(merged.unit, 'cup', '4 tbsp + 1 cup adds up in cups')
+  await r.undo()
+  const back = (await db.items.get(oil))!
+  assert.equal(back.quantity, 4)
+  assert.equal(back.unit, 'tbsp', 'not "4 cups"')
+})
+
+test('Undo of a merge into a row with no amount drops the amount and pack it took', async () => {
+  const sub = await createSubList((await db.lists.get(main))!, 'Saved for Later')
+  const milk = await add(main, 'Milk', { section: 'dairy' })
+  const moved = await add(sub, 'milk', { quantity: 0.67, unit: 'cup', section: 'dairy', buyCount: 1, sizeAmount: 32, sizeUnit: 'fl oz', packaging: 'carton' })
+  const r = await moveItems([moved], { listId: main, backlog: false })
+  assert.equal(r.merged, 1)
+  assert.equal((await db.items.get(milk))!.packaging, 'carton')
+  await r.undo()
+  const back = (await db.items.get(milk))!
+  assert.equal(back.quantity, undefined)
+  assert.equal(back.unit, undefined)
+  assert.equal(back.packaging, undefined)
+  assert.equal(back.sizeAmount, undefined)
+  assert.equal(back.displayName, 'Milk')
+})

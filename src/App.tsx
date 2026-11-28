@@ -178,10 +178,8 @@ export default function App() {
         }
         // The first sync is what tells a fresh device whether the account
         // already has lists, so seeding is decided here rather than at mount.
-        if (r.ok)
-          void ensureDefaultLists()
-            .then(() => dedupeDefaultLists())
-            .then(() => retireBacklog().catch(() => null))
+        // Next time / Someday retire inside sync() itself (#821).
+        if (r.ok) void ensureDefaultLists().then(() => dedupeDefaultLists())
         if (!r.ok || !r.editionChanged) return
         showToast(
           r.edition === 'personal'

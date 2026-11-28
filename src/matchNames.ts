@@ -57,7 +57,7 @@ export interface NameCard {
  *  matchKey has singularized and dropped prep words. */
 const DESCRIBES = new Set([
   'boneless', 'skinless', 'original', 'classic', 'regular', 'organic', 'natural',
-  'condensed', 'homestyle', 'traditional', 'uncooked', 'brand', 'name', 'store', 'bought', 'storebought',
+  'homestyle', 'traditional', 'uncooked', 'brand', 'name', 'store', 'bought', 'storebought',
 ])
 /** Two-word describers. Alone, "low", "reduced" or "extra" could mean
  *  anything ("reduced sugar", "extra firm"); only these pairs are safe. */
@@ -69,14 +69,21 @@ const DESCRIBE_PAIRS = ['low sodium', 'reduced sodium', 'extra lean']
 const MIX_OK = new Set(['seasoning', 'bisquick', 'jiffy'])
 
 /** Do the leftover words only describe? Pairs first, then single words, and
- *  "mix" only after a MIX_OK word. */
+ *  "mix" only after a MIX_OK word. "condensed" only describes a soup ("cream
+ *  of chicken soup" is the condensed can): condensed milk is another product,
+ *  and list merges use this with no card to approve (#821, Fable round 1). */
 function onlyDescribes(extra: string[], small: string[]): boolean {
   let rest = ` ${extra.join(' ')} `
   for (const p of DESCRIBE_PAIRS) rest = rest.replace(` ${p} `, ' ')
   return rest
     .split(' ')
     .filter(Boolean)
-    .every((w) => DESCRIBES.has(w) || (w === 'mix' && MIX_OK.has(small[small.length - 1])))
+    .every(
+      (w) =>
+        DESCRIBES.has(w) ||
+        (w === 'mix' && MIX_OK.has(small[small.length - 1])) ||
+        (w === 'condensed' && small[small.length - 1] === 'soup'),
+    )
 }
 
 const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ')

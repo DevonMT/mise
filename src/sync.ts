@@ -41,6 +41,7 @@ import { EDITION, grantedEdition, setGrantedVariant, tierActuallyChanged } from 
 import { hydrateSettings } from './prefs'
 import { filePending } from './list'
 import { asForwarding, foldLegacyLists, rememberFolded } from './fold'
+import { retireBacklog } from './retire'
 import { bindAccount, boundAccount } from './account'
 import { mergeDuplicates, mergeSameRow, sameRow } from './catalogMerge'
 
@@ -805,6 +806,9 @@ async function syncOnce(): Promise<SyncResult> {
   // agreed state, never on a stale one at launch (fold.ts). Before filePending,
   // so a hub add that landed on a folded list is filed on the list it moved to.
   await foldLegacyLists().catch(() => null)
+  // Next time / Someday rows move to sub-lists (#821): here, on the agreed
+  // state and inside the single flight, so two syncs never run it at once.
+  await retireBacklog().catch(() => null)
   // Rows the hub added arrive half-made; finish them with the ordinary add
   // engine (list.ts). A failure leaves them pending for the next sync.
   await filePending().catch(() => 0)

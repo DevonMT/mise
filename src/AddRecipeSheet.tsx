@@ -161,7 +161,7 @@ export function AddRecipeSheet({
     if (!rows || !target || !main) return
     const to =
       'newSub' in target
-        ? { id: await createSubList(main, target.newSub), name: target.newSub.trim() || 'Saved for later' }
+        ? { id: await createSubList(main, target.newSub), name: target.newSub.trim() || 'Saved for Later' }
         : target
     let n = 0
     for (let k = 0; k < rows.length; k++) {

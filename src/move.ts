@@ -33,11 +33,11 @@ export interface MoveResult {
   undo: () => Promise<void>
 }
 
-type Fields = Pick<Item, 'quantity' | 'buyCount' | 'checked' | 'backlog'>
-
 export async function moveItems(ids: number[], dest: MoveDest): Promise<MoveResult> {
   const movedBack: Array<{ id: number; listId: number; backlog: boolean; checked: boolean }> = []
-  const mergedBack: Array<{ row: Item; targetId: number; before: Fields }> = []
+  // The target's whole row as it was: a merge can change its amount, unit,
+  // name and pack (mergeInto), and Undo puts every one of them back.
+  const mergedBack: Array<{ row: Item; before: Item }> = []
 
   await db.transaction('rw', db.items, db.lists, async () => {
     const target = await db.lists.get(dest.listId)
@@ -60,11 +60,7 @@ export async function moveItems(ids: number[], dest: MoveDest): Promise<MoveResu
         quantity: row.quantity,
       })
       if (existing?.id != null && existing.id !== row.id) {
-        mergedBack.push({
-          row,
-          targetId: existing.id,
-          before: { quantity: existing.quantity, buyCount: existing.buyCount, checked: existing.checked, backlog: existing.backlog },
-        })
+        mergedBack.push({ row, before: { ...existing } })
         await mergeInto(existing, row)
         await db.items.delete(row.id)
         continue
@@ -81,7 +77,7 @@ export async function moveItems(ids: number[], dest: MoveDest): Promise<MoveResu
       // The merged rows first, in reverse, so a target that took two rows ends
       // at the values it had before the first.
       for (const m of [...mergedBack].reverse()) {
-        await db.items.update(m.targetId, m.before)
+        await db.items.put(m.before)
         await db.items.put(m.row)
       }
       for (const m of movedBack) {
@@ -102,7 +98,7 @@ export function subListRoot(list: List, lists: List[]): List {
 export async function createSubList(parent: List, name: string): Promise<number> {
   if (!parent.uid) throw new Error('That list has not been saved yet.')
   return db.lists.add({
-    name: name.trim() || 'Saved for later',
+    name: name.trim() || 'Saved for Later',
     kind: parent.kind,
     icon: parent.icon,
     createdAt: Date.now(),

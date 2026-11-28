@@ -171,3 +171,15 @@ test('cloves that are not garlic are not heads', () => {
   assert.equal(garlicHeads(line({ displayName: 'garlic powder', quantity: 1, unit: 'tsp' })), null)
   assert.equal(buyLine(line({ displayName: 'ground cloves', quantity: 1, unit: 'tsp' })).anySize, true)
 })
+
+test('metric spoons and more spoon spellings buy any size (Fable round 1)', () => {
+  for (const u of ['tb', 'tbls', 'tblsp', 'dsp', 'dessertspoon', 'dessertspoons', 'Tbls.'])
+    assert.equal(buyAnySize(u), true, u)
+  assert.equal(buyAnySize('ml', 5), true)
+  assert.equal(buyAnySize('mL', 30), true)
+  assert.equal(buyAnySize('millilitres', 15), true)
+  assert.equal(buyAnySize('ml', 31), false, 'past two tablespoons is a real amount')
+  assert.equal(buyAnySize('ml'), false, 'no amount, nothing to judge')
+  assert.equal(buyLine(line({ displayName: 'fish sauce', quantity: 15, unit: 'ml', section: 'condiments' })).anySize, true)
+  assert.equal(buyLine(line({ displayName: 'fish sauce', quantity: 250, unit: 'ml', section: 'condiments' })).anySize, undefined)
+})

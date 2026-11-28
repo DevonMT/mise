@@ -44,7 +44,7 @@ export function MoveSheet({
   const title = `Move ${count} ${count === 1 ? 'Item' : 'Items'}`
 
   if (naming) {
-    const create = () => onPick({ newSubList: name.trim() || 'Saved for later', parent: root })
+    const create = () => onPick({ newSubList: name.trim() || 'Saved for Later', parent: root })
     return (
       <Sheet className="lists move-sheet" label={title} onClose={() => setNaming(false)}>
         <h3 className="sheet-title">New Sub-list</h3>

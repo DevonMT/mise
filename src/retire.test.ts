@@ -39,6 +39,7 @@ const { db } = await import('./db')
 const { keepingStamps } = await import('./sync')
 const { addItem } = await import('./list')
 const { retireBacklog, retiredUid } = await import('./retire')
+const { forgetShares } = await import('./fold')
 
 let main = 0
 const syncOn = (account = 'acct-1') => {
@@ -47,6 +48,7 @@ const syncOn = (account = 'acct-1') => {
 }
 beforeEach(async () => {
   store.clear()
+  forgetShares()
   sharesAnswer = []
   sharesAsked = 0
   await db.items.clear()
@@ -127,6 +129,8 @@ test('a derived sub-list renamed since gets left alone; the rows go to a new one
   assert.equal(subs.length, 2)
   const fresh = subs.find((l) => l.name === 'Next Time')!
   assert.notEqual(fresh.uid, first.uid)
+  // Not random: the next derived uid, so every device of the account agrees.
+  assert.equal(fresh.uid, await retiredUid('acct-1', 'default:list', 'Next Time' + String.fromCharCode(10) + '1'))
   assert.deepEqual((await db.items.where('listId').equals(fresh.id!).toArray()).map((i) => i.displayName), ['jam'])
 })
 
@@ -208,4 +212,92 @@ test('the table fill on recipe open keeps an edit that landed after the snapshot
   const now = (await db.recipes.get(id))!
   assert.equal(now.ingredients[1].quantity, 2, 'the edit stands')
   assert.equal(now.ingredients[0].sizeAmount, 15, 'the gap is filled')
+})
+
+// ---- Fable round 1 (2026-11-28) ---------------------------------------------
+
+test('sync switched off on a device with an account still asks the shares, and moves nothing without them', async () => {
+  store.set('mise.sync.account', 'acct-1') // synced before; sync is off now
+  const shared = await db.lists.add({ name: 'House', kind: 'grocery', createdAt: 2, uid: 'shared-1' })
+  await park('soap', shared)
+  sharesAnswer = null
+  assert.equal((await retireBacklog()).moved, 0, 'no answer, no move')
+  assert.equal(sharesAsked, 1)
+  sharesAnswer = [{ list_uid: 'shared-1' }]
+  assert.equal((await retireBacklog()).moved, 0, 'shared: stays put')
+  assert.equal((await db.items.where('listId').equals(shared).first())!.backlog, true)
+})
+
+test('a device that never had an account asks nobody and uses a random uid', async () => {
+  await park('bread')
+  assert.equal((await retireBacklog()).moved, 1)
+  assert.equal(sharesAsked, 0)
+  const [next] = await subLists()
+  assert.ok(!next.uid!.startsWith('r-'))
+})
+
+test("a shared sub-list named Next Time never takes a member's private rows", async () => {
+  syncOn()
+  // The owner's "Next Time", shared to this member; its parent uid reads as
+  // the member's own default list.
+  await db.lists.add({ name: 'Next Time', kind: 'grocery', createdAt: 2, uid: 'owners-next', parentUid: 'default:list' })
+  sharesAnswer = [{ list_uid: 'owners-next' }]
+  await park('bread')
+  await retireBacklog()
+  const bread = (await db.items.filter((i) => i.displayName === 'bread').first())!
+  const to = (await db.lists.get(bread.listId))!
+  assert.notEqual(to.uid, 'owners-next')
+  assert.equal(to.uid, await retiredUid('acct-1', 'default:list', 'Next Time'))
+})
+
+test('two same-name sub-lists: every device picks the smallest uid, whatever its local ids', async () => {
+  syncOn()
+  // Made in the opposite order of their uids, so local id order disagrees.
+  await db.lists.add({ name: 'Next Time', kind: 'grocery', createdAt: 2, uid: 'zz-later', parentUid: 'default:list' })
+  await db.lists.add({ name: 'next time', kind: 'grocery', createdAt: 3, uid: 'aa-first', parentUid: 'default:list' })
+  await park('bread')
+  await retireBacklog()
+  const bread = (await db.items.filter((i) => i.displayName === 'bread').first())!
+  assert.equal((await db.lists.get(bread.listId))!.uid, 'aa-first')
+})
+
+test('the derived list wins over a smaller uid when it is live and still named so', async () => {
+  syncOn()
+  const derived = await retiredUid('acct-1', 'default:list', 'Next Time')
+  await db.lists.add({ name: 'Next Time', kind: 'grocery', createdAt: 2, uid: derived, parentUid: 'default:list' })
+  await db.lists.add({ name: 'Next Time', kind: 'grocery', createdAt: 3, uid: '0-smaller', parentUid: 'default:list' })
+  await park('bread')
+  await retireBacklog()
+  const bread = (await db.items.filter((i) => i.displayName === 'bread').first())!
+  assert.equal((await db.lists.get(bread.listId))!.uid, derived)
+})
+
+test('no sub-list is made when the parked rows are gone by the time it would be', async () => {
+  syncOn()
+  const shared = await db.lists.add({ name: 'House', kind: 'grocery', createdAt: 2, uid: 'shared-1' })
+  await park('soap', shared)
+  sharesAnswer = [{ list_uid: 'shared-1' }]
+  await retireBacklog()
+  assert.equal((await subLists()).length, 0)
+})
+
+test('rows only on lists known to be shared spare /shares a request', async () => {
+  syncOn()
+  const shared = await db.lists.add({ name: 'House', kind: 'grocery', createdAt: 2, uid: 'shared-1' })
+  await park('soap', shared)
+  sharesAnswer = [{ list_uid: 'shared-1' }]
+  await retireBacklog()
+  await retireBacklog()
+  assert.equal(sharesAsked, 1)
+})
+
+test('the table fill on recipe open is stamped one past the recipe, not now', async () => {
+  const { standardizeRecipe } = await import('./recipes')
+  const id = await keepingStamps([db.recipes], () => db.recipes.add({ title: 'Beans 2', servings: 4, createdAt: 1, updatedAt: 1000, uid: 'rec-b2', ingredients: [
+    { displayName: 'kidney beans', canonicalKey: 'kidney beans', section: 'pantry', quantity: 1, unit: 'can' },
+  ] }))
+  await standardizeRecipe((await db.recipes.get(id))!, false)
+  const now = (await db.recipes.get(id))!
+  assert.equal(now.ingredients[0].sizeAmount, 15)
+  assert.equal(now.updatedAt, 1001)
 })

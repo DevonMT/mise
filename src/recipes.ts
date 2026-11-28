@@ -6,6 +6,7 @@ import { getStapleKeys, isStaple, standardizeLines, type ParseResult } from './p
 import { changedCount, fillFromTable, filledCount, listAmount, mergeEstimate, openGaps } from './packSizes'
 import { learnSizes, refreshLearnedSizes } from './learnedSizes'
 import { allLines, methodsOf, recipeView, rememberedMethod, withAllLines } from './methods'
+import { keepingStamps } from './sync'
 
 const KNOWN_UNITS = new Set([
   'cup', 'cups', 'tbsp', 'tsp', 'oz', 'lb', 'lbs', 'g', 'kg', 'ml', 'l',
@@ -136,8 +137,11 @@ export async function standardizeRecipe(recipe: Recipe, ai: boolean): Promise<St
     // Filled again from the recipe as saved now, inside the write: this runs
     // unasked on every recipe open (#821), so an edit or a sync that landed
     // since the snapshot keeps every field, and only the gaps the table fills
-    // change. Skipped if a line was added or removed meanwhile.
-    await db.transaction('rw', db.recipes, async () => {
+    // change. Skipped if a line was added or removed meanwhile. Stamped one
+    // past the recipe's own version (keepingStamps), never with this device's
+    // clock: an unasked write must lose to any real edit, and two devices that
+    // fill the same recipe write the same row (#821, Fable round 1).
+    await keepingStamps([db.recipes], async () => {
       const now = await db.recipes.get(recipe.id!)
       if (!now) return
       const was = allLines(now)
@@ -145,7 +149,7 @@ export async function standardizeRecipe(recipe: Recipe, ai: boolean): Promise<St
       const filled = was.map(fillFromTable)
       if (changedCount(was, filled) === 0) return
       const patch = withAllLines(now, filled)
-      if (patch) await db.recipes.update(recipe.id!, patch)
+      if (patch) await db.recipes.update(recipe.id!, { ...patch, updatedAt: (now.updatedAt ?? 0) + 1 })
     })
   }
   await save()
