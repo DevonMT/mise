@@ -118,7 +118,7 @@ export function statusLines(ing: IngredientLine, st: IngredientStatus): string[]
   }
   for (const { item, list } of st.onList) {
     const amount = formatQty(item)
-    const tags = [item.checked ? 'in cart' : '', item.backlog ? 'next time' : ''].filter(Boolean)
+    const tags = [item.checked ? 'in cart' : ''].filter(Boolean)
     lines.push(
       `On ${list.name}${amount ? `, ${amount}` : ''}${tags.length ? ` (${tags.join(', ')})` : ''}${as(item.displayName)}`,
     )

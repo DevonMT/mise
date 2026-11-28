@@ -1,7 +1,7 @@
 import type { RecipeIngredient } from './db'
 import { liquidProduct, unitInfo } from './fit'
 import { formatBuy, packCount } from './list'
-import { kitchenNumber } from './recipeText'
+import { kitchenNumber, unitWord } from './amount'
 import { lookupPack, soldSizes, type PackSize } from './packSizes'
 
 /**
@@ -57,6 +57,23 @@ export interface BuyLine {
   sizes: PackSize[]
   /** 'refine' when the table doesn't know this product: Refine can ask the model. */
   open?: 'refine'
+  /** A pinch-sized amount (½ tsp of pepper): any jar covers it, so the list
+   *  gets the name with no amount and Refine isn't offered (#821). */
+  anySize?: true
+}
+
+/**
+ * Whether a recipe amount in this unit is covered by any package the store
+ * sells, so the list should just say the product's name (#821). The review
+ * used to say "Buy ½ tsp" for pepper, which nobody can buy.
+ *
+ * Only reached when the pack table had no answer for the line, so butter's
+ * "2 tbsp" (a stick) and broth's cups are already sized before this is asked.
+ */
+export function buyAnySize(unit: string | undefined | null): boolean {
+  // TODO(human)
+  void unit
+  return false
 }
 
 /** The amount to buy for, before packages: the top of a range, scaled. */
@@ -172,9 +189,36 @@ export function buyLine(l: RecipeIngredient, factor = 1, size?: PackSize): BuyLi
       sizes,
     }
   }
+  if (buyAnySize(l.unit)) return { plan: null, sizes, anySize: true }
   // Loose produce and meat are bought by the pound or the piece: nothing to refine.
   const loose = l.section === 'produce' || l.section === 'meat'
   return { plan: null, sizes, open: q != null && !loose ? 'refine' : undefined }
+}
+
+/**
+ * How many of a row's own pack cover its amount (#821, #816), or null when the
+ * amount can't be compared with the pack (no amount, a bare count, units that
+ * don't bridge). Used when two rows merge and when the amount is edited on the
+ * list, so the count follows the need instead of being added or kept.
+ */
+export function rescaleCount(row: {
+  displayName: string
+  quantity?: number
+  unit?: string
+  sizeAmount?: number
+  sizeUnit?: string
+  packaging?: string
+}): number | null {
+  if (row.quantity == null || !(row.quantity > 0) || row.sizeAmount == null || !row.sizeUnit || !row.packaging) return null
+  // A bare count ("2" eggs against a dozen) says nothing about how many packs.
+  const u = normUnit(row.unit)
+  const info = unitInfo(row.unit)
+  const measure = !!info && info.family !== 'count' && u !== ''
+  if (!measure && measureCan(row.unit) == null && (u === '' || u !== normUnit(row.packaging))) return null
+  const size: PackSize = { size: row.sizeAmount, unit: row.sizeUnit, packaging: row.packaging }
+  const line = { ...row, canonicalKey: '', section: 'other' } as unknown as RecipeIngredient
+  const need = needIn(line, row.quantity, size, liquidProduct(row.displayName, row.packaging), soldSizes(line)?.perCup)
+  return need == null ? null : packCount(need / size.size - 0.005)
 }
 
 /**
@@ -220,6 +264,6 @@ export function recipeAmount(
   const top = l.quantityMax ?? l.quantity
   // "whole" marks a countable thing: "3 eggs" reads better than "3 whole eggs".
   const said = l.unit && l.unit !== 'whole' ? l.unit : ''
-  const unit = said ? ' ' + (top * factor > 1 && measureCan(said) != null ? said.replace(/(can)$/i, '$1s') : said) : ''
+  const unit = said ? ' ' + unitWord(said, top * factor) : ''
   return `${hi ? `${lo} to ${hi}` : lo}${unit}`
 }

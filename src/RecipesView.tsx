@@ -1,11 +1,10 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db, type Recipe } from './db'
 import { standardizeRecipe, type Skipped } from './recipes'
 import { formatBuy } from './list'
 import { recipeAmount } from './buy'
 import { AddRecipeSheet } from './AddRecipeSheet'
-import { canStandardize } from './packSizes'
 import { defaultGroceryListId } from './lists'
 import { recipePageUrl, shareRecipePayload } from './share'
 import { recipeText, smsHref } from './recipeText'
@@ -167,7 +166,7 @@ function RecipeDetail({
   // If you're standing on one of those, we find a grocery list and say so.
   // Add opens the buy review (#811): what the recipe says, what to buy for it.
   // Pantry stock shows there, unchecked, so nothing is reported as skipped.
-  const [adding, setAdding] = useState<{ id: number; name: string } | null>(null)
+  const [adding, setAdding] = useState<number | null>(null)
   useBackLayer(adding !== null, () => setAdding(null))
   const add = async () => {
     const target = await defaultGroceryListId(activeListId)
@@ -175,7 +174,7 @@ function RecipeDetail({
       onToast('No grocery list to add to. Make one first.')
       return
     }
-    setAdding({ id: target, name: (await db.lists.get(target))?.name ?? 'your list' })
+    setAdding(target)
   }
 
   /** The multiplier buttons: ½×, 1×, 2×, 3× the recipe as written. */
@@ -251,23 +250,12 @@ ${url}`)
   }
   const anyEstimate = recipe.ingredients.some((i) => i.sizeEstimated || i.amountEstimated)
 
-  const aiOn = useAiEnabled()
-  const [standardizing, setStandardizing] = useState(false)
-  const standardizable = useMemo(() => canStandardize(recipe.ingredients, aiOn), [recipe.ingredients, aiOn])
-  const standardize = async () => {
-    setStandardizing(true)
-    try {
-      const { filled, error } = await standardizeRecipe(recipe, aiOn)
-      const done = filled
-        ? `Filled in ${filled} ${filled === 1 ? 'line' : 'lines'}, marked ≈.`
-        : error
-          ? ''
-          : 'Nothing left to fill in.'
-      onToast(error ? `${done} ${error}`.trim() : done)
-    } finally {
-      setStandardizing(false)
-    }
-  }
+  // Standard sizes fill in by themselves from the pack table (#821, was the
+  // Standardize button): no model call, and a write only when a line changes.
+  // A line the table can't size is Refine's, in the Add sheet.
+  useEffect(() => {
+    void standardizeRecipe(recipe, false)
+  }, [recipe])
 
   return (
     <>
@@ -347,15 +335,8 @@ ${url}`)
         </div>
       )}
 
-      {(anyEstimate || standardizable) && (
-        <div className="std-row">
-          {anyEstimate && <p className="std-note">≈ Estimated by Mise: standard sizes and amounts the recipe left out.</p>}
-          {standardizable && (
-            <button className="ghost std-btn" onClick={() => void standardize()} disabled={standardizing}>
-              {standardizing ? 'Standardizing…' : 'Standardize'}
-            </button>
-          )}
-        </div>
+      {anyEstimate && (
+        <p className="std-note">≈ Estimated by Mise: standard sizes and amounts the recipe left out.</p>
       )}
 
       <MatchNames recipe={recipe} onToast={onToast} />
@@ -406,11 +387,9 @@ ${url}`)
           recipe={recipe}
           factor={factor}
           includeOptional={optSel}
-          listId={adding.id}
-          listName={adding.name}
+          listId={adding}
           onClose={() => setAdding(null)}
-          onDone={(msg) => {
-            const to = adding.id
+          onDone={(msg, to) => {
             setAdding(null)
             onToast(msg)
             onDone(to, [])

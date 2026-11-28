@@ -58,9 +58,10 @@ import { usePointer } from './ds/usePointer'
 import { RecipePickSheet } from './RecipePick'
 import { MoveSheet, type MovePick } from './MoveSheet'
 import { createSubList, dropIfEmpty, moveItems } from './move'
+import { retireBacklog } from './retire'
+import { rescaleCount } from './buy'
 import { addSkipped, shopTheWeek, skippedMessage, type Skipped } from './recipes'
 
-type ListView = 'list' | 'backlog'
 type SheetState = null | 'new' | Item
 
 export default function App() {
@@ -92,7 +93,6 @@ export default function App() {
     if (t === tab && t === 'recipes') setRecipesHome((n) => n + 1)
     setTab(t)
   }
-  const [view, setView] = useState<ListView>('list')
   const [sheet, setSheet] = useState<SheetState>(null)
   const [menuOpen, setMenuOpen] = useState(false)
   const [addMenuOpen, setAddMenuOpen] = useState(false)
@@ -136,7 +136,11 @@ export default function App() {
     // empty ones the app itself made — see dedupeDefaultLists. Not on a device
     // that syncs: at launch it holds a possibly stale copy, and a list empty
     // here may have items elsewhere. Those dedupe after each sync instead.
-    void ensureDefaultLists().then(() => (syncEnabled() ? undefined : dedupeDefaultLists()))
+    void ensureDefaultLists().then(async () => {
+      if (syncEnabled()) return
+      await dedupeDefaultLists()
+      await retireBacklog().catch(() => null)
+    })
   }, [])
 
   // Sync, if it is switched on. A merge needs no handling here — the tables are
@@ -173,7 +177,10 @@ export default function App() {
         }
         // The first sync is what tells a fresh device whether the account
         // already has lists, so seeding is decided here rather than at mount.
-        if (r.ok) void ensureDefaultLists().then(() => dedupeDefaultLists())
+        if (r.ok)
+          void ensureDefaultLists()
+            .then(() => dedupeDefaultLists())
+            .then(() => retireBacklog().catch(() => null))
         if (!r.ok || !r.editionChanged) return
         showToast(
           r.edition === 'personal'
@@ -291,9 +298,9 @@ export default function App() {
     [catalog],
   )
 
-  const active = useMemo(() => items.filter((i) => !i.backlog), [items])
-  const backlog = useMemo(() => items.filter((i) => i.backlog), [items])
-  const remaining = active.filter((i) => !i.checked).length
+  // Every row shows. Next time / Someday are gone (#821): a row an older build
+  // parked still shows here until retireBacklog moves it to its own sub-list.
+  const active = items
 
   // Pantry reads "checked" as out-of-stock; grocery/tasks read it as done.
   const outCount = kind.kind === 'pantry' ? active.filter((i) => i.checked).length : 0
@@ -303,14 +310,12 @@ export default function App() {
   const rank = useMemo(() => rankFrom(aisleOrder), [aisleOrder])
 
   const groups: Group[] = useMemo(() => {
-    const rows = view === 'list' ? active : backlog
-    if (view === 'backlog')
-      return rows.length ? [{ key: 'backlog', label: '', emoji: '', items: rows }] : []
+    const rows = active
     if (kind.schedule) return groupBySchedule(rows, Date.now())
     if (kind.due) return groupByDue(rows, Date.now())
     if (kind.sections) return groupBySection(rows, SECTION_META, rank)
     return rows.length ? [{ key: 'all', label: '', emoji: '', items: rows }] : []
-  }, [active, backlog, view, kind, rank])
+  }, [active, kind, rank])
 
   const total = useMemo(
     () =>
@@ -477,19 +482,17 @@ export default function App() {
       return next
     })
   const deleteSelected = async () => {
-    // Only what is on screen: a pick on the other tab is not what Remove says.
-    const rows = (view === 'list' ? active : backlog).filter((i) => selected.has(i.id!))
+    const rows = active.filter((i) => selected.has(i.id!))
     await removeWithUndo(rows, `Removed ${rows.length}`)
     exitSelect()
   }
-  /** The rows on screen right now: this trip's list, or Next time. */
-  const shown = view === 'list' ? active : backlog
+  const shown = active
   const pickedCount = shown.filter((i) => selected.has(i.id!)).length
   const allShown = shown.length > 0 && shown.every((i) => selected.has(i.id!))
   const selectAll = () => setSelected(allShown ? new Set() : new Set(shown.map((i) => i.id!)))
 
   /**
-   * Move rows to Next time, to another list of this kind, or to a new
+   * Move rows to another list of this kind, or to a new
    * sub-list (#808). Rows keep their identity; one whose ingredient is
    * already there merges. Undo puts every row back, and takes away a sub-list
    * this made if it is empty again.
@@ -541,7 +544,6 @@ export default function App() {
     writeActiveId(id)
     setActiveId(id)
     setSwitcherOpen(false)
-    setView('list')
     setTab('list')
   }
 
@@ -659,28 +661,7 @@ export default function App() {
       <main className="scroll">
         {tab === 'list' && (
           <>
-            {kind.backlog && (
-              <div className="tabs" role="tablist">
-                <button
-                  role="tab"
-                  className={view === 'list' ? 'tab active' : 'tab'}
-                  onClick={() => setView('list')}
-                >
-                  {kind.kind === 'pantry' ? 'Pantry' : 'List'}
-                  {remaining > 0 && <span className="badge">{remaining}</span>}
-                </button>
-                <button
-                  role="tab"
-                  className={view === 'backlog' ? 'tab active' : 'tab'}
-                  onClick={() => setView('backlog')}
-                >
-                  {kind.backlogLabel}
-                  {backlog.length > 0 && <span className="badge">{backlog.length}</span>}
-                </button>
-              </div>
-            )}
-
-            {view === 'list' && !selectMode && kind.prices && active.length > 0 && pricedCount > 0 && (
+            {!selectMode && kind.prices && active.length > 0 && pricedCount > 0 && (
               <button className="subtotal" onClick={() => setTab('settings')}>
                 <span className="subtotal-amt">~${total.toFixed(2)}</span>
                 <span className="subtotal-sub">
@@ -689,7 +670,7 @@ export default function App() {
               </button>
             )}
 
-            {view === 'list' && kind.kind === 'pantry' && outCount > 0 && !selectMode && (
+            {kind.kind === 'pantry' && outCount > 0 && !selectMode && (
               <button className="restock-bar" onClick={restock}>
                 <span className="restock-n">{outCount} out of stock</span>
                 <span className="restock-cta">
@@ -741,13 +722,9 @@ export default function App() {
             {isEmpty ? (
               <div className="empty">
                 <span className="empty-icon">
-                  <Icon name={view === 'list' ? kind.emptyIcon : 'calendar'} size={34} />
+                  <Icon name={kind.emptyIcon} size={34} />
                 </span>
-                <p>
-                  {view === 'list'
-                    ? kind.emptyText
-                    : `Nothing parked for ${kind.backlogLabel.toLowerCase()}.`}
-                </p>
+                <p>{kind.emptyText}</p>
                 <p className="hint">{kind.emptyHint}</p>
               </div>
             ) : (
@@ -900,9 +877,8 @@ export default function App() {
               const name = lists.find((l) => l.id === listId)?.name ?? 'your list'
               if (moved) switchTo(listId)
               else setTab('list')
-              const lead = moved ? `Added to “${name}”` : undefined
-              if (skipped.length) skippedToast(skipped, lead)
-              else if (lead) showToast(lead)
+              // The Add sheet already said "Added 8 to <list>"; only a skip report adds to it.
+              if (skipped.length) skippedToast(skipped, moved ? `Added to “${name}”` : undefined)
             }}
             onToast={showToast}
           />
@@ -931,7 +907,7 @@ export default function App() {
         </div>
       )}
 
-      {tab === 'list' && !selectMode && view === 'list' && kind.kind !== 'pantry' && !toast && (
+      {tab === 'list' && !selectMode && kind.kind !== 'pantry' && !toast && (
         (() => {
           const checkedCount = active.filter((i) => i.checked).length
           if (!checkedCount) return null
@@ -1092,7 +1068,6 @@ export default function App() {
           count={pickedCount}
           list={activeList}
           lists={lists}
-          view={view}
           onPick={(p) => void moveSelected(p)}
           onClose={() => setMoveOpen(false)}
         />
@@ -1247,7 +1222,6 @@ export default function App() {
           listId={activeId}
           kindKey={activeList.kind}
           initial={sheet === 'new' ? null : sheet}
-          defaultBacklog={view === 'backlog'}
           catalogPrice={sheet !== 'new' ? priceMap.get(sheet.canonicalKey) : undefined}
           catalogFavorite={sheet !== 'new' ? favSet.has(sheet.canonicalKey) : false}
           onClose={() => setSheet(null)}
@@ -1271,7 +1245,6 @@ function ItemSheet({
   listId,
   kindKey,
   initial,
-  defaultBacklog,
   catalogPrice,
   catalogFavorite,
   onClose,
@@ -1279,7 +1252,6 @@ function ItemSheet({
   listId: number
   kindKey: List['kind']
   initial: Item | null
-  defaultBacklog: boolean
   catalogPrice?: number
   catalogFavorite?: boolean
   onClose: () => void
@@ -1365,6 +1337,17 @@ function ItemSheet({
           packaging: packaging.trim() || undefined,
         }
       : { buyCount: undefined, sizeAmount: undefined, sizeUnit: undefined, packaging: undefined }
+    // The amount changed and the count was left alone: the count follows the
+    // need (#821, #816), so 1 cup → 5 cups of milk is two cartons, not one.
+    const newUnit = unit.trim() || undefined
+    if (
+      editing &&
+      buy.buyCount != null &&
+      buy.buyCount === initial!.buyCount &&
+      (quantity !== initial!.quantity || newUnit !== initial!.unit)
+    ) {
+      buy.buyCount = rescaleCount({ displayName: trimmed, quantity, unit: newUnit, ...buy }) ?? buy.buyCount
+    }
 
     if (editing) {
       await db.items.update(initial!.id!, {
@@ -1397,7 +1380,6 @@ function ItemSheet({
         quantity,
         unit: kind.quantities ? unit.trim() || undefined : undefined,
         section,
-        backlog: defaultBacklog,
         dueAt,
         notes: kind.due || kind.schedule ? notes.trim() || undefined : undefined,
         schedule: kind.schedule ? schedule : undefined,
@@ -1413,15 +1395,9 @@ function ItemSheet({
     onClose()
   }
 
-  const moveBacklog = async () => {
-    if (editing)
-      await db.items.update(initial!.id!, { backlog: !initial!.backlog, checked: false })
-    onClose()
-  }
-
   const addLabel = kind.due
     ? 'Add task'
-    : 'Add to ' + (defaultBacklog ? kind.backlogLabel : kind.primaryLabel)
+    : 'Add to ' + kind.primaryLabel
 
   return (
     <Sheet label="Item details" onClose={onClose}>
@@ -1660,11 +1636,6 @@ function ItemSheet({
             </button>
           )}
           <div className="edit-actions">
-            {kind.backlog && (
-              <button className="ghost" onClick={moveBacklog}>
-                {initial!.backlog ? 'Move to list' : `Save for ${kind.backlogLabel.toLowerCase()}`}
-              </button>
-            )}
             <button className="ghost danger" onClick={remove}>
               Delete
             </button>

@@ -48,8 +48,20 @@ test('a different size keeps the chosen pack and scales it', () => {
   assert.deepEqual(mergedPacks({ quantity: 1, ...big }, { quantity: 1, ...can15, buyCount: 1 }, 2), { buyCount: 2 })
 })
 
-test('no pack on the existing line leaves the Buy layer alone', () => {
-  assert.deepEqual(mergedPacks({ quantity: 1 }, { quantity: 1, ...can15 }, 2), {})
+test("no pack on the existing line takes the new line's pack (#816)", () => {
+  // Used to drop it: "milk 1 cup" + "⅔ cup, 1 × 32 fl oz carton" lost the carton.
+  const { buyCount: _n, ...size } = can15
+  assert.deepEqual(mergedPacks({ quantity: 1 }, { quantity: 1, ...can15 }, 2), { buyCount: can15.buyCount, ...size })
+  const carton = { buyCount: 1, sizeAmount: 32, sizeUnit: 'fl oz', packaging: 'carton' }
+  assert.deepEqual(mergedPacks({ quantity: 1, unit: 'cup' }, { quantity: 2 / 3, unit: 'cup', ...carton }, 5 / 3, 'cup', 'milk'),
+    { buyCount: 1, sizeAmount: 32, sizeUnit: 'fl oz', packaging: 'carton' })
+})
+
+test('the count follows the merged amount, not the sum of counts (#816)', () => {
+  const carton = { buyCount: 1, sizeAmount: 32, sizeUnit: 'fl oz', packaging: 'carton' }
+  // ⅔ cup + 1 cup of milk is still one 32 oz carton; 5 cups is two.
+  assert.deepEqual(mergedPacks({ quantity: 2 / 3, unit: 'cup', ...carton }, { quantity: 1, unit: 'cup', ...carton }, 5 / 3, 'cup', 'milk'), { buyCount: 1 })
+  assert.deepEqual(mergedPacks({ quantity: 2, unit: 'cup', ...carton }, { quantity: 3, unit: 'cup', ...carton }, 5, 'cup', 'milk'), { buyCount: 2 })
 })
 
 test('addItem carries the pack count through a real merge', async () => {

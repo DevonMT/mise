@@ -1,6 +1,6 @@
 import { db, canonicalize, type Recipe, type Item, type RecipeIngredient } from './db'
 import { addItem, fallsOn, startOfDay, type NewItem } from './list'
-import { buyLine, type BuyPlan } from './buy'
+import { buyAnySize, buyLine, type BuyPlan } from './buy'
 import { getInStockKeys } from './lists'
 import { getStapleKeys, isStaple, standardizeLines, type ParseResult } from './parse'
 import { changedCount, fillFromTable, filledCount, listAmount, mergeEstimate, openGaps } from './packSizes'
@@ -181,7 +181,10 @@ export function recipeListLine(
     displayName: ing.displayName,
     canonicalKey: ing.canonicalKey,
     // A range goes on the list at its top: that is what you buy for (#811).
-    ...listAmount({ ...ing, quantity: ing.quantityMax ?? ing.quantity }, factor),
+    // A pinch-sized amount with no pack goes on as the name alone (#821).
+    ...(plan == null && buyAnySize(ing.unit)
+      ? {}
+      : listAmount({ ...ing, quantity: ing.quantityMax ?? ing.quantity }, factor)),
     buyCount: plan?.buyCount,
     sizeAmount: plan?.sizeAmount,
     sizeUnit: plan?.sizeUnit,

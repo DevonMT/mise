@@ -52,11 +52,11 @@ test('the same spice from two recipes lands as one line', async () => {
   await addItem({ listId: groceries, displayName: 'cumin powder', canonicalKey: 'cumin powder', quantity: 2, unit: 'tsp', section: 'pantry' })
   await addItem({ listId: groceries, displayName: 'Cumin', quantity: 1, unit: 'teaspoon', section: 'pantry' })
   const rows = await db.items.filter((i) => i.listId === groceries).toArray()
-  // 'teaspoon' is a different unit string from 'tsp', so that one stays its own line,
-  // the same as before this change.
-  assert.equal(rows.length, 2)
-  assert.equal(rows.find((r) => r.unit === 'tsp')?.quantity, 3)
-  assert.equal(rows.find((r) => r.unit === 'tsp')?.displayName, 'ground cumin', 'the first name is kept')
+  // 'teaspoon' and 'tsp' are one unit family now (#821), so all three are one line.
+  assert.equal(rows.length, 1)
+  assert.equal(rows[0].unit, 'tsp')
+  assert.equal(rows[0].quantity, 4)
+  assert.equal(rows[0].displayName, 'ground cumin', 'the first name is kept')
 })
 
 test('look-alikes stay apart on the list', async () => {
@@ -333,8 +333,9 @@ test('the sheet marks a pantry item that is out, and a list with no grocery list
 })
 
 test('the sheet only promises a merge the add will make', async () => {
-  // Same name, different unit: the add makes a second line, so no "merges" promise.
-  await addItem({ listId: groceries, displayName: 'cumin powder', quantity: 2, unit: 'tbsp', section: 'pantry' })
+  // Same name, a unit that doesn't add up with tsp: the add makes a second line,
+  // so no "merges" promise. (tbsp and tsp merge since #821.)
+  await addItem({ listId: groceries, displayName: 'cumin powder', quantity: 2, unit: 'jar', section: 'pantry' })
   const st = await ingredientStatus(cumin, groceries)
   assert.equal(st.onList.length, 1, 'it is on the list')
   assert.equal(st.listTarget, undefined, 'but not as the line this add would merge into')

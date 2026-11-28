@@ -1,7 +1,11 @@
 import {db, canonicalize, type Item, type Section, type Schedule } from './db'
+import { amountText } from './amount'
 import { recordCatalog } from './catalog'
 import { KINDS } from './kinds'
 import { itemKeys, sameIngredient } from './match'
+import { closeness } from './matchNames'
+import { unitInfo } from './fit'
+import { rescaleCount } from './buy'
 
 /** Units that just mean "a count of whole things" — treated as interchangeable
  *  (and with no unit) so "2 onions" and "1 whole onion" merge. */
@@ -100,13 +104,35 @@ export interface NewItem {
 }
 
 /**
+ * Whether two rows' amounts can live on one row (#821). The same unit always;
+ * on a list with aisles also a row with no amount at all ("Milk" takes "⅔
+ * cup"), or two units of one family (cups and tablespoons, pounds and ounces).
+ * "2 cans" and "1 lb" stay apart: nothing adds them up.
+ */
+function unitsMeet(
+  a: Pick<Item, 'quantity' | 'unit'>,
+  b: Pick<NewItem, 'quantity' | 'unit'>,
+  fuzzy: boolean,
+): boolean {
+  if (unitKey(a.unit) === unitKey(b.unit)) return true
+  if (!fuzzy) return false
+  if (a.quantity == null || b.quantity == null) return true
+  const x = unitInfo(a.unit)
+  const y = unitInfo(b.unit)
+  return !!x && !!y && x.family === y.family && x.family !== 'count'
+}
+
+/**
  * The line an add would merge into, if there is one: same list, same side of
- * the backlog, same unit, and the same thing by name.
+ * the backlog, units that add up (unitsMeet), and the same thing by name.
  *
  * "The same thing" is the stored canonical key first (exactly as it always
  * was), then, on a list that has aisles (grocery, pantry), the ingredient
  * matcher in match.ts, so "ground cumin" meets "cumin powder". A tasks list or
  * a packing list keeps exact keys: "Fresh paint" is not "paint" there.
+ * Last, on those lists, a name that only adds describing words ("low-sodium
+ * chicken broth" and "chicken broth", `closeness` in matchNames.ts) is the same
+ * row too, so a recipe never leaves two broth rows (#821).
  * Nothing is written; the stored keys are never touched.
  */
 export async function findMergeTarget(
@@ -114,27 +140,24 @@ export async function findMergeTarget(
 ): Promise<Item | undefined> {
   const canonicalKey = input.canonicalKey?.trim() || canonicalize(input.displayName)
   const backlog = input.backlog ?? false
-  const sameSlot = (i: Item) =>
-    i.listId === input.listId && i.backlog === backlog && unitKey(i.unit) === unitKey(input.unit)
-
-  const exact = await db.items.where('canonicalKey').equals(canonicalKey).filter(sameSlot).first()
   const list = await db.lists.get(input.listId)
   const fuzzy = !!list && !!KINDS[list.kind]?.sections
+  const sameSlot = (i: Item) =>
+    i.listId === input.listId && i.backlog === backlog && unitsMeet(i, input, fuzzy)
+
+  const exact = await db.items.where('canonicalKey').equals(canonicalKey).filter(sameSlot).first()
   const probe = { displayName: input.displayName, canonicalKey, quantity: input.quantity, unit: input.unit }
   // On a list with aisles an equal key still has to pass the matcher's guards (a counted
   // "pepper" is not the jar, ground coriander is not the fresh herb); elsewhere it is exact.
   if (exact && (!fuzzy || sameIngredient(exact, probe))) return exact
   if (!fuzzy) return undefined
   const mine = itemKeys(probe)
-  return db.items
-    .where('listId')
-    .equals(input.listId)
-    .filter((i) => {
-      if (!sameSlot(i)) return false
-      for (const k of itemKeys(i)) if (mine.has(k)) return true
-      return false
-    })
-    .first()
+  const here = await db.items.where('listId').equals(input.listId).filter(sameSlot).toArray()
+  const same = here.find((i) => {
+    for (const k of itemKeys(i)) if (mine.has(k)) return true
+    return false
+  })
+  return same ?? here.find((i) => closeness(i, probe) > 0)
 }
 
 /**
@@ -183,14 +206,50 @@ export async function addItem(input: NewItem): Promise<number> {
   })
 }
 
+type MergeInput = Pick<NewItem, 'quantity' | 'unit' | 'buyCount' | 'sizeAmount' | 'sizeUnit' | 'packaging'> &
+  Partial<Pick<NewItem, 'displayName' | 'canonicalKey'>>
+
+/**
+ * The amount two merged rows come to (#821). Same unit: added. One side with
+ * no amount: the other side's. Units of one family: added in the bigger unit,
+ * so 1 cup and 4 tbsp is 1¼ cups, not 20 tbsp.
+ */
+export function mergedAmount(
+  existing: Pick<Item, 'quantity' | 'unit'>,
+  input: Pick<NewItem, 'quantity' | 'unit'>,
+): Pick<Item, 'quantity' | 'unit'> {
+  if (input.quantity == null) return { quantity: existing.quantity, unit: existing.unit }
+  if (existing.quantity == null) return { quantity: input.quantity || undefined, unit: input.unit ?? existing.unit }
+  if (unitKey(existing.unit) === unitKey(input.unit))
+    return { quantity: existing.quantity + input.quantity || undefined, unit: existing.unit }
+  const a = unitInfo(existing.unit)
+  const b = unitInfo(input.unit)
+  if (!a || !b || a.family !== b.family) return { quantity: existing.quantity, unit: existing.unit }
+  const [into, f] = b.factor > a.factor ? [input.unit, b.factor] : [existing.unit, a.factor]
+  const total = (existing.quantity * a.factor + input.quantity * b.factor) / f
+  return { quantity: Math.round(total * 1000) / 1000, unit: into }
+}
+
+/** The name a merged row keeps: the more specific one, when the two only differ
+ *  by describing words ("low-sodium chicken broth" over "chicken broth"). */
+function mergedName(existing: Item, input: MergeInput): string | undefined {
+  if (!input.displayName) return undefined
+  const probe = { displayName: input.displayName, canonicalKey: input.canonicalKey ?? canonicalize(input.displayName), quantity: input.quantity, unit: input.unit }
+  if (sameIngredient(existing, probe) || closeness(existing, probe) <= 0) return undefined
+  const words = (s: string) => s.trim().split(/\s+/).length
+  return words(input.displayName) > words(existing.displayName) ? input.displayName.trim() : undefined
+}
+
 /** The merge half of addItem: a second line folded into one already there.
  *  Exported for moves between lists (move.ts), which merge the same way. */
-export async function mergeInto(existing: Item, input: Pick<NewItem, 'quantity' | 'buyCount' | 'sizeAmount' | 'sizeUnit' | 'packaging'>) {
-  const merged = (existing.quantity ?? 0) + (input.quantity ?? 0)
-  const quantity = input.quantity != null ? merged || undefined : existing.quantity
+export async function mergeInto(existing: Item, input: MergeInput) {
+  const { quantity, unit } = mergedAmount(existing, input)
+  const displayName = mergedName(existing, input)
   await db.items.update(existing.id!, {
     quantity,
-    ...mergedPacks(existing, input, quantity),
+    unit,
+    ...(displayName ? { displayName } : {}),
+    ...mergedPacks(existing, input, quantity, unit, displayName ?? existing.displayName),
     checked: false,
   })
 }
@@ -260,15 +319,35 @@ export async function filePending(): Promise<number> {
  *    count with the need, rounded up. 8 oz of cream cheese bought as one 8 oz
  *    pack, plus 8 oz more, is two packs.
  *
+ * #821/#816: when the merged amount and unit are known (`unit`, `name`), the
+ * count is worked out again from the pack's size (rescaleCount, buy.ts):
+ * ⅔ cup and 1 cup of milk are still one 32 oz carton, not two. And a row with
+ * no pack takes the new line's, so the carton is no longer dropped.
+ *
  * Returns only the fields that change; an empty object when there is nothing
- * to say (no pack on the existing line, or no amounts to scale by).
+ * to say (no pack on either line, or no amounts to scale by).
  */
 export function mergedPacks(
   existing: Pick<Item, 'quantity' | 'buyCount' | 'sizeAmount' | 'sizeUnit' | 'packaging'>,
   input: Pick<NewItem, 'quantity' | 'buyCount' | 'sizeAmount' | 'sizeUnit' | 'packaging'>,
   mergedQuantity: number | undefined,
-): Pick<Item, 'buyCount'> {
-  if (existing.buyCount == null) return {}
+  unit?: string,
+  name?: string,
+): Pick<Item, 'buyCount' | 'sizeAmount' | 'sizeUnit' | 'packaging'> {
+  const recount = (p: Pick<Item, 'sizeAmount' | 'sizeUnit' | 'packaging'>) =>
+    name != null
+      ? rescaleCount({
+          displayName: name, quantity: mergedQuantity, unit,
+          sizeAmount: p.sizeAmount, sizeUnit: p.sizeUnit, packaging: p.packaging,
+        })
+      : null
+  if (existing.buyCount == null) {
+    if (input.buyCount == null) return {}
+    const pack = { sizeAmount: input.sizeAmount, sizeUnit: input.sizeUnit, packaging: input.packaging }
+    return { buyCount: recount(pack) ?? input.buyCount, ...pack }
+  }
+  const again = recount(existing)
+  if (again != null) return { buyCount: again }
   const samePack =
     input.buyCount != null &&
     input.sizeAmount === existing.sizeAmount &&
@@ -361,8 +440,7 @@ export function groupByDue(items: Item[], now: number): Group[] {
 
 export function formatQty(item: Pick<Item, 'quantity' | 'unit'>): string {
   if (item.quantity == null) return ''
-  const q = fmtNum(item.quantity)
-  return item.unit ? `${q} ${item.unit}` : q
+  return amountText(item.quantity, item.unit)
 }
 
 /** Short, human due label for a task row. */

@@ -1386,14 +1386,27 @@
   padding: 6px 10px;
   font-size: 0.82rem;
 }
-.buy-refine {
-  margin-top: 8px;
-  padding: 6px 12px;
-  border-radius: 999px;
-  border: 1.5px dashed var(--accent);
-  color: var(--accent);
-  font-size: 0.82rem;
-  font-weight: 700;
+/* #821: the list is picked at the top of the Add sheet, every time. */
+.add-to {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 0 12px;
+}
+/* The Buy line opens its other sizes; it reads as text with a small chevron. */
+.buy-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.buy-toggle[aria-expanded='true'] svg {
+  transform: rotate(180deg);
 }
 .ing-list {
   max-height: 40vh;

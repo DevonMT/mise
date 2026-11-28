@@ -1,5 +1,8 @@
 import type { Recipe, RecipeIngredient } from './db'
 import { formatBuy, packCount } from './list'
+import { kitchenNumber, unitWord } from './amount'
+
+export { kitchenNumber }
 
 /**
  * A recipe as a text message.
@@ -10,21 +13,6 @@ import { formatBuy, packCount } from './list'
  * sending it.
  */
 
-const FRACTIONS: Array<[number, string]> = [
-  [1 / 8, '⅛'], [1 / 4, '¼'], [1 / 3, '⅓'], [3 / 8, '⅜'], [1 / 2, '½'],
-  [5 / 8, '⅝'], [2 / 3, '⅔'], [3 / 4, '¾'], [7 / 8, '⅞'],
-]
-
-/** 0.75 → "¾", 1.5 → "1½", 2.4 → "2.4". Cooks read fractions, not decimals. */
-export function kitchenNumber(n: number): string {
-  const whole = Math.floor(n)
-  const rest = n - whole
-  if (rest < 0.02) return String(whole)
-  if (rest > 0.98) return String(whole + 1)
-  const hit = FRACTIONS.find(([v]) => Math.abs(v - rest) < 0.02)
-  if (!hit) return String(Math.round(n * 100) / 100)
-  return whole ? `${whole}${hit[1]}` : hit[1]
-}
 
 function line(ing: RecipeIngredient, factor: number): string {
   // "15 oz can" tells the person at the shelf which one; the count scales like
@@ -41,7 +29,7 @@ function line(ing: RecipeIngredient, factor: number): string {
   const q = ing.quantityMax != null ? `${lo} to ${kitchenNumber(ing.quantityMax * factor)}` : lo
   // "whole" is how the parser marks a countable thing; "3 whole eggs" reads
   // worse than "3 eggs".
-  const unit = ing.unit && ing.unit !== 'whole' ? ` ${ing.unit}` : ''
+  const unit = ing.unit && ing.unit !== 'whole' ? ` ${unitWord(ing.unit, (ing.quantityMax ?? ing.quantity) * factor)}` : ''
   // The same "≈" for an amount Mise estimated.
   return `• ${ing.amountEstimated ? '≈ ' : ''}${q}${unit} ${name}`
 }

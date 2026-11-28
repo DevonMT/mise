@@ -6,12 +6,11 @@ import { Icon } from './Icon'
 import { Sheet } from './Sheet'
 import { useBackLayer } from './back'
 
-/** Where the picked rows go: a list (and which side of its backlog), or a new
- *  sub-list made on the spot. */
+/** Where the picked rows go: a list, or a new sub-list made on the spot. */
 export type MovePick = { to: MoveDest; label: string } | { newSubList: string; parent: List }
 
 /**
- * "Move 3 Items": Next time, the list these came from, any other list of the
+ * "Move 3 Items": the list these came from, any other list of the
  * same kind, or a new sub-list (#808). Only the same kind, so a recipe line
  * never lands on a chores list.
  */
@@ -19,14 +18,12 @@ export function MoveSheet({
   count,
   list,
   lists,
-  view,
   onPick,
   onClose,
 }: {
   count: number
   list: List
   lists: List[]
-  view: 'list' | 'backlog'
   onPick: (p: MovePick) => void
   onClose: () => void
 }) {
@@ -34,7 +31,6 @@ export function MoveSheet({
   const [name, setName] = useState('')
   useBackLayer(naming, () => setNaming(false))
 
-  const kind = KINDS[list.kind]
   const parent = subListParent(list, lists)
   const root = subListRoot(list, lists)
   const others = lists.filter(
@@ -87,14 +83,6 @@ export function MoveSheet({
           row('parent', 'back', `Back to ${parent.name}`, 'Where these came from', () =>
             onPick({ to: { listId: parent.id!, backlog: false }, label: `“${parent.name}”` }),
           )}
-        {kind.backlog &&
-          (view === 'list'
-            ? row('backlog', 'calendar', kind.backlogLabel, `Set aside on ${list.name}`, () =>
-                onPick({ to: { listId: list.id!, backlog: true }, label: kind.backlogLabel }),
-              )
-            : row('active', 'list', `Back on ${list.name}`, `Off ${kind.backlogLabel.toLowerCase()}`, () =>
-                onPick({ to: { listId: list.id!, backlog: false }, label: `“${list.name}”` }),
-              ))}
         {others.map((l) =>
           row(String(l.id), listIcon(l), l.name, sub(l), () =>
             onPick({ to: { listId: l.id!, backlog: false }, label: `“${l.name}”` }),

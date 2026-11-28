@@ -30,6 +30,8 @@ const ACTIVE_KEY = 'mise.activeList'
  */
 export const DEFAULT_LIST_UID = 'default:list'
 export const DEFAULT_PANTRY_UID = 'default:pantry'
+/** The main list's name until the person renames it (#821; was "My list"). */
+export const DEFAULT_LIST_NAME = 'Grocery Trip'
 
 export async function ensureSeed(): Promise<number> {
   // One atomic transaction so concurrent callers (React StrictMode double-mount,
@@ -41,7 +43,7 @@ export async function ensureSeed(): Promise<number> {
     // Neutral default — Mise isn't only for groceries. Grocery *kind* (the
     // richest), but the name/icon are the user's to change.
     return db.lists.add({
-      name: 'My list',
+      name: DEFAULT_LIST_NAME,
       kind: 'grocery',
       icon: 'list',
       createdAt: Date.now(),
@@ -297,7 +299,7 @@ export async function ensurePantryList(): Promise<number> {
  * it has folded (`foldedInto`) is never touched here: it is a forwarding
  * address and has to stay.
  */
-export const APP_MADE_NAMES = new Set(['my list', 'pantry', 'groceries'])
+export const APP_MADE_NAMES = new Set(['my list', 'grocery trip', 'pantry', 'groceries'])
 
 export async function dedupeDefaultLists(): Promise<{
   removed: string[]

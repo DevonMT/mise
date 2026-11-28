@@ -166,7 +166,9 @@ function isCandidate(l: List, keeper: List | undefined): keeper is List {
     !l.uid.startsWith('default:') &&
     l.createdAt < LEGACY_BEFORE &&
     APP_MADE_NAMES.has(norm(l.name)) &&
-    norm(l.name) === norm(keeper.name)
+    // The default grocery list was "My list" and is "Grocery Trip" since #821:
+    // a legacy "My list" still folds into it, and nothing else changes.
+    (norm(l.name) === norm(keeper.name) || (norm(l.name) === 'my list' && norm(keeper.name) === 'grocery trip'))
   )
 }
 

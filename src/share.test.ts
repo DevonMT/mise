@@ -87,6 +87,6 @@ test('a pasted share link is spotted, in either shape', async () => {
 
 test('the texted recipe names the pack and scales its count', () => {
   const text = recipeText(queso, 2)
-  assert.match(text, /• 2 can Wolf Brand Chili \(2 × 15 oz can\)/)
+  assert.match(text, /• 2 cans Wolf Brand Chili \(2 × 15 oz can\)/)
   assert.match(text, /• 2 tsp Ground cumin$/m)
 })

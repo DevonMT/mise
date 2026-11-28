@@ -22,8 +22,6 @@ export interface KindMeta {
   recipes: boolean
   /** Due dates + notes on items. */
   due: boolean
-  /** Has a "parked for later" second view. */
-  backlog: boolean
   /**
    * Items carry a recurrence and are grouped by WHEN they happen rather than by
    * aisle. That is what distinguishes a plan from a list: the same entries come
@@ -33,7 +31,6 @@ export interface KindMeta {
   /** A scheduled entry can stand for a saved recipe, so its ingredients can be
    *  sent to a shopping list in one action. */
   fromRecipes: boolean
-  backlogLabel: string
   /** What checking a row means, in this kind's language. */
   checkVerb: string
   primaryLabel: string
@@ -53,8 +50,6 @@ export const KINDS: Record<ListKind, KindMeta> = {
     staples: true,
     recipes: true,
     due: false,
-    backlog: true,
-    backlogLabel: 'Next time',
     checkVerb: 'Check off',
     primaryLabel: 'list',
     emptyIcon: 'basket',
@@ -73,8 +68,6 @@ export const KINDS: Record<ListKind, KindMeta> = {
     staples: false,
     recipes: false,
     due: true,
-    backlog: true,
-    backlogLabel: 'Someday',
     checkVerb: 'Mark done',
     primaryLabel: 'tasks',
     emptyIcon: 'tasks',
@@ -93,8 +86,6 @@ export const KINDS: Record<ListKind, KindMeta> = {
     staples: false,
     recipes: false,
     due: false,
-    backlog: false,
-    backlogLabel: '',
     checkVerb: 'Mark as out',
     primaryLabel: 'pantry',
     emptyIcon: 'pantry',
@@ -120,8 +111,6 @@ export const KINDS: Record<ListKind, KindMeta> = {
     staples: false,
     recipes: false,
     due: false,
-    backlog: false,
-    backlogLabel: '',
     checkVerb: 'Pack',
     primaryLabel: 'list',
     emptyIcon: 'basket',
@@ -146,8 +135,6 @@ export const KINDS: Record<ListKind, KindMeta> = {
     staples: false,
     recipes: false,
     due: false,
-    backlog: false,
-    backlogLabel: '',
     checkVerb: 'Mark as bought',
     primaryLabel: 'list',
     emptyIcon: 'star',
@@ -176,8 +163,6 @@ export const KINDS: Record<ListKind, KindMeta> = {
     staples: false,
     recipes: false,
     due: false,
-    backlog: false,
-    backlogLabel: '',
     schedule: true,
     fromRecipes: true,
     checkVerb: 'Mark as cooked',
@@ -202,8 +187,6 @@ export const KINDS: Record<ListKind, KindMeta> = {
     staples: false,
     recipes: false,
     due: false,
-    backlog: false,
-    backlogLabel: '',
     schedule: true,
     fromRecipes: false,
     checkVerb: 'Mark as done',
