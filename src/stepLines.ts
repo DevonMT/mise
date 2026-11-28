@@ -53,12 +53,14 @@ function phrases(line: NamedLine, shared: Map<string, number>): string[][] {
   return out
 }
 
-function contains(hay: string[], needle: string[]): number {
+/** Every place `needle` sits in `hay`, as word positions. */
+function occurrences(hay: string[], needle: string[]): number[] {
+  const out: number[] = []
   outer: for (let i = 0; i + needle.length <= hay.length; i++) {
     for (let j = 0; j < needle.length; j++) if (hay[i + j] !== needle[j]) continue outer
-    return i
+    out.push(i)
   }
-  return -1
+  return out
 }
 
 /** Indices into `lines` that the step names, in the order the step names them. */
@@ -71,16 +73,23 @@ export function linesInStep(step: string, lines: NamedLine[]): number[] {
       shared.set(w, (shared.get(w) ?? 0) + 1)
     }
   }
-  const hits: Array<{ i: number; at: number }> = []
+  // Every span of the step each line's phrases cover.
+  const spans: Array<{ i: number; from: number; to: number }> = []
   lines.forEach((l, i) => {
-    let at = -1
-    for (const p of phrases(l, shared)) {
-      const found = contains(words, p)
-      if (found >= 0 && (at < 0 || found < at)) at = found
-    }
-    if (at >= 0) hits.push({ i, at })
+    for (const p of phrases(l, shared)) for (const at of occurrences(words, p)) spans.push({ i, from: at, to: at + p.length })
   })
-  return hits.sort((a, b) => a.at - b.at || a.i - b.i).map((h) => h.i)
+  // A span inside another line's longer one is that line's word, not this
+  // one's: "green onions" names the green onions, not the onion line too, and
+  // "brown sugar" isn't the sugar.
+  const inside = (s: (typeof spans)[number]) =>
+    spans.some((o) => o.i !== s.i && o.from <= s.from && o.to >= s.to && o.to - o.from > s.to - s.from)
+  const first = new Map<number, number>()
+  for (const s of spans) {
+    if (inside(s)) continue
+    const was = first.get(s.i)
+    if (was === undefined || s.from < was) first.set(s.i, s.from)
+  }
+  return [...first].sort((a, b) => a[1] - b[1] || a[0] - b[0]).map(([i]) => i)
 }
 
 // Numbers that don't scale with servings: times, temperatures, pan sizes, step numbers.

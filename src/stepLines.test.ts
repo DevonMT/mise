@@ -97,3 +97,15 @@ test('names the first oven or air fryer heat, unless step 1 already says it', ()
   assert.equal(heatFirst(['Mix.', 'Heat the oil to 350°F.', 'Cook until it reads 165°F.']), null)
   assert.equal(heatFirst([]), null)
 })
+
+test('a name inside a longer named line is that line, not a second one (review #1034)', () => {
+  const lines = ['onion', 'green onions', 'sugar', 'brown sugar', 'butter', 'peanut butter', 'cheese', 'cream cheese'].map((d) => ({
+    displayName: d,
+    canonicalKey: d,
+  }))
+  assert.deepEqual(names('Top with green onions.', lines), ['green onions'])
+  assert.deepEqual(names('Cream the butter with brown sugar.', lines), ['butter', 'brown sugar'])
+  assert.deepEqual(names('Stir in the peanut butter and cream cheese.', lines), ['peanut butter', 'cream cheese'])
+  // Named on its own elsewhere in the step, the short one still counts.
+  assert.deepEqual(names('Fry the onion, then add the green onions and sugar.', lines), ['onion', 'green onions', 'sugar'])
+})
