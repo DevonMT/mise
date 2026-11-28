@@ -115,6 +115,9 @@ export function useStepTimers(initial?: { timers: StepTimer[]; clock: CookClock 
     if (d.mark) {
       if (clockRef.current) from = clockRef.current.at
       else setClock((clockRef.current = { at: t, step }))
+      // Already past on the clock: nothing to count, and it mustn't ring on
+      // the tap. Cook Mode shows "already past" instead of the button.
+      if (from + d.ms <= t) return
     }
     setTimers((ts) => [
       ...ts.filter((x) => x.key !== key),

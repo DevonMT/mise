@@ -213,7 +213,7 @@ export function CookMode({
   const includeKey = [...includeOptional].sort((a, b) => a - b).join(',')
   useEffect(() => {
     if (!uid) return
-    if (picking || (at === 0 && got.size === 0 && timers.length === 0)) return clearCook(uid)
+    if (picking || (at === 0 && got.size === 0 && timers.length === 0 && !includeKey)) return clearCook(uid)
     saveCook(uid, {
       v: 1,
       sig,
@@ -550,6 +550,12 @@ export function CookMode({
                   <button className="cook-timer-btn" onClick={() => remove(t.key)}>
                     Cancel Timer
                   </button>
+                </div>
+              ) : d.mark && clock && clock.at + d.ms <= Math.max(now, Date.now()) ? (
+                <div key={d.ms} className="cook-timer">
+                  <span className="cook-timer-note">
+                    {d.label} in was {formatLeft(Math.max(now, Date.now()) - clock.at - d.ms)} ago, counted from the step {clock.step} timer.
+                  </span>
                 </div>
               ) : (
                 <div key={d.ms} className="cook-timer">
