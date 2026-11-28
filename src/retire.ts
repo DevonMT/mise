@@ -3,7 +3,7 @@ import { DEFAULT_LIST_NAME, DEFAULT_LIST_UID } from './lists'
 import { subListRoot } from './move'
 import { knownShared, sharedNow } from './fold'
 import { boundAccount } from './account'
-import { isApplyingRemote, keepingStamps } from './sync'
+import { isApplyingRemote, keepingStamps, syncEnabled } from './sync'
 
 /**
  * Retiring Next time / Someday and the "My list" name (#821).
@@ -105,6 +105,11 @@ export async function retireBacklog(): Promise<{ renamed: boolean; moved: number
 
   // Rule 4: by account, not by whether sync is on right now.
   const account = boundAccount()
+  // A device with an account retires only inside sync (Fable round 2): with
+  // sync off, /shares answers for whoever is signed in, which need not be the
+  // bound account, and the rows here are a stale copy. A device with no
+  // account retires only with sync off (at launch); its first sync binds it.
+  if (account ? !syncEnabled() : syncEnabled()) return { renamed, moved: 0 }
   let shared = new Set<string>()
   if (account) {
     // Rows that sit only on lists known to be shared spare /shares a request.
@@ -124,6 +129,9 @@ export async function retireBacklog(): Promise<{ renamed: boolean; moved: number
   // transaction): list id -> the sub-list its parked rows go to.
   type Plan = { root: List; name: string; uid: string }
   const plans = new Map<number, Plan>()
+  // One choice per parent and name: rows parked on a list and on its sub-list
+  // share one root, and must not make two "Next Time" lists (no-account path).
+  const chosen = new Map<string, string>()
   for (const listId of new Set(parked.map((i) => i.listId))) {
     const s = sourceOf(listId)
     if (!s || shared.has(s.list.uid!) || shared.has(s.root.uid!)) continue
@@ -144,7 +152,10 @@ export async function retireBacklog(): Promise<{ renamed: boolean; moved: number
         if (!lists.some((l) => l.uid === u)) uid = u
       }
     }
-    plans.set(listId, { root, name, uid: uid ?? newUid() })
+    const at = `${root.uid}\n${lower(name)}`
+    uid = chosen.get(at) ?? uid ?? newUid()
+    chosen.set(at, uid)
+    plans.set(listId, { root, name, uid })
   }
   if (!plans.size) return { renamed, moved: 0 }
 

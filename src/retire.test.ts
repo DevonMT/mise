@@ -26,9 +26,12 @@ Object.defineProperty(globalThis, 'window', {
 // The shares the platform reports: null = it could not be asked.
 let sharesAnswer: Array<{ list_uid: string }> | null = []
 let sharesAsked = 0
+/** Runs while /shares is in flight: what a sync can do during that round trip. */
+let duringShares: (() => Promise<void>) | null = null
 globalThis.fetch = (async (url: string) => {
   if (String(url).endsWith('/shares')) {
     sharesAsked++
+    if (duringShares) await duringShares()
     if (sharesAnswer == null) throw new Error('offline')
     return new Response(JSON.stringify({ shares: sharesAnswer }), { status: 200 })
   }
@@ -50,6 +53,7 @@ beforeEach(async () => {
   store.clear()
   forgetShares()
   sharesAnswer = []
+  duringShares = null
   sharesAsked = 0
   await db.items.clear()
   await db.lists.clear()
@@ -216,16 +220,34 @@ test('the table fill on recipe open keeps an edit that landed after the snapshot
 
 // ---- Fable round 1 (2026-11-28) ---------------------------------------------
 
-test('sync switched off on a device with an account still asks the shares, and moves nothing without them', async () => {
-  store.set('mise.sync.account', 'acct-1') // synced before; sync is off now
+test('sync switched off on a device with an account moves nothing and asks nobody (Fable round 2)', async () => {
+  // Synced before; sync is off now. /shares would answer for whoever is signed
+  // in, not necessarily this account, and the rows here are a stale copy.
+  store.set('mise.sync.account', 'acct-1')
   const shared = await db.lists.add({ name: 'House', kind: 'grocery', createdAt: 2, uid: 'shared-1' })
   await park('soap', shared)
-  sharesAnswer = null
-  assert.equal((await retireBacklog()).moved, 0, 'no answer, no move')
-  assert.equal(sharesAsked, 1)
-  sharesAnswer = [{ list_uid: 'shared-1' }]
-  assert.equal((await retireBacklog()).moved, 0, 'shared: stays put')
-  assert.equal((await db.items.where('listId').equals(shared).first())!.backlog, true)
+  await park('bread')
+  assert.equal((await retireBacklog()).moved, 0)
+  assert.equal(sharesAsked, 0)
+  assert.equal((await subLists()).length, 0)
+  assert.equal((await db.items.filter((i) => !!i.backlog).count()), 2)
+})
+
+test('a device with no account and sync on waits for its first sync to bind it', async () => {
+  store.set('mise.sync.enabled', '1')
+  await park('bread')
+  assert.equal((await retireBacklog()).moved, 0)
+  assert.equal(sharesAsked, 0)
+})
+
+test('no account: rows parked on a list and on its sub-list make one Next Time', async () => {
+  const costco = await db.lists.add({ name: 'Costco', kind: 'grocery', createdAt: 3, uid: 'costco', parentUid: 'default:list' })
+  await park('bread')
+  await park('paper towels', costco)
+  assert.equal((await retireBacklog()).moved, 2)
+  const next = (await subLists()).filter((l) => l.name === 'Next Time')
+  assert.equal(next.length, 1)
+  assert.equal(await db.items.where('listId').equals(next[0].id!).count(), 2)
 })
 
 test('a device that never had an account asks nobody and uses a random uid', async () => {
@@ -274,10 +296,14 @@ test('the derived list wins over a smaller uid when it is live and still named s
 
 test('no sub-list is made when the parked rows are gone by the time it would be', async () => {
   syncOn()
-  const shared = await db.lists.add({ name: 'House', kind: 'grocery', createdAt: 2, uid: 'shared-1' })
-  await park('soap', shared)
-  sharesAnswer = [{ list_uid: 'shared-1' }]
-  await retireBacklog()
+  await park('bread')
+  // A sync lands while /shares is answering and the row is gone (deleted, or
+  // moved elsewhere): the plan is made, the re-read inside the write finds nothing.
+  duringShares = async () => {
+    await db.items.filter((i) => !!i.backlog).delete()
+  }
+  assert.equal((await retireBacklog()).moved, 0)
+  assert.equal(sharesAsked, 1, 'it did get past the shares')
   assert.equal((await subLists()).length, 0)
 })
 

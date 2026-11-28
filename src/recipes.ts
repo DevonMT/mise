@@ -140,7 +140,8 @@ export async function standardizeRecipe(recipe: Recipe, ai: boolean): Promise<St
     // change. Skipped if a line was added or removed meanwhile. Stamped one
     // past the recipe's own version (keepingStamps), never with this device's
     // clock: an unasked write must lose to any real edit, and two devices that
-    // fill the same recipe write the same row (#821, Fable round 1).
+    // fill the same recipe write the same row given the same learned sizes
+    // (#821, Fable rounds 1 and 2).
     await keepingStamps([db.recipes], async () => {
       const now = await db.recipes.get(recipe.id!)
       if (!now) return

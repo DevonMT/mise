@@ -261,7 +261,7 @@ test('#278: Keep only binds once its push has gone', async () => {
 
 test('#278: clearing drops every synced key, the area too', async () => {
   await aliceThenBob()
-  for (const k of ['mise.store', 'mise.area', 'mise.aisles', 'mise.refineAsked']) store.set(k, 'alice’s')
+  for (const k of ['mise.store', 'mise.area', 'mise.aisles', 'mise.refineAsked', 'mise.retire.named']) store.set(k, 'alice’s')
   await account.clearThisDevice('bob')
-  for (const k of ['mise.store', 'mise.area', 'mise.aisles', 'mise.refineAsked']) assert.equal(store.get(k), undefined, k)
+  for (const k of ['mise.store', 'mise.area', 'mise.aisles', 'mise.refineAsked', 'mise.retire.named']) assert.equal(store.get(k), undefined, k)
 })
