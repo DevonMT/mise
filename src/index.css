@@ -1154,6 +1154,11 @@
 .menu-item.danger .icon {
   color: var(--danger);
 }
+/* Clearing a list sat flush under Select Items: a step apart, below the rule,
+   so a slip lands on nothing (#1035). */
+.menu-item + .menu-item.danger {
+  margin-top: var(--space-2);
+}
 
 /* ---- Capture / Review / Settings ---- */
 .sheet-title {
