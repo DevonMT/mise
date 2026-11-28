@@ -183,8 +183,8 @@ export default function App() {
         if (!r.ok || !r.editionChanged) return
         showToast(
           r.edition === 'personal'
-            ? 'Capture, prices and refine are now available on this account.'
-            : 'Capture, prices and refine are no longer available on this account.',
+            ? 'Photo capture, store prices, and Refine are on for this account now.'
+            : 'Photo capture, store prices, and Refine are off for this account now.',
         )
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -219,7 +219,7 @@ export default function App() {
       history.replaceState(null, '', location.pathname + location.search)
       decodeShare(hash).then((p) => {
         if (p) setPending(p)
-        else showToast('That share link looks broken.')
+        else showToast('That share link didn’t work. Check that you copied all of it.')
       })
     }
     consume()
@@ -258,7 +258,7 @@ export default function App() {
     }
     const t = window.setTimeout(() => {
       if (editionKnown()) {
-        showToast('Importing a recipe link is not available on this account.')
+        showToast('Adding a recipe from a link isn’t available on this account.')
         setSharedUrl(null)
       } else open()
     }, 5000)
@@ -340,7 +340,7 @@ export default function App() {
     setMenuOpen(false)
     const target = lists.find((l) => l.kind === 'grocery')
     if (!target?.id) {
-      showToast('No grocery list to add to yet.')
+      showToast('No grocery list yet. Make one in Your Lists.')
       return
     }
     const planned = active.filter((i) => i.recipeUid)
@@ -379,8 +379,8 @@ export default function App() {
   const skippedToast = (skipped: Skipped[], lead?: string, undo?: () => void) => {
     const msg = [lead, skippedMessage(skipped)].filter(Boolean).join(' · ')
     showToast(msg, undo, {
-      label: 'Add anyway',
-      run: () => void addSkipped(skipped).then((n) => showToast(`Added ${n} you have`)),
+      label: 'Add Anyway',
+      run: () => void addSkipped(skipped).then((n) => showToast(`Added ${n} you already have`)),
     })
   }
   const doAction = () => {
@@ -423,7 +423,7 @@ export default function App() {
   }
 
   const clearAll = () => {
-    removeWithUndo([...active], `Cleared ${activeList?.name ?? 'list'} (${active.length})`)
+    removeWithUndo([...active], `Cleared ${active.length} from ${activeList?.name ?? 'the list'}`)
     setMenuOpen(false)
   }
 
@@ -431,7 +431,7 @@ export default function App() {
     if (activeId == null) return
     const target = await defaultGroceryListId(activeId)
     if (target == null) {
-      showToast('No grocery list to add to — make one first.')
+      showToast('No grocery list yet. Make one in Your Lists.')
       return
     }
     const n = await addOutToGroceries(activeId, target)
@@ -455,13 +455,13 @@ export default function App() {
     setMenuOpen(false)
     const payload = await shareListPayload(activeList.id, activeList.name, activeList.kind)
     if (!payload || (payload.t === 'list' && payload.items.length === 0)) {
-      showToast('Nothing to share — the list is empty.')
+      showToast('This list is empty. Add something first.')
       return
     }
     const url = await encodeShare(payload)
     const how = await shareLink(url, activeList.name)
-    if (how === 'copied') showToast('Link copied to clipboard')
-    else if (how === 'failed') showToast('Could not share that link.')
+    if (how === 'copied') showToast('Copied the link.')
+    else if (how === 'failed') showToast('Couldn’t share the link. Try again.')
   }
 
   const enterSelect = () => {
@@ -522,7 +522,7 @@ export default function App() {
       return n > 0
     } catch (e) {
       if (made != null) await dropIfEmpty(made)
-      showToast(e instanceof Error ? e.message : 'Could not move those.')
+      showToast(e instanceof Error ? e.message : 'Couldn’t move those items. Try again.')
       return false
     }
   }
@@ -591,16 +591,14 @@ export default function App() {
           </div>
           <h2>Storage Is Locked</h2>
           <p>
-            Mise looks like it’s open in more than one place at once, and the copies are blocking
-            each other from reading your data.
+            {/* copy-ok: hedge a blocked database open gives no reason, so Mise is inferring */}
+            Mise is probably open in another tab or in the installed app. Only one copy can use
+            your lists at a time.
           </p>
           <p className="blocked-hint">
-            Close <strong>every</strong> other copy — other browser tabs on this site, and the
-            installed app if you’re in a browser (or vice-versa) — then reopen just one.
+            Close every other copy of Mise, then tap Reload.
           </p>
-          <p className="blocked-hint">
-            Your data is almost certainly fine — it’s locked, not lost.
-          </p>
+          <p className="blocked-hint">Nothing was deleted.</p>
           <button className="primary" onClick={() => location.reload()}>
             Reload
           </button>
@@ -670,9 +668,9 @@ export default function App() {
 
             {kind.kind === 'pantry' && outCount > 0 && !selectMode && (
               <button className="restock-bar" onClick={restock}>
-                <span className="restock-n">{outCount} out of stock</span>
+                <span className="restock-n">{outCount} Out of Stock</span>
                 <span className="restock-cta">
-                  Add to groceries
+                  Add to Groceries
                   <Icon name="chevronRight" size={16} />
                 </span>
               </button>
@@ -680,28 +678,28 @@ export default function App() {
 
             {signedOut && (
               <div className="hint-banner signin-banner" role="status">
-                <span>Signed out — this list isn’t syncing.</span>
+                <span>Signed out. This list isn’t syncing.</span>
                 <a
                   className="signin-link"
                   href={`https://id.devondoes.dev/?next=${encodeURIComponent(location.origin + '/')}`}
                 >
-                  Sign in
+                  Sign In
                 </a>
               </div>
             )}
 
             {otherAccount && !accountOpen && (
               <div className="hint-banner account-banner" role="status">
-                <span>Another account is signed in — this device isn’t syncing.</span>
+                <span>Another account is signed in. This device isn’t syncing.</span>
                 <button className="signin-link" onClick={() => setAccountOpen(true)}>
-                  Choose
+                  Choose Account
                 </button>
               </div>
             )}
 
             {showHint && !selectMode && active.length > 0 && (
               <div className="hint-banner">
-                <span>Swipe a row → {kind.checkVerb.toLowerCase()} · ← delete</span>
+                <span>Swipe right to {kind.checkVerb.toLowerCase()}, left to delete.</span>
                 <button className="hint-x" aria-label="Dismiss" onClick={dismissHint}>
                   <Icon name="x" size={16} />
                 </button>
@@ -920,7 +918,7 @@ export default function App() {
           return (
             <button className="clear-pill" onClick={clearChecked}>
               <Icon name="trash" size={16} />
-              Clear {checkedCount} {kind.kind === 'tasks' ? 'done' : 'checked'}
+              Clear {checkedCount} {kind.kind === 'tasks' ? 'Done' : 'Checked'}
             </button>
           )
         })()
@@ -984,7 +982,7 @@ export default function App() {
             }}
           >
             <Icon name="edit" size={20} />
-            Rename &amp; icon
+            Rename &amp; Icon
           </button>
           {kind.sections && (
             <button
@@ -1000,20 +998,20 @@ export default function App() {
           )}
           <button className="menu-item" onClick={doShareWithPerson}>
             <Icon name="heart" size={18} />
-            Share with someone
+            Share With Someone
           </button>
           <button className="menu-item" onClick={doShareList}>
             <Icon name="share" size={20} />
             <span className="menu-item-body">
-              Send a Copy as a Link
-              <span className="menu-item-sub">Needs Mise to open</span>
+              Send a Link
+              <span className="menu-item-sub">Opens only in Mise</span>
             </span>
           </button>
           {kind.fromRecipes && (
             <button className="menu-item" onClick={doPlanToList}>
               <Icon name="cart" size={20} />
               <span className="menu-item-body">
-                Shop the week
+                Shop the Week
                 <span className="menu-item-sub">Ingredients for the next 7 days' meals</span>
               </span>
             </button>
@@ -1027,7 +1025,7 @@ export default function App() {
               }}
             >
               <Icon name="refine" size={20} />
-              Refine prices &amp; sizes
+              Refine Prices &amp; Sizes
             </button>
           )}
           {parentList && active.length > 0 && (
@@ -1053,12 +1051,12 @@ export default function App() {
             <Icon name="select" size={20} />
             <span className="menu-item-body">
               Select Items
-              <span className="menu-item-sub">To move or remove</span>
+              <span className="menu-item-sub">Move or remove several at once</span>
             </span>
           </button>
           <button className="menu-item danger" onClick={clearAll}>
             <Icon name="trash" size={20} />
-            Clear the list
+            Clear the List
           </button>
         </Sheet>
       )}
@@ -1150,8 +1148,8 @@ export default function App() {
             })
             showToast(
               r.uid
-                ? `${r.title} added — set a day on it`
-                : `${r.title} added, but it has no sync id yet so its ingredients can’t be sent`,
+                ? `Added ${r.title}. Tap it to pick a day.`
+                : `Added ${r.title}. Shop the Week can’t add its ingredients.`,
             )
           }}
         />
@@ -1396,8 +1394,8 @@ function ItemSheet({
   }
 
   const addLabel = kind.due
-    ? 'Add task'
-    : 'Add to ' + kind.primaryLabel
+    ? 'Add Task'
+    : 'Add to ' + kind.primaryLabel.charAt(0).toUpperCase() + kind.primaryLabel.slice(1)
 
   return (
     <Sheet label="Item details" onClose={onClose}>
@@ -1444,7 +1442,7 @@ function ItemSheet({
           {/* The "Buy" — the specific package: count × size + packaging. Usually
               set by Refine; editable here. Auto-opens when already populated. */}
           <details className="buy-edit" open={initial != null && hasBuySpec(initial)}>
-            <summary>What you buy</summary>
+            <summary>What You Buy</summary>
             <div className="qty-row">
               <Field id="item-count" label="Count">
                 {(p) => (
@@ -1501,9 +1499,9 @@ function ItemSheet({
           <div className="seg-group" role="group" aria-label="How often">
             {(
               [
-                ['none', 'Not scheduled'],
-                ['week', 'Certain days'],
-                ['days', 'Every so often'],
+                ['none', 'Not Scheduled'],
+                ['week', 'Certain Days'],
+                ['days', 'Every So Often'],
               ] as const
             ).map(([m, label]) => (
               <button
@@ -1596,7 +1594,7 @@ function ItemSheet({
               </button>
             )}
           </div>
-          <Field id="item-notes" label="Notes (optional)" className="notes-wrap">
+          <Field id="item-notes" label="Notes" className="notes-wrap">
             {(p) => (
               <textarea
                 {...p}
@@ -1634,8 +1632,8 @@ function ItemSheet({
             <span>Always on hand</span>
           </label>
           <p className="group-hint">
-            Recipes won’t add this to a shopping list, and won’t mention it. Salt, oil,
-            pepper. Leave it off to be told when a recipe skips something you have.
+            Recipes never add this to a grocery list or mention skipping it. Use it for
+            salt, oil, and pepper.
           </p>
         </>
       )}
@@ -1668,7 +1666,7 @@ function ItemSheet({
               style={{ marginTop: 10 }}
             >
               <Icon name="star" size={17} />
-              {fav ? 'Favorited — shows in Quick add' : 'Add to favorites'}
+              {fav ? 'Remove From Favorites' : 'Add to Favorites'}
             </button>
           )}
           <div className="edit-actions">

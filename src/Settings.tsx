@@ -62,7 +62,8 @@ export function SettingsView() {
       const msg = e instanceof Error ? e.message : String(e)
       setDataErr(
         msg === 'STORAGE_BLOCKED'
-          ? 'Mise is open in another tab or the installed app, and only one copy can use your lists at a time. Close the others, then reload. Nothing was deleted.'
+          ? // copy-ok: hedge a blocked database open gives no reason, so Mise is inferring
+            'Mise is probably open in another tab or in the installed app. Close every other copy, then reload this page. Nothing was deleted.'
           : `Mise couldn’t read your lists on this device. ${msg}`,
       )
     }
