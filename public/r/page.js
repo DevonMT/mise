@@ -69,8 +69,8 @@ addEventListener('hashchange', () => location.reload())
   }
   const named = (i) => str(i.n) + (pack(i) ? ' (' + pack(i) + ')' : '')
 
-  const fill = (listId, items) => {
-    const ul = $(listId)
+  const fill = (listId, items) => fillList($(listId), items)
+  const fillList = (ul, items) => {
     for (const i of items) {
       const li = document.createElement('li')
       const a = amount(i)
@@ -100,10 +100,68 @@ addEventListener('hashchange', () => location.reload())
 
   // Steps were captured as one block of text, usually numbered "1. …" per
   // line. Split on lines and drop the numbers the <ol> supplies itself.
-  const steps = str(recipe.instructions)
-    .split(/\n+/)
-    .map((s) => s.replace(/^\s*\d+[.)]\s*/, '').trim())
-    .filter(Boolean)
+  const toSteps = (text) =>
+    str(text)
+      .split(/\n+/)
+      .map((s) => s.replace(/^\s*\d+[.)]\s*/, '').trim())
+      .filter(Boolean)
+
+  // Methods (#1029): one dish, several ways. With two or more, `instructions`
+  // is only a text copy of them for older readers, so each method shows on
+  // its own instead.
+  const isLine = (i) => i && typeof i === 'object' && typeof i.n === 'string'
+  const methods = (Array.isArray(recipe.methods) ? recipe.methods : [])
+    .filter((m) => m && typeof m === 'object' && str(m.name).trim() && Array.isArray(m.ingredients))
+    .map((m) => ({
+      name: str(m.name).trim(),
+      pros: str(m.pros).trim(),
+      cons: str(m.cons).trim(),
+      ingredients: m.ingredients.filter(isLine),
+      steps: toSteps(m.instructions),
+      tips: Array.isArray(m.tips) ? m.tips.map(str).filter(Boolean) : [],
+    }))
+  const hasMethods = methods.length >= 2
+  if (hasMethods) {
+    $('ing-head').textContent = 'Ingredients for Every Method'
+    const box = $('methods')
+    // Shared tips go above the methods, or they read as the last method's.
+    box.before($('tips-block'))
+    $('tips-block').querySelector('h2').textContent = 'Tips for Every Method'
+    const el = (tag, text) => {
+      const e = document.createElement(tag)
+      if (text != null) e.textContent = text
+      return e
+    }
+    for (const m of methods) {
+      const sec = el('section')
+      sec.className = 'method'
+      sec.append(el('h2', m.name))
+      if (m.pros) sec.append(el('p', 'Pros: ' + m.pros))
+      if (m.cons) sec.append(el('p', 'Cons: ' + m.cons))
+      if (m.ingredients.length) {
+        sec.append(el('h3', 'Ingredients'))
+        const ul = el('ul')
+        fillList(ul, m.ingredients)
+        sec.append(ul)
+      }
+      if (m.steps.length) {
+        sec.append(el('h3', 'Steps'))
+        const ol = el('ol')
+        for (const st of m.steps) ol.append(el('li', st))
+        sec.append(ol)
+      }
+      if (m.tips.length) {
+        sec.append(el('h3', 'Tips'))
+        const ul = el('ul')
+        for (const t of m.tips) ul.append(el('li', t))
+        sec.append(ul)
+      }
+      box.append(sec)
+    }
+    box.hidden = false
+  }
+
+  const steps = hasMethods ? [] : toSteps(recipe.instructions)
   if (steps.length) {
     const ol = $('steps')
     for (const s of steps) {
@@ -131,6 +189,14 @@ addEventListener('hashchange', () => location.reload())
     out.push('', 'INGREDIENTS', ...required.map(line))
     if (optional.length) out.push('', 'OPTIONAL', ...optional.map(line))
     if (steps.length) out.push('', 'STEPS', ...steps.map((s, n) => n + 1 + '. ' + s))
+    for (const m of hasMethods ? methods : []) {
+      out.push('', m.name.toUpperCase())
+      if (m.pros) out.push('Pros: ' + m.pros)
+      if (m.cons) out.push('Cons: ' + m.cons)
+      out.push(...m.ingredients.map(line))
+      out.push(...m.steps.map((s, n) => n + 1 + '. ' + s))
+      out.push(...m.tips.map((t) => '• ' + t))
+    }
     if (tips.length) out.push('', 'TIPS', ...tips.map((t) => '• ' + t))
     return out.join('\n')
   }

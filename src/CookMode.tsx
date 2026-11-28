@@ -1,10 +1,19 @@
-import { useEffect, useState } from 'react'
-import type { Recipe } from './db'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { db, type Recipe } from './db'
 import { kitchenNumber } from './recipeText'
 import { recipeAmount } from './buy'
 import { Icon } from './Icon'
 import { useDialog } from './ds/useDialog'
 import { useBackLayer } from './back'
+import { findDurations, formatLeft } from './cookTimer'
+import { timerKey, useStepTimers } from './useStepTimers'
+import { methodsOf, recipeView, stepsOf, withSteps } from './methods'
+import { plainPlan, rewritable, splitSteps } from './stepSplit'
+import { SplitStepsSheet } from './SplitStepsSheet'
+import { useAiEnabled } from './edition'
+import { askContext } from './ask'
+import { AskPanel } from './AskPanel'
 
 /**
  * Cook mode: one step at a time, big, with the screen kept awake.
@@ -17,14 +26,8 @@ import { useBackLayer } from './back'
  * because "do I have everything" is a question for before the pan is hot.
  */
 
-/** Split the method into steps. Captured instructions are one string, usually
- *  "1. … \n2. …", sometimes one paragraph with the numbers inline. */
-export function splitSteps(text: string | undefined): string[] {
-  if (!text?.trim()) return []
-  let parts = text.split(/\n+/)
-  if (parts.length === 1) parts = text.split(/\s(?=\d{1,2}[.)]\s)/)
-  return parts.map((p) => p.replace(/^\s*\d{1,2}[.)]\s*/, '').trim()).filter(Boolean)
-}
+/** "2", "2 and 4", "2, 4 and 5". */
+const listOf = (ns: number[]) => (ns.length < 2 ? ns.join('') : `${ns.slice(0, -1).join(', ')} and ${ns[ns.length - 1]}`)
 
 type Wake = { release: () => Promise<void> }
 
@@ -55,32 +58,123 @@ function useWakeLock() {
 
 export function CookMode({
   recipe,
+  methodId,
+  onPickMethod,
   factor,
   includeOptional,
+  onToggleOptional,
   onClose,
 }: {
+  /** The whole recipe; Cook Mode cooks one method's view of it (#1029). */
   recipe: Recipe
+  /** The method picked on the detail page, if the recipe has methods. */
+  methodId?: string
+  /** Picks a method. The pick lives on the detail page, like the optional set. */
+  onPickMethod: (id: string) => void
   factor: number
-  /** Indices into recipe.ingredients of the optional ones chosen on the detail page. */
+  /** Indices into the method's view.ingredients of the optional ones chosen on the detail page. */
   includeOptional: Set<number>
+  /** Flips one optional ingredient's include state. The set lives on the detail
+   *  page, so a choice made here is still there when cooking ends (#1000). */
+  onToggleOptional: (i: number) => void
   onClose: () => void
 }) {
-  const dialogRef = useDialog(onClose)
+  // Ask (#1003): open across steps, its question and answer per step.
+  const aiOn = useAiEnabled()
+  const [asking, setAsking] = useState(false)
+  const closeAsk = useCallback(() => setAsking(false), [])
+  // Escape closes Ask before Cook Mode. A stable handler too: useDialog moves
+  // focus to the first control whenever its handler changes, which would pull
+  // it out of the question box whenever the detail page re-rendered.
+  const escRef = useRef(onClose)
+  const onEscape = useCallback(() => escRef.current(), [])
+  const dialogRef = useDialog(onEscape)
   useBackLayer(true, onClose)
   useWakeLock()
+  const { timers, now, start, remove } = useStepTimers()
 
-  const steps = splitSteps(recipe.instructions)
+  // With methods, the first question is which one (#1029); then only that
+  // method's lines and steps.
+  const methods = methodsOf(recipe)
+  const choosing = methods.length >= 2
+  const [picking, setPicking] = useState(choosing)
+  // One answer to "is Ask showing?" for the render, Escape and the back
+  // button, so a hidden Ask (no AI, or the method picker) never swallows a
+  // press meant for Cook Mode.
+  const askOpen = aiOn && asking && !picking
+  useEffect(() => {
+    // Split Steps (#1002) sits on top of both, so it closes first.
+    escRef.current = splitting !== null ? () => setSplitting(null) : askOpen ? closeAsk : onClose
+  })
+  useBackLayer(askOpen, closeAsk)
+  const view = recipeView(recipe, methodId)
+  const method = view.method
+
+  const steps = splitSteps(view.instructions)
   const total = steps.length + 1 // step 0 is gathering
   const [at, setAt] = useState(0)
   const [got, setGot] = useState<Set<number>>(new Set())
+  // The steps as they were when Split Steps opened: the sheet works from this
+  // copy, so a sync landing mid-review never swaps the cuts under the cook.
+  const [splitting, setSplitting] = useState<string | null>(null)
+  const behind = splitting !== null
+  // Splitting renumbers the steps, so it is offered only with no timer at all:
+  // a running one is keyed to the step it started on, and a finished one's
+  // banner still names its step until it is dismissed.
+  const canSplit = steps.length > 0 && recipe.id != null && timers.length === 0
+  // Steps the plain split would cut: a wait inside a longer step, named on
+  // the Gather screen so it is seen before the pan is hot.
+  // Only for steps Split Steps could actually rewrite (no hint it can't keep).
+  const mixed = useMemo(
+    () =>
+      rewritable(view.instructions ?? '')
+        ? plainPlan(splitSteps(view.instructions)).changes.map((c) => c.index)
+        : [],
+    [view.instructions],
+  )
 
-  const using = recipe.ingredients
-    .map((ing, i) => ({ ing, i }))
-    .filter(({ ing, i }) => !ing.optional || includeOptional.has(i))
+  // Saves the accepted split (#1002) into this method's steps alone, and only
+  // if they are still what was split: a sync or another device may have
+  // changed the recipe while the sheet was open.
+  // Read, check and write in one transaction, so a sync can't land between.
+  const saveSplit = (from: string, next: string) =>
+    db.transaction('rw', db.recipes, async () => {
+      const fresh = recipe.id != null ? await db.recipes.get(recipe.id) : undefined
+      const patch = fresh && (stepsOf(fresh, method?.id) ?? '') === from ? withSteps(fresh, method?.id, next) : null
+      if (!fresh || !patch) throw new Error('These steps changed while the split was open. Open Split Steps again.')
+      await db.recipes.update(fresh.id!, patch)
+    })
+
+  const choose = (id: string) => {
+    if (id !== method?.id) {
+      // Another method's lines and steps: what was ticked and timed was for
+      // the old one.
+      setGot(new Set())
+      for (const t of timers) remove(t.key)
+      onPickMethod(id)
+    }
+    setAt(0)
+    setPicking(false)
+  }
+
+  const indexed = view.ingredients.map((ing, i) => ({ ing, i }))
+  const required = indexed.filter(({ ing }) => !ing.optional)
+  const optional = indexed.filter(({ ing }) => ing.optional)
 
   // The recipe's own words, range and all: "2 to 3 soup cans" (#811).
   const amount = (q?: number, unit?: string, quantityMax?: number) =>
     q == null ? '' : recipeAmount({ quantity: q, quantityMax, unit }, factor)
+
+  const ingredientCells = (ing: Recipe['ingredients'][number], ticked: boolean) => (
+    <>
+      <span className="opt-check">{ticked ? '✓' : ''}</span>
+      <span className="cook-amt" title={ing.amountEstimated ? 'Estimated by Mise' : undefined}>
+        {ing.amountEstimated && amount(ing.quantity, ing.unit) ? '≈ ' : ''}
+        {amount(ing.quantity, ing.unit, ing.quantityMax)}
+      </span>
+      <span className="cook-name">{ing.displayName}</span>
+    </>
+  )
 
   const toggle = (i: number) =>
     setGot((s) => {
@@ -89,7 +183,9 @@ export function CookMode({
       return n
     })
 
-  return (
+  // On the body, not inside the app: the estate bar is a sticky sibling above
+  // everything in `.app`, and it sat over this view's close button (#999).
+  return createPortal(
     <div
       ref={dialogRef}
       role="dialog"
@@ -98,7 +194,9 @@ export function CookMode({
       tabIndex={-1}
       className="fullview cook-mode"
     >
-      <div className="fullview-head">
+      {/* While Split Steps is open, everything behind it is inert, so Tab can't
+          leave the sheet for a control under the scrim (#1002). */}
+      <div className="fullview-head" inert={behind}>
         <button className="icon-back" onClick={onClose} aria-label="Leave cook mode">
           <Icon name="x" size={22} />
         </button>
@@ -106,42 +204,198 @@ export function CookMode({
           {recipe.title}
         </h2>
         <span className="cook-count">
-          {at === 0 ? 'Gather' : `Step ${at} of ${steps.length}`}
+          {picking ? 'Method' : at === 0 ? 'Gather' : `Step ${at} of ${steps.length}`}
         </span>
-      </div>
-
-      <div className="fullview-body cook-body">
-        {at === 0 ? (
-          <>
-            <p className="cook-lead">
-              Get these out{factor !== 1 ? ` — amounts are for ${recipe.servings ? kitchenNumber(recipe.servings * factor) + ' servings' : `×${kitchenNumber(factor)}`}` : ''}.
-            </p>
-            <div className="cook-gather">
-              {using.map(({ ing, i }) => (
-                <button key={i} className={got.has(i) ? 'cook-ing on' : 'cook-ing'} onClick={() => toggle(i)}>
-                  <span className="opt-check">{got.has(i) ? '✓' : ''}</span>
-                  <span className="cook-amt" title={ing.amountEstimated ? 'Estimated by Mise' : undefined}>
-                    {ing.amountEstimated && amount(ing.quantity, ing.unit) ? '≈ ' : ''}
-                    {amount(ing.quantity, ing.unit, ing.quantityMax)}
-                  </span>
-                  <span className="cook-name">{ing.displayName}</span>
-                </button>
-              ))}
-            </div>
-            {!steps.length && <p className="cook-lead">This recipe has no steps saved.</p>}
-          </>
-        ) : (
-          <p className="cook-step">{steps[at - 1]}</p>
+        {aiOn && !picking && (
+          <button
+            className={askOpen ? 'cook-ask-open on' : 'cook-ask-open'}
+            aria-pressed={askOpen}
+            onClick={() => setAsking((a) => !a)}
+          >
+            <Icon name="message" size={20} />
+            Ask
+          </button>
         )}
       </div>
 
-      <div className="fullview-foot cook-foot">
-        <button className="ghost" onClick={() => setAt((a) => a - 1)} disabled={at === 0}>
+      {(() => {
+        // Finished timers always show, wherever you are. A running one shows here
+        // while you are on another step, so a step further on never hides it.
+        const shown = timers.filter((t) => t.done || t.step !== at)
+        if (!shown.length) return null
+        return (
+          <div className="cook-timers" inert={behind}>
+            {shown.map((t) =>
+              t.done ? (
+                <div key={t.key} className="cook-alarm" role="alert">
+                  <span>
+                    Timer done: step {t.step}, {t.label}
+                  </span>
+                  <button className="cook-timer-btn" onClick={() => remove(t.key)}>
+                    Dismiss
+                  </button>
+                </div>
+              ) : (
+                <div key={t.key} className="cook-alarm running">
+                  <button className="cook-timer-jump" onClick={() => setAt(t.step)}>
+                    Step {t.step}: <b>{formatLeft(t.endsAt - now)}</b> left
+                  </button>
+                  <button className="cook-timer-btn" onClick={() => remove(t.key)}>
+                    Cancel Timer
+                  </button>
+                </div>
+              ),
+            )}
+          </div>
+        )
+      })()}
+
+      <div className={askOpen ? 'fullview-body cook-body asking' : 'fullview-body cook-body'} inert={behind}>
+        {/* A box of its own only in landscape Ask (index.css); otherwise display: contents. */}
+        <div className="cook-main">
+        {picking ? (
+          <>
+            <p className="cook-lead">Which method?</p>
+            <div className="cook-methods">
+              {methods.map((m) => (
+                <button
+                  key={m.id}
+                  className={m.id === method?.id ? 'cook-method on' : 'cook-method'}
+                  aria-pressed={m.id === method?.id}
+                  onClick={() => choose(m.id)}
+                >
+                  <span className="cook-method-name">{m.name}</span>
+                  {m.pros && <span className="cook-method-why">Pros: {m.pros}</span>}
+                  {m.cons && <span className="cook-method-why">Cons: {m.cons}</span>}
+                </button>
+              ))}
+            </div>
+          </>
+        ) : at === 0 ? (
+          <>
+            {method && <p className="cook-method-on">{method.name}</p>}
+            <p className="cook-lead">
+              Get these out.{factor !== 1 ? ` Amounts are for ${recipe.servings ? kitchenNumber(recipe.servings * factor) + ' servings' : `×${kitchenNumber(factor)}`}.` : ''}
+            </p>
+            <div className="cook-gather">
+              {required.map(({ ing, i }) => (
+                <button key={i} className={got.has(i) ? 'cook-ing on' : 'cook-ing'} onClick={() => toggle(i)}>
+                  {ingredientCells(ing, got.has(i))}
+                </button>
+              ))}
+            </div>
+            {optional.length > 0 && (
+              <section className="cook-optional" aria-labelledby="cook-opt-head">
+                <h3 className="cook-group" id="cook-opt-head">
+                  Optional
+                </h3>
+                <p className="cook-lead">Tap to include. Included ones get ticked off like the rest.</p>
+                <div className="cook-gather">
+                  {optional.map(({ ing, i }) => {
+                    const on = includeOptional.has(i)
+                    return (
+                      <div key={i} className="cook-wrap">
+                        {on ? (
+                          <button className={got.has(i) ? 'cook-ing on' : 'cook-ing'} onClick={() => toggle(i)}>
+                            {ingredientCells(ing, got.has(i))}
+                          </button>
+                        ) : (
+                          <button
+                            className="cook-ing off"
+                            aria-label={`Include ${ing.displayName}`}
+                            onClick={() => onToggleOptional(i)}
+                          >
+                            {ingredientCells(ing, false)}
+                            <span className="cook-include">Include</span>
+                          </button>
+                        )}
+                        {on && (
+                          <button
+                            className="cook-leave"
+                            aria-label={`Leave out ${ing.displayName}`}
+                            onClick={() => onToggleOptional(i)}
+                          >
+                            Leave Out
+                          </button>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+              </section>
+            )}
+            {!steps.length && (
+              <p className="cook-lead">{method ? 'This method has no steps saved.' : 'This recipe has no steps saved.'}</p>
+            )}
+            {canSplit && (
+              <div className="cook-split">
+                {mixed.length > 0 && (
+                  <p className="cook-split-note">
+                    {mixed.length === 1 ? 'Step' : 'Steps'} {listOf(mixed.map((i) => i + 1))}{' '}
+                    {mixed.length === 1 ? 'has a wait' : 'have waits'} mixed in with other work.
+                  </p>
+                )}
+                <button className="ghost cook-split-btn" onClick={() => setSplitting(view.instructions ?? '')}>
+                  Split Steps
+                </button>
+              </div>
+            )}
+          </>
+        ) : (
+          <>
+            {method && <p className="cook-method-on">{method.name}</p>}
+            <p className="cook-step">{steps[at - 1]}</p>
+            {findDurations(steps[at - 1]).map((d) => {
+              const t = timers.find((x) => x.key === timerKey(at, d) && !x.done)
+              return t ? (
+                <div key={t.key} className="cook-timer on">
+                  <span className="cook-clock" role="timer">
+                    {formatLeft(t.endsAt - now)}
+                  </span>
+                  <span className="cook-timer-note">left of {d.label}</span>
+                  <button className="cook-timer-btn" onClick={() => remove(t.key)}>
+                    Cancel Timer
+                  </button>
+                </div>
+              ) : (
+                <div key={d.ms} className="cook-timer">
+                  <button className="cook-timer-start" onClick={() => start(at, d)}>
+                    Start Timer
+                  </button>
+                  <span className="cook-timer-note">
+                    {d.range ? `${d.label}, the low end of ${d.range}` : d.label}
+                  </span>
+                </div>
+              )
+            })}
+          </>
+        )}
+        </div>
+        {askOpen && (
+          <AskPanel
+            key={`${method?.id ?? ''}:${at}`}
+            gathering={at === 0}
+            context={() => askContext(recipe, method?.id, factor, includeOptional, steps, at)}
+            onClose={closeAsk}
+          />
+        )}
+      </div>
+
+      <div className="fullview-foot cook-foot" inert={behind}>
+        <button
+          className="ghost"
+          onClick={() => (at === 0 ? setPicking(true) : setAt((a) => a - 1))}
+          disabled={picking || (at === 0 && !choosing)}
+        >
           Back
         </button>
-        {at < total - 1 ? (
+        {picking ? (
+          <button className="primary" onClick={() => method && choose(method.id)}>
+            Gather
+          </button>
+        ) : at < total - 1 ? (
           <button className="primary" onClick={() => setAt((a) => a + 1)}>
-            {at === 0 ? 'Start cooking' : 'Next step'}
+            {at === 0 ? 'Start Cooking' : 'Next Step'}
           </button>
         ) : (
           <button className="primary" onClick={onClose}>
@@ -149,6 +403,15 @@ export function CookMode({
           </button>
         )}
       </div>
-    </div>
+      {splitting !== null && (
+        <SplitStepsSheet
+          title={recipe.title}
+          text={splitting}
+          onUse={(next) => saveSplit(splitting, next)}
+          onClose={() => setSplitting(null)}
+        />
+      )}
+    </div>,
+    document.body,
   )
 }

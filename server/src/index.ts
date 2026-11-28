@@ -23,7 +23,13 @@ import {
   standardizeRequest,
   parseReply,
   standardizeReply,
+  SPLIT_SCHEMA,
+  SPLIT_SYSTEM,
+  splitPrompt,
+  splitReply,
+  splitRequest,
 } from './parseContract.js'
+import { ASK_MAX_TOKENS, ASK_SCHEMA, ASK_SYSTEM, askPrompt, askReply, askRequest } from './askContract.js'
 import { authorize, brokerFailure, capFrom, createCallCap, unexpectedFailure } from './guard.js'
 import { timingSafeEqual } from 'node:crypto'
 
@@ -419,6 +425,106 @@ app.post('/api/standardize', async (c) => {
       return c.json({ error: f.error }, f.status)
     }
     const f = unexpectedFailure('fill in those sizes')
+    return c.json({ error: f.error }, f.status)
+  }
+})
+
+// Steps cut into one action each (#1002). Only proposes: the client checks
+// every answer against its step and the cook accepts it before it is saved.
+app.post('/api/split-steps', async (c) => {
+  let body: unknown
+  try {
+    body = await c.req.json()
+  } catch {
+    return c.json({ error: 'Invalid JSON body.' }, 400)
+  }
+  const req = splitRequest(body)
+  // Nothing worth asking: no model call and nothing spent.
+  if (!req) return c.json(splitReply(null))
+
+  const capped = overCap(c)
+  if (capped) return capped
+
+  try {
+    const data = await askStructured<unknown>({
+      user: c.get('caller'),
+      prompt: splitPrompt(req),
+      schema: SPLIT_SCHEMA,
+      system: SPLIT_SYSTEM,
+      // The cook closed Split Steps: stop waiting on the broker.
+      signal: c.req.raw.signal,
+    })
+    return c.json(splitReply(data))
+  } catch (e) {
+    if (c.req.raw.signal.aborted) {
+      console.warn('split-steps: the phone went away before the answer')
+      return c.json({ error: 'Cancelled.' }, 400)
+    }
+    console.error('split-steps error:', e)
+    if (e instanceof BrokerError) {
+      const f = brokerFailure(e, 'split those steps', 'split')
+      return c.json({ error: f.error }, f.status)
+    }
+    const f = unexpectedFailure('split those steps')
+    return c.json({ error: f.error }, f.status)
+  }
+})
+
+/**
+ * POST /api/ask (#1003)
+ * body: { question: string, recipe: { title, method?, servings?, scale, ingredients: [{text, optional?}], steps: string[], step, tips? } }
+ * -> { answer: string }
+ *
+ * A question asked in Cook Mode, with the recipe the cook is on as context.
+ * Gated like every model route (guard.ts: the `full` variant) and capped. The
+ * body holds the recipe and the question only; nothing else about the person
+ * reaches the model (the broker's `user` is for the ledger, not the prompt).
+ */
+app.post('/api/ask', async (c) => {
+  let body: unknown
+  try {
+    body = await c.req.json()
+  } catch {
+    return c.json({ error: 'Invalid JSON body.' }, 400)
+  }
+  const parsed = askRequest(body)
+  if (!parsed.req) return c.json({ error: parsed.error }, 400)
+  const req = parsed.req
+
+  const capped = overCap(c)
+  if (capped) return capped
+
+  try {
+    const data = await askStructured<unknown>({
+      user: c.get('caller'),
+      prompt: askPrompt(req),
+      schema: ASK_SCHEMA,
+      system: ASK_SYSTEM,
+      // A backstop only; the prompt's word budget keeps answers short (see
+      // ASK_MAX_TOKENS for why it sits well above the budget).
+      maxTokens: ASK_MAX_TOKENS,
+      // The cook closed Ask or moved on: stop waiting on the broker. Whether
+      // the broker then stops the model call is the broker's business.
+      signal: c.req.raw.signal,
+    })
+    const reply = askReply(data)
+    if (!reply) {
+      const f = unexpectedFailure('answer that')
+      return c.json({ error: f.error }, 502)
+    }
+    return c.json(reply)
+  } catch (e) {
+    if (c.req.raw.signal.aborted) {
+      // Nobody is waiting for this reply; it only needs to end the request.
+      console.warn('ask: the phone went away before the answer')
+      return c.json({ error: 'Cancelled.' }, 400)
+    }
+    console.error('ask error:', e)
+    if (e instanceof BrokerError) {
+      const f = brokerFailure(e, 'answer that', 'answer')
+      return c.json({ error: f.error }, f.status)
+    }
+    const f = unexpectedFailure('answer that')
     return c.json({ error: f.error }, f.status)
   }
 })

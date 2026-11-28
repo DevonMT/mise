@@ -1,13 +1,16 @@
 import { useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { db, liveLists, type Recipe } from './db'
+import { db, liveLists, type Recipe, type RecipeIngredient } from './db'
 import { KINDS, listIcon } from './kinds'
 import { addItem, formatBuy, type NewItem } from './list'
 import { createList } from './lists'
-import { decodeShare, shareHashIn, sharedPack, sharedToItem, type SharedItem, type SharePayload } from './share'
+import { decodeShare, shareHashIn, sharedLines, sharedMethods, sharedPack, sharedText, sharedTips, sharedToItem, type SharedItem, type SharePayload } from './share'
+import { newMethodId, settleMethods } from './methods'
 import { Icon } from './Icon'
 import { Sheet } from './Sheet'
+import { Field } from './Field'
 import { recipeAmount } from './buy'
+import { recipeToReplace } from './recipes'
 
 /** A shared line as addItem takes it, pack and brand included. */
 function toNewItem(s: SharedItem, listId: number): NewItem {
@@ -16,6 +19,18 @@ function toNewItem(s: SharedItem, listId: number): NewItem {
 }
 
 /** Preview row: the amount, or the pack you'd buy when the sender set one. */
+/** A recipe line already read from a link (a method's, #1029). */
+function LineRow({ ing }: { ing: RecipeIngredient }) {
+  const pack = formatBuy(ing)
+  const amount = ing.quantity != null ? recipeAmount(ing) : ''
+  return (
+    <div className="ing-row">
+      <span className="ing-name">{ing.displayName}</span>
+      <span className="ing-qty">{pack ? (amount ? `${amount} · ${pack}` : pack) : amount}</span>
+    </div>
+  )
+}
+
 function SharedRow({ item: i }: { item: SharedItem }) {
   const pack = formatBuy(sharedPack(i))
   const amount = i.q != null ? recipeAmount({ quantity: i.q, quantityMax: i.m, unit: i.u }) : ''
@@ -54,16 +69,20 @@ export function ImportLinkSheet({
         Paste a Mise list or recipe link someone sent you — you’ll get to review it before anything’s
         added.
       </p>
-      <textarea
-        className="field textarea"
-        placeholder="https://devontroedel.com/mise/#i=…"
-        value={text}
-        autoFocus
-        onChange={(e) => {
-          setText(e.target.value)
-          setErr('')
-        }}
-      />
+      <Field id="import-link" label="Share link">
+        {(p) => (
+          <textarea
+            {...p}
+            className="field textarea"
+            value={text}
+            autoFocus
+            onChange={(e) => {
+              setText(e.target.value)
+              setErr('')
+            }}
+          />
+        )}
+      </Field>
       {err && <p className="err-text">{err}</p>}
       <button className="primary" onClick={go} disabled={!text.trim()}>
         Open
@@ -91,27 +110,32 @@ export function ImportSheet({
   const [busy, setBusy] = useState(false)
 
   if (payload.t === 'recipe') {
+    const linkMethods = sharedMethods(payload.methods, newMethodId)
+    // Read once: the preview, its count and the save all use these lines.
+    const shared = sharedLines(payload.ingredients)
     const save = async () => {
       setBusy(true)
+      const ingredients = shared
+      // Methods ride along when the link has them (#1029); settled, so the
+      // text copy in `instructions` is this build's, not the link's.
+      const methods = linkMethods
       const recipe: Omit<Recipe, 'id'> = {
         title: payload.title,
         servings: payload.servings,
-        ingredients: payload.ingredients.map((i) => ({
-          displayName: i.n,
-          canonicalKey: i.k,
-          quantity: i.q,
-          unit: i.u,
-          ...sharedPack(i),
-          section: i.s,
-          optional: i.x || undefined,
-          quantityMax: typeof i.m === 'number' && i.q != null && i.m > i.q ? i.m : undefined,
-        })),
-        instructions: payload.instructions,
-        tips: payload.tips,
+        // Text from somebody's link: a wrong type is dropped, never trusted.
+        ...(methods
+          ? settleMethods({ ingredients, tips: sharedTips(payload.tips), methods })
+          : {
+              ingredients,
+              instructions: sharedText(payload.instructions),
+              tips: sharedTips(payload.tips),
+              methods: undefined,
+            }),
         createdAt: Date.now(),
       }
-      const existing = await db.recipes.where('title').equals(recipe.title).first()
-      if (existing?.id != null) await db.recipes.update(existing.id, recipe)
+      // A recipe with methods is never replaced by title (#1029).
+      const replace = await recipeToReplace(recipe.title)
+      if (replace != null) await db.recipes.update(replace, recipe)
       else await db.recipes.add(recipe as Recipe)
       onDone(`Saved “${payload.title}” to your recipes`)
     }
@@ -122,14 +146,32 @@ export function ImportSheet({
         <h3 className="sheet-title">{payload.title}</h3>
         <p className="review-hint">
           {payload.servings ? `Serves ${payload.servings} · ` : ''}
-          {payload.ingredients.length} ingredients
-          {payload.instructions ? ' · includes steps' : ''}
+          {shared.length + (linkMethods?.reduce((n, m) => n + m.ingredients.length, 0) ?? 0)} ingredients
+          {linkMethods ? ` · ${linkMethods.length} methods` : payload.instructions ? ' · includes steps' : ''}
         </p>
-        <div className="ing-list">
-          {payload.ingredients.map((i, idx) => (
-            <SharedRow key={idx} item={i} />
-          ))}
-        </div>
+        {linkMethods && shared.length > 0 && <h4 className="steps-head">Every Method</h4>}
+        {shared.length > 0 && (
+          <div className="ing-list">
+            {shared.map((ing, idx) => (
+              <LineRow key={idx} ing={ing} />
+            ))}
+          </div>
+        )}
+        {/* Each method's own lines, so the list matches the count above (#1029). */}
+        {linkMethods?.map((m) => (
+          <div key={m.id} className="import-method">
+            <h4 className="steps-head">{m.name}</h4>
+            {m.ingredients.length > 0 ? (
+              <div className="ing-list">
+                {m.ingredients.map((ing, idx) => (
+                  <LineRow key={idx} ing={ing} />
+                ))}
+              </div>
+            ) : (
+              <p className="review-hint">Nothing beyond the shared ingredients.</p>
+            )}
+          </div>
+        ))}
         <button className="primary" onClick={save} disabled={busy}>
           Save to My Recipes
         </button>

@@ -568,6 +568,76 @@
 .two-btn .field {
   flex: 1;
 }
+/* Learned Sizes (#814): one row per learned package size, actions on the right
+   (under the name on a narrow phone). */
+.learned-list {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--surface);
+}
+.learned-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--line);
+}
+.learned-row:first-child {
+  border-top: none;
+}
+.learned-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1 1 12ch;
+}
+.learned-name {
+  font-weight: 700;
+  font-size: 0.95rem;
+  overflow-wrap: anywhere;
+}
+.learned-size {
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+.learned-est {
+  color: var(--accent);
+  font-weight: 700;
+}
+.learned-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ghost.learned-btn {
+  flex: none;
+  min-height: 40px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  font-size: 0.88rem;
+}
+.learned-row.editing {
+  display: block;
+}
+.learned-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+  margin-top: 8px;
+}
+.learned-fields .field {
+  padding: 11px 10px;
+  font-size: 1rem;
+}
+.ghost.learned-save {
+  color: var(--accent);
+}
 /* Aisle-order editor — reorder store sections to match your store's layout. */
 .aisle-editor {
   list-style: none;
@@ -934,6 +1004,24 @@
 .name-field {
   font-weight: 600;
 }
+/* A labelled field (#837): visible label above, optional focus-only hint below. */
+.field-wrap {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.field-label {
+  margin: 0 2px 4px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+.rf-gap {
+  margin-top: 12px;
+}
+.field-wrap .ds-hint {
+  margin: 4px 2px 0;
+}
 .detail-note {
   margin: 8px 2px 0;
   padding: 8px 12px;
@@ -948,7 +1036,10 @@
   gap: 10px;
   margin-top: 10px;
 }
-.qty-row .field:first-child {
+.qty-row > .field-wrap {
+  flex: 1 1 0;
+}
+.qty-row > .field-wrap:first-child {
   flex: 0 0 34%;
 }
 .buy-edit {
@@ -1160,8 +1251,21 @@
 }
 .rev-meta {
   display: flex;
+  align-items: flex-end;
   gap: 6px;
   margin-top: 6px;
+}
+/* A small caption over a dense-row input (#837): the label stays visible. */
+.cell {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.cell-cap {
+  margin: 0 2px 2px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--muted);
 }
 .rev-qty,
 .rev-unit,
@@ -1930,6 +2034,11 @@
   font-weight: 700;
   color: var(--muted);
 }
+.place-area {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
 .place-row {
   display: flex;
   flex-wrap: wrap;
@@ -2287,15 +2396,21 @@
 }
 .due-row {
   display: flex;
+  align-items: flex-end;
   gap: 10px;
   margin-top: 10px;
+}
+.due-row > .field-wrap {
+  flex: 1 1 auto;
 }
 .due-row .ghost {
   flex: 0 0 auto;
   padding: 0 16px;
 }
-.notes-field {
+.notes-wrap {
   margin-top: 10px;
+}
+.notes-field {
   min-height: 80px;
 }
 
@@ -3104,16 +3219,147 @@
   .ed-row {
     grid-template-columns: 64px 80px 1fr 170px auto 36px;
     grid-template-areas: 'qty unit name aisle opt del';
-    align-items: center;
+    align-items: end;
   }
   .ed-opt { grid-area: opt; }
   .ed-del { grid-area: del; }
+}
+
+/* ---- Recipe methods (#1029) ---------------------------------------------- *
+ * One dish, several ways to cook it. The detail page picks one with pills;
+ * the editor and the New Recipe form stack one card per method. */
+.method-pick {
+  margin: 2px 2px 14px;
+}
+.method-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.method-pills .chip {
+  min-height: 44px;
+  text-align: left;
+}
+.method-why {
+  margin: 10px 0 0;
+  display: grid;
+  gap: 4px;
+  font-size: 0.92rem;
+}
+.method-why div {
+  display: flex;
+  gap: 8px;
+}
+.method-why dt {
+  flex: 0 0 3.2em;
+  font-weight: 700;
+  color: var(--muted);
+}
+.method-why dd {
+  margin: 0;
+  min-width: 0;
+}
+.ed-split {
+  margin-top: 18px;
+}
+.ed-note {
+  margin: 8px 2px 0;
+  font-size: 0.88rem;
+  color: var(--muted);
+}
+.ed-methods-head {
+  margin: 26px 2px 4px;
+  font-size: 1.05rem;
+}
+.ed-method {
+  margin-top: 12px;
+  padding: 4px 12px 14px;
+  border: 1.5px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.ed-method-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 0 2px;
+}
+.ed-method-num {
+  margin-right: auto;
+  font-weight: 800;
+}
+.ed-method-btn {
+  min-height: 40px;
+  padding: 6px 12px;
+  border: 1.5px solid var(--line);
+  border-radius: 999px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--ink);
+  background: transparent;
+}
+.ed-method-btn:disabled {
+  opacity: 0.4;
+}
+.ed-method-btn.danger {
+  color: var(--danger);
+}
+/* Cook Mode's first question when a recipe has methods. */
+.cook-methods {
+  display: grid;
+  gap: 10px;
+}
+.cook-method {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  padding: 14px 16px;
+  border: 1.5px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  text-align: left;
+}
+.cook-method.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.cook-method-name {
+  font-size: 1.2rem;
+  font-weight: 800;
+}
+.cook-method-why {
+  font-size: 0.95rem;
+  color: var(--muted);
+}
+.cook-method-on {
+  margin: 0 0 8px;
+  font-size: 0.82rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--accent);
+}
+@media (max-height: 520px) and (orientation: landscape) {
+  .cook-methods {
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  }
+  .cook-method {
+    padding: 10px 14px;
+  }
 }
 
 /* ---- Cook mode --------------------------------------------------------- */
 .cook-start {
   width: 100%;
   margin-bottom: 10px;
+}
+/* The estate bar is sticky at z-index 50 and sat over this view's head: the
+   close button, title and step count were under it (#999). Cooking is a
+   takeover, so it covers the bar. */
+.fullview.cook-mode {
+  z-index: 60;
 }
 .cook-count {
   margin-left: auto;
@@ -3165,6 +3411,56 @@
   background: var(--accent);
   border-color: var(--accent);
 }
+.cook-group {
+  margin: 20px 0 2px;
+  font-size: 1rem;
+}
+.cook-optional .cook-lead {
+  font-size: 0.9rem;
+}
+/* An optional ingredient: the row, and beside it Leave Out once it is in. */
+.cook-wrap {
+  display: flex;
+  align-items: stretch;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+.cook-wrap:last-child {
+  border-bottom: none;
+}
+.cook-wrap .cook-ing,
+.cook-wrap .cook-ing:last-child {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: auto;
+  border-bottom: none;
+}
+.cook-ing.off .cook-amt,
+.cook-ing.off .cook-name {
+  color: var(--muted);
+}
+.cook-include,
+.cook-leave {
+  flex: 0 0 auto;
+  align-self: center;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+.cook-include {
+  color: var(--accent);
+}
+.cook-leave {
+  margin-right: 10px;
+  padding: 8px 10px;
+  min-height: 40px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+}
+.cook-wrap:has(.cook-ing.on) {
+  background: var(--accent-soft);
+}
 .cook-amt {
   flex: 0 0 5.5rem;
   font-weight: 700;
@@ -3172,6 +3468,84 @@
 .cook-name {
   flex: 1;
   min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* Step timers (#1001). */
+.cook-timers {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 16px;
+  background: var(--accent-soft);
+  border-bottom: 1px solid var(--line);
+}
+.cook-alarm {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-weight: 600;
+}
+.cook-alarm:not(.running) {
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 800;
+}
+.cook-timer-jump {
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  font: inherit;
+}
+.cook-timer-btn,
+.cook-timer-start {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1px solid currentColor;
+  border-radius: 12px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+}
+.cook-timer-start {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.cook-timer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin-top: 16px;
+}
+.cook-timer.on {
+  padding: 12px 14px;
+  border: 1px solid var(--accent);
+  border-radius: 14px;
+  background: var(--accent-soft);
+}
+.cook-clock {
+  font-size: 2rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.cook-timer-note {
+  flex: 1 1 8rem;
+  min-width: 0;
+  color: var(--muted);
+}
+.cook-timer.on .cook-timer-btn {
+  color: var(--ink);
 }
 .cook-foot {
   display: grid;
@@ -3181,6 +3555,284 @@
 .cook-foot .ghost,
 .cook-foot .primary {
   margin: 0;
+}
+
+/* Ask (#1003): a question about the step on screen. The head button is on
+   every step; the panel sits under the step, so the step stays in sight. */
+/* Only a box while Ask sits beside a step on a short landscape screen. */
+.cook-main {
+  display: contents;
+}
+.cook-ask-open {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1.5px solid var(--accent);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 700;
+}
+.cook-ask-open.on {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.cook-ask {
+  margin-top: 20px;
+  padding: 12px 14px 14px;
+  border: 1.5px solid var(--accent);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.cook-ask-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.cook-ask-top .cook-group {
+  margin: 0;
+}
+.cook-ask-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--muted);
+}
+.cook-ask-text {
+  resize: vertical;
+  line-height: 1.4;
+  font-family: inherit;
+}
+.cook-ask-actions {
+  display: grid;
+  grid-template-columns: 3fr 2fr;
+  gap: 10px;
+  margin-top: 10px;
+}
+.cook-ask-actions.no-mic {
+  grid-template-columns: 1fr;
+}
+/* Big enough to hit with a knuckle. */
+.cook-ask-mic {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 64px;
+  padding: 12px;
+  border: 1.5px solid var(--accent);
+  border-radius: 16px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font: inherit;
+  font-size: 1.15rem;
+  font-weight: 800;
+}
+.cook-ask-mic.on {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.cook-ask-mic:disabled {
+  opacity: 0.45;
+}
+.cook-ask-actions .primary {
+  min-height: 64px;
+  padding-block: 12px;
+}
+.cook-ask-out:empty {
+  display: none;
+}
+.cook-ask-out {
+  margin-top: 12px;
+}
+.cook-ask-out .cook-lead {
+  margin: 0;
+}
+.cook-ask-error {
+  margin: 0;
+  color: var(--danger);
+  font-weight: 600;
+}
+.cook-ask-q {
+  margin: 0 0 6px;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+.cook-ask-a {
+  margin: 0;
+  font-size: 1.2rem;
+  line-height: 1.45;
+  /* A numbered list, when asked for steps, keeps its lines. The wrap style is
+     set on its own: text-wrap and white-space both set the wrap mode. */
+  white-space: pre-line;
+  text-wrap-style: pretty;
+}
+.cook-ask-read {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+}
+.cook-ask-notice {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--accent-soft);
+}
+.cook-ask-notice p {
+  margin: 0;
+}
+.cook-ask-start {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.cook-ask-start:disabled {
+  opacity: 0.45;
+}
+
+/*
+ * A phone on its side (#999) is ~375px tall. The desktop dialog rule gives the
+ * box 84% of that and the portrait head (67px) and foot (82px) took half of
+ * what was left, so one ingredient and a scrollbar showed. Short landscape
+ * screens get the whole window, slim bars and a two-column gather list. Keyed
+ * on height, not pointer, so a touch phone and a resized desktop both get it.
+ */
+@media (max-height: 520px) and (orientation: landscape) {
+  .fullview.cook-mode {
+    inset: 0;
+    margin: 0;
+    width: 100%;
+    max-width: none;
+    height: 100dvh;
+    max-height: none;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .cook-mode .fullview-head {
+    padding-block: 6px;
+    padding-top: max(6px, env(safe-area-inset-top, 0px));
+    padding-inline: max(16px, env(safe-area-inset-left, 0px)) max(16px, env(safe-area-inset-right, 0px));
+  }
+  .cook-mode .fullview-body {
+    padding-block: 10px;
+    padding-inline: max(16px, env(safe-area-inset-left, 0px)) max(16px, env(safe-area-inset-right, 0px));
+  }
+  .cook-mode .fullview-foot {
+    padding-block: 6px calc(6px + env(safe-area-inset-bottom, 0px));
+    padding-inline: max(16px, env(safe-area-inset-left, 0px)) max(16px, env(safe-area-inset-right, 0px));
+  }
+  .cook-foot .ghost,
+  .cook-foot .primary {
+    min-height: 44px;
+    padding-block: 8px;
+  }
+  .cook-body {
+    padding-top: 10px;
+  }
+  .cook-lead {
+    margin-bottom: 8px;
+  }
+  .cook-step {
+    font-size: 1.25rem;
+    line-height: 1.4;
+    margin: 0;
+  }
+  .cook-gather {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    background: var(--surface);
+  }
+  /* The grid's rows each carry a rule; the last row's falls under the clip. */
+  .cook-gather > .cook-ing,
+  .cook-gather > .cook-ing:last-child,
+  .cook-gather > .cook-wrap,
+  .cook-gather > .cook-wrap:last-child {
+    margin-bottom: -1px;
+    border-bottom: 1px solid var(--line);
+  }
+  .cook-gather > .cook-ing,
+  .cook-gather > .cook-ing:last-child,
+  .cook-wrap .cook-ing {
+    padding: 10px 12px;
+  }
+  .cook-gather > .cook-ing:nth-child(odd),
+  .cook-gather > .cook-wrap:nth-child(odd) {
+    border-right: 1px solid var(--line);
+  }
+  .cook-group {
+    margin-top: 12px;
+  }
+  .cook-timers {
+    flex-direction: row;
+    flex-wrap: wrap;
+    padding-block: 4px;
+    padding-inline: max(16px, env(safe-area-inset-left, 0px)) max(16px, env(safe-area-inset-right, 0px));
+  }
+  .cook-alarm {
+    flex: 1 1 300px;
+  }
+  .cook-timer {
+    margin-top: 10px;
+  }
+  .cook-clock {
+    font-size: 1.6rem;
+  }
+  .cook-ask {
+    margin-top: 12px;
+    padding: 8px 12px 10px;
+  }
+  /* Ask sits beside the step (or the gather list), each scrolling on its
+     own, so what the question is about stays in sight. */
+  .cook-body.asking {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    column-gap: 16px;
+    overflow: hidden;
+  }
+  .cook-body.asking > .cook-main,
+  .cook-body.asking > .cook-ask {
+    min-height: 0;
+    overflow-y: auto;
+  }
+  .cook-body.asking > .cook-main {
+    display: block;
+  }
+  .cook-body.asking .cook-gather {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .cook-body.asking .cook-gather > .cook-ing:nth-child(odd),
+  .cook-body.asking .cook-gather > .cook-wrap:nth-child(odd) {
+    border-right: none;
+  }
+  .cook-body.asking > .cook-ask {
+    margin-top: 0;
+    align-self: start;
+    max-height: 100%;
+  }
+  .cook-ask-mic,
+  .cook-ask-actions .primary {
+    min-height: 52px;
+    padding-block: 8px;
+  }
+  .cook-ask-a {
+    font-size: 1.1rem;
+  }
 }
 
 /* ---- Match My Names (#812): approval cards in recipe detail ---- */
@@ -3237,4 +3889,96 @@
 .mn-yes {
   border-color: var(--accent);
   color: var(--accent);
+}
+/* Import preview of a link with methods (#1029): one block per method. */
+.import-method {
+  margin-top: 10px;
+}
+/* Split Steps (#1002): each proposed cut as a card, ticked by default, the
+   step as it is above the steps it becomes. */
+.ss-sub {
+  margin: 4px 0 12px;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+.ss-note {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1.5px solid var(--line);
+  font-size: 0.9rem;
+}
+.ss-empty {
+  margin: 8px 0 16px;
+  font-weight: 600;
+}
+.ss-cards {
+  list-style: none;
+  margin: 0 0 14px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ss-card {
+  padding: 4px 14px 12px;
+  border-radius: 14px;
+  border: 1.5px solid var(--accent);
+  background: var(--surface);
+  min-width: 0;
+}
+.ss-card.off {
+  border-color: var(--line);
+}
+.ss-pick {
+  margin: 0;
+}
+.ss-was {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.88rem;
+  overflow-wrap: anywhere;
+}
+.ss-card.off .ss-was {
+  color: var(--ink);
+}
+.ss-to {
+  margin: 8px 0 0;
+  padding-left: 1.6em;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.ss-to li + li {
+  margin-top: 4px;
+}
+/* Stuck to the bottom of the sheet, so a long list of cuts (or a short
+   landscape phone) never scrolls the buttons away. */
+.ss-actions {
+  position: sticky;
+  /* Into .sheet-body's bottom padding, so nothing shows under the row. */
+  bottom: calc(-24px - env(safe-area-inset-bottom, 0px));
+  display: grid;
+  grid-template-columns: 1fr 1.4fr;
+  gap: 8px;
+  padding: 10px 0 calc(24px + env(safe-area-inset-bottom, 0px));
+  background: var(--surface);
+}
+.ss-actions button {
+  white-space: nowrap;
+}
+/* Close alone (nothing to split, or still asking) takes the row. */
+.ss-actions button:only-child {
+  grid-column: 1 / -1;
+}
+/* Cook Mode's Gather screen: a wait hidden in a longer step, and the way to split it. */
+.cook-split {
+  margin-top: 16px;
+}
+.cook-split-note {
+  margin: 0 0 8px;
+  color: var(--muted);
+}
+.cook-split-btn {
+  width: auto;
 }

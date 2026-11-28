@@ -2,7 +2,7 @@ import type { RecipeIngredient } from './db'
 import { liquidProduct, unitInfo } from './fit'
 import { formatBuy, packCount } from './list'
 import { kitchenNumber, unitWord } from './amount'
-import { lookupPack, soldSizes, type PackSize } from './packSizes'
+import { countedLine, lookupPack, soldSizes, type PackSize } from './packSizes'
 
 /**
  * What to buy for a recipe line (#811): the layer between a recipe and a list.
@@ -105,8 +105,18 @@ function needIn(
   else if (CONTAINER_UNITS.has(u) || u === '' || u === 'whole' || u === 'each') {
     // Counted in packages: each one is the line's own size, or the table's size
     // for the container it names. A bare count with neither is not a measure.
+    // A stated size is the package, always. An estimated one is only a copy of
+    // what the table or a learned size said when it was filled, so the lookup
+    // now wins (a learned size corrected from 10 to 9.8 oz must not make "1 jar"
+    // need two), and it counts packages only on a line counted in them: "6
+    // hamburger buns" with ≈ an 8 ct package is six buns, not six packages.
     const own = l.sizeAmount != null && l.sizeUnit ? { size: l.sizeAmount, unit: l.sizeUnit } : null
-    const table = own ?? (CONTAINER_UNITS.has(u) ? lookupPack(l) : null)
+    const table =
+      own && !l.sizeEstimated
+        ? own
+        : own
+          ? countedLine(l) ? (lookupPack(l) ?? own) : null
+          : CONTAINER_UNITS.has(u) ? lookupPack(l) : null
     const info = table && unitInfo(table.unit)
     if (table && info) have = { family: info.family, base: q * table.size * info.factor }
     // "2 eggs", "10 tortillas": pieces, against a package sized in pieces (12 ct).
@@ -128,13 +138,20 @@ function needIn(
   return null
 }
 
-/** Least left over; ties go to fewer packages, then the smaller package. */
-function leastLeftOver(need: number, sizes: Array<{ size: PackSize; base: number }>): BuyPlan | null {
+/**
+ * Least left over; ties go to fewer packages, then the smaller package. Each
+ * entry's `need` is in its own size's unit (needIn), and totals compare in the
+ * family's base (oz, fl oz, one): learned sizes can mix units (#814), a 10 oz
+ * box beside a 1 lb bag, where the table's rules never do.
+ */
+function leastLeftOver(entries: Array<{ size: PackSize; need: number }>): BuyPlan | null {
   let best: { plan: BuyPlan; total: number; count: number; base: number } | null = null
-  for (const { size, base } of sizes) {
-    if (!(base > 0)) continue
+  for (const { size, need } of entries) {
+    const factor = unitInfo(size.unit)?.factor
+    if (!factor || !(size.size > 0)) continue
+    const base = size.size * factor
     // Half a percent of slack, so 2 × 10.5 oz against 21 oz is exactly 2.
-    const count = packCount(need / base - 0.005)
+    const count = packCount(need / size.size - 0.005)
     const total = count * base
     const better =
       !best ||
@@ -174,9 +191,7 @@ export function buyLine(l: RecipeIngredient, factor = 1, size?: PackSize): BuyLi
       })
       .filter((x): x is { size: PackSize; need: number } => x != null)
     if (pool.length) {
-      // Every size shares the rule's unit, so one need fits all of them.
-      const need = pool[0].need
-      const plan = leastLeftOver(need, pool.map((p) => ({ size: p.size, base: p.size.size })))
+      const plan = leastLeftOver(pool)
       if (plan) return { plan, sizes }
     }
   }

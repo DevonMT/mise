@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { db, liveLists, subListParent, type List, type Recipe, type RecipeIngredient, type Section } from './db'
+import { db, liveLists, subListParent, type List, type RecipeIngredient, type Section } from './db'
+import { recipeView, withViewLines, type RecipeView } from './methods'
 import { addItem, formatBuy, type NewItem } from './list'
 import { getInStockKeys } from './lists'
 import { getStapleKeys, isStaple, refineItems, type RefineOption } from './parse'
@@ -25,7 +26,7 @@ import { Sheet } from './Sheet'
 type Pack = Pick<NewItem, 'buyCount' | 'sizeAmount' | 'sizeUnit' | 'packaging'>
 
 interface Row {
-  /** Index into recipe.ingredients. */
+  /** Index into the view's ingredients (shared lines, then the method's). */
   i: number
   /** The line as the review sees it: the recipe's, or rewritten by the Soup Can chip. */
   ing: RecipeIngredient
@@ -60,7 +61,8 @@ export function AddRecipeSheet({
   onClose,
   onDone,
 }: {
-  recipe: Recipe
+  /** One method's view (#1029): only its lines are offered. */
+  recipe: RecipeView
   factor: number
   includeOptional: Set<number>
   /** The grocery list Add started from; its main list and sub-lists are offered. */
@@ -174,8 +176,18 @@ export function AddRecipeSheet({
     // A Soup Can answer is the recipe's too: save it so it is set next time.
     const answers = rows.filter((r) => r.answered)
     if (answers.length && recipe.id != null) {
-      const ingredients = recipe.ingredients.map((ing, i) => answers.find((a) => a.i === i)?.ing ?? ing)
-      await db.recipes.update(recipe.id, { ingredients })
+      const id = recipe.id
+      const lines = recipe.ingredients.map((ing, i) => answers.find((a) => a.i === i)?.ing ?? ing)
+      // Filed back under the shared list or the method (#1029), into the
+      // recipe as saved now; skipped if it no longer lines up with this view.
+      await db.transaction('rw', db.recipes, async () => {
+        const now = await db.recipes.get(id)
+        if (!now) return
+        const was = recipeView(now, recipe.method?.id).ingredients
+        const same = was.length === lines.length && was.every((l, i) => l.displayName === recipe.ingredients[i].displayName)
+        const patch = same ? withViewLines(now, recipe.method?.id, lines) : null
+        if (patch) await db.recipes.update(id, patch)
+      })
     }
     onDone(`Added ${n} to ${to.name}`, to.id)
   }

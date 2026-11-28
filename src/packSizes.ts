@@ -1,5 +1,8 @@
-import type { RecipeIngredient } from './db'
+import type { CatalogEntry, LearnedSize, RecipeIngredient } from './db'
 import { packCount } from './list'
+import { itemKeys, matchKey, sameIngredient } from './match'
+import { unitInfo } from './fit'
+import { closeness } from './matchNames'
 
 /**
  * Standard amounts and pack sizes for a recipe (#774).
@@ -24,6 +27,14 @@ import { packCount } from './list'
  *   measure: "8 oz Velveeta" is an amount, and "1 cup salsa" is the buy math's job (buy.ts, #811).
  * - Every filled field is flagged (`sizeEstimated`, `amountEstimated`) so the
  *   UI can mark it, and so editing the amount by hand can clear the mark.
+ *
+ * LEARNED SIZES (#814). A pack the model estimated for a product this table
+ * doesn't know is saved on the account's catalog row (learnedSizes.ts) and
+ * answers after the table from then on: table, then learned, then the model.
+ * So a product Mise has met once is never sent to the model again. Learned
+ * sizes pass the same gates as the table (produce and meat need a container,
+ * a line the table claims never reaches them) and match by ingredient key, not
+ * by substring, so "harissa" never fills "harissa chicken thighs".
  */
 
 export interface PackSize {
@@ -120,7 +131,7 @@ const PACKS: PackRule[] = [
 /** Container words a recipe counts in. "1 block Velveeta", "2 cans". */
 const CONTAINERS: Record<string, string> = {
   can: 'can', cans: 'can', jar: 'jar', jars: 'jar', block: 'block', blocks: 'block',
-  package: 'package', packages: 'package', pkg: 'package', pkgs: 'package', pack: 'package',
+  package: 'package', packages: 'package', pkg: 'package', pkgs: 'package', pack: 'package', packs: 'package',
   box: 'box', boxes: 'box', bag: 'bag', bags: 'bag', bottle: 'bottle', bottles: 'bottle',
   carton: 'carton', cartons: 'carton', tub: 'tub', tubs: 'tub', packet: 'packet', packets: 'packet',
   envelope: 'packet', envelopes: 'packet', container: 'container', containers: 'container',
@@ -187,9 +198,30 @@ export function claims(l: Pick<Line, 'displayName' | 'canonicalKey'>, match: Reg
   return !!key && match.test(key) && !not?.test(key)
 }
 
-/** Produce and meat are sold loose: a line filed there takes a pack only when its own unit names a container. */
-function soldLoose(l: Pick<Line, 'section' | 'unit'>): boolean {
-  return (l.section === 'produce' || l.section === 'meat') && !CONTAINERS[unitOf(l)]
+/**
+ * Produce and meat are sold loose: a line filed there takes a pack only when
+ * its own unit names a container. A line typed by hand has no aisle yet
+ * (section "other"), so there the name decides (#871): otherwise "1 can
+ * tomatoes" teaches a can size that a bare "1 tomato" then reads back.
+ */
+function soldLoose(l: Line): boolean {
+  if (CONTAINERS[unitOf(l)]) return false
+  if (l.section === 'produce' || l.section === 'meat') return true
+  // The table knows the product ("whole peeled tomatoes", "jalapeño cream
+  // cheese"): a produce word in its name does not make it loose.
+  return (!l.section || l.section === 'other') && looseByName(l.displayName) && !tableClaims(l)
+}
+
+/** Fresh produce and raw meat, by name: the common ones a recipe counts loose. */
+const LOOSE_PRODUCE = /\b(tomato(es)?|onions?|shallots?|potato(es)?|sweet potato(es)?|carrots?|celery|lettuce|cabbage|apples?|bananas?|lemons?|limes?|oranges?|avocados?|cucumbers?|zucchinis?|squash|bell peppers?|jalape\w*|poblanos?|serranos?|habaneros?|garlic|ginger root|fresh ginger|leeks?|scallions?|green onions?|spinach|kale|broccoli|cauliflower|mushrooms?|eggplants?|corn on the cob|ears? of corn|peach(es)?|pears?|plums?|mangos?|mangoes|pineapples?|grapes|strawberr(y|ies)|blueberr(y|ies)|raspberr(y|ies)|watermelons?|cantaloupes?|cilantro|parsley|basil|mint|dill|chives|beets?|radish(es)?|turnips?|asparagus|green beans|brussels sprouts|artichokes?)\b/
+const LOOSE_MEAT = /\b(chicken (breasts?|thighs?|wings?|drumsticks?|legs?|tenders?|tenderloins?)|whole chicken|ground (beef|turkey|pork|chicken|lamb)|steaks?|sirloin|ribeye|flank|brisket|chuck roast|pot roast|pork (chops?|loin|tenderloin|shoulder|butt)|lamb (chops?|shank|leg)|salmon|cod|tilapia|halibut|fish fillets?|shrimp|turkey breast)\b/
+/** A word that makes it a packaged product, not the fresh thing ("tomato paste", "canned salmon"). */
+const PACKAGED = /\b(canned|can of|jarred|frozen|dried|dry|sun[- ]?dried|powder(ed)?|paste|sauce|puree|juice|soup|broth|stock|bouillon|seasoning|mix|chips|ketchup|salsa|jam|jelly|preserves|extract|flakes|oil|vinegar|pickled|crushed|diced|stewed|smoked|pesto|spread|dip|dressing)\b/
+
+function looseByName(name: string): boolean {
+  const n = norm(name)
+  if (PACKAGED.test(n)) return false
+  return LOOSE_MEAT.test(n) || (LOOSE_PRODUCE.test(n) && !/\bground\b/.test(n))
 }
 const unitOf = (l: Pick<Line, 'unit'>) => norm(l.unit ?? '')
 
@@ -234,7 +266,107 @@ export function lookupPack(l: Line): PackSize | null {
     const size = (said ? r.alt?.[said] : undefined) ?? r.size
     return { size, unit: r.unit, packaging: said && said !== 'container' ? said : r.packaging }
   }
+  return learnedPack(l)
+}
+
+/** Any table rule claims this line, a buy-only one included: then learned sizes never answer for it. */
+const tableClaims = (l: Line): boolean => PACKS.some((r) => claims(l, r.match, r.not))
+
+/**
+ * Learned sizes (#814), by ingredient key. Kept here so lookupPack and
+ * soldSizes stay the one place a size is decided; learnedSizes.ts loads it
+ * from the catalog (on boot, after every change, and before each parse or
+ * Standardize). Empty until then, which is the table alone.
+ */
+interface Learned {
+  /** The catalog key the sizes were learned under. */
+  key: string
+  sizes: LearnedSize[]
+  /** matchKeys of the lines that taught them (#878). */
+  names: Set<string>
+}
+let learned: { exact: Map<string, Learned>; loose: Map<string, Learned> } = { exact: new Map(), loose: new Map() }
+
+export function setLearnedSizes(entries: Array<Pick<CatalogEntry, 'canonicalKey' | 'learnedSizes'>>): void {
+  const exact = new Map<string, Learned>()
+  const loose = new Map<string, Learned>()
+  for (const e of entries) {
+    const key = e.canonicalKey.trim().toLowerCase()
+    if (!key || !e.learnedSizes?.length) continue
+    const names = new Set(e.learnedSizes.map((s) => s.nameKey).filter((n): n is string => !!n))
+    const hit = { key, sizes: e.learnedSizes, names }
+    exact.set(key, hit)
+    // Indexed by the key and the teaching lines' names (#878), never the row's
+    // display name: Refine can rename a catalog row to a brand's product
+    // string, which must not widen the match.
+    for (const k of itemKeys({ displayName: key, canonicalKey: key })) if (!loose.has(k)) loose.set(k, hit)
+    for (const n of names) if (!loose.has(n)) loose.set(n, hit)
+  }
+  learned = { exact, loose }
+}
+
+/**
+ * The learned sizes for this line's product, or null. Found through the
+ * line's keys (itemKeys, which keeps the raw key behind its pepper and
+ * coriander guards), then checked against what the line SAYS: its name must
+ * be the learned product or a described version of it (matchNames'
+ * closeness), so a merge key alone never carries a size onto another product.
+ * A spice or herb the amount table claims, counted in no container ("thyme",
+ * "salt"), is an amount to fill, not a package: no learned size for it.
+ */
+function learnedFor(l: Line): LearnedSize[] | null {
+  if (!learned.exact.size || tableClaims(l)) return null
+  if (!CONTAINERS[unitOf(l)] && lookupAmount(l)) return null
+  for (const k of itemKeys(l)) {
+    const hit = learned.exact.get(k) ?? learned.loose.get(k)
+    const sizes = hit && agreeing(l, hit)
+    if (sizes?.length) return sizes
+  }
   return null
+}
+
+/**
+ * The learned sizes this line's name agrees with. The row's key (the name is
+ * the learned product or a described version of it) answers for every size on
+ * the row. A match on a teaching line's name alone (#878) answers only for the
+ * sizes that name taught: "Kalamata olives" gets its own jar, not the can
+ * plain "olives" taught under the same key.
+ */
+function agreeing(l: Line, hit: Learned): LearnedSize[] | null {
+  const said = { displayName: l.displayName, canonicalKey: '', quantity: l.quantity, unit: l.unit }
+  const learnedAs = { displayName: hit.key, canonicalKey: hit.key }
+  if (sameIngredient(said, learnedAs) || closeness(said, learnedAs) >= 0) return hit.sizes
+  const name = matchKey(l.displayName)
+  return name && hit.names.has(name) ? hit.sizes.filter((s) => s.nameKey === name) : null
+}
+
+/** The learned pack for the container the line names (or the first one, when it names none). */
+function learnedPack(l: Line): PackSize | null {
+  if (soldLoose(l)) return null
+  const sizes = learnedFor(l)
+  if (!sizes) return null
+  const said = CONTAINERS[unitOf(l)]
+  const pick = said && said !== 'container' ? sizes.find((s) => s.packaging === said) : sizes[0]
+  return pick ? { size: pick.size, unit: pick.unit, packaging: pick.packaging } : null
+}
+
+/**
+ * The size this line would teach (#814): a pack the model estimated, for a
+ * product neither the table nor the learned sizes know, that the buy math can
+ * read (a real number, a unit fit.ts knows, a plain packaging word). A size
+ * the recipe stated is never learned, and nothing sold loose is.
+ */
+export function sizeToLearn(l: Line): Omit<LearnedSize, 'at' | 'estimated'> | null {
+  if (!l.sizeEstimated || l.sizeAmount == null || !l.sizeUnit || !l.packaging) return null
+  // "6 hamburger buns" counts pieces: its pack is the whole order, not one package.
+  if (!countedLine(l)) return null
+  if (soldLoose(l) || tableClaims(l) || lookupPack(l)) return null
+  if (!goodNum(l.sizeAmount, 1000) || !unitInfo(l.sizeUnit) || !goodWord(l.packaging)) return null
+  // Filed under the container the line names ("1 jar harissa"), so the next
+  // "1 jar" finds it, whatever word the model used.
+  const said = CONTAINERS[unitOf(l)]
+  const packaging = said && said !== 'container' ? said : l.packaging.trim().toLowerCase()
+  return { size: l.sizeAmount, unit: l.sizeUnit.trim(), packaging }
 }
 
 /** What the table knows about buying a product: every size it is sold in, and its weight per cup. */
@@ -259,7 +391,9 @@ export function soldSizes(l: Line): SoldInfo | null {
     ]
     return { sizes: pairs.map(([size, packaging]) => ({ size, unit: r.unit, packaging })), perCup: r.perCup }
   }
-  return null
+  // Every size Mise learned for it (#814). No weight per cup: that is the table's alone.
+  const sizes = learnedFor(l)
+  return sizes ? { sizes: sizes.map((s) => ({ size: s.size, unit: s.unit, packaging: s.packaging })) } : null
 }
 
 /** The table's estimated amount for a spice or herb with none, or null. */

@@ -1,6 +1,7 @@
 import { db, type Section } from './db'
 import { itemKeys } from './match'
 import { standardizeParsed, type Estimate } from './packSizes'
+import { refreshLearnedSizes } from './learnedSizes'
 
 /**
  * Where the parse endpoint lives.
@@ -80,8 +81,36 @@ export function fileToDataUrl(file: File): Promise<string> {
  * The endpoint lives on the mini behind the platform gateway; being signed in
  * is what authorises the call. Errors are phrased for a phone, not a console.
  */
-async function postJson<T>(path: string, body: unknown, label: string): Promise<T> {
+export async function postJson<T>(
+  path: string,
+  body: unknown,
+  label: string,
+  opts: { signal?: AbortSignal; unreachable?: string } = {},
+): Promise<T> {
+  // A caller's own cancel (Cook Mode's Ask closing) aborts the same request,
+  // body read included. One already cancelled sends nothing.
+  const cancelled = () => new DOMException('The request was cancelled.', 'AbortError')
+  if (opts.signal?.aborted) throw cancelled()
   const ctrl = new AbortController()
+  const cancel = () => ctrl.abort()
+  opts.signal?.addEventListener('abort', cancel)
+  try {
+    return await sendJson<T>(path, body, label, ctrl, opts.unreachable, () => {
+      if (opts.signal?.aborted) throw cancelled()
+    })
+  } finally {
+    opts.signal?.removeEventListener('abort', cancel)
+  }
+}
+
+async function sendJson<T>(
+  path: string,
+  body: unknown,
+  label: string,
+  ctrl: AbortController,
+  unreachable: string | undefined,
+  checkCancelled: () => void,
+): Promise<T> {
   const timer = setTimeout(() => ctrl.abort(), 45_000)
   let res: Response
   try {
@@ -96,17 +125,19 @@ async function postJson<T>(path: string, body: unknown, label: string): Promise<
       signal: ctrl.signal,
     })
   } catch (e) {
+    checkCancelled()
     if (e instanceof DOMException && e.name === 'AbortError') {
       throw new Error(`${label} timed out. Check your connection and try again.`)
     }
     // fetch rejects (TypeError "Failed to fetch") when the server is
     // unreachable. Since the move off the tailnet this is an ordinary
     // connectivity problem, not "Tailscale is off".
-    throw new Error("Can't reach the parser. Check your connection and try again.")
+    throw new Error(unreachable ?? "Can't reach the parser. Check your connection and try again.")
   } finally {
     clearTimeout(timer)
   }
   const data = await res.json().catch(() => ({}))
+  checkCancelled()
   // 401 and 403 are different problems: one is "you are signed out", the other
   // is "you are signed in but nobody has given you this app". Sending someone
   // to the wrong fix wastes their time.
@@ -138,6 +169,8 @@ export async function parseCapture(input: {
   // `estimates`: this client stores sizeEstimated/amountEstimated, so the
   // server may estimate. A client that would drop the flags never sends it (#774).
   const result = await postJson<ParseResult>('/api/parse', { ...input, estimates: true }, 'Parse')
+  // A size Mise has learned (#814) beats the estimate the model just made, as the table does.
+  await refreshLearnedSizes().catch(() => {})
   return standardizeResult(result)
 }
 
@@ -289,4 +322,20 @@ export async function refineItems(
 ): Promise<RefineItem[]> {
   const data = await postJson<{ items?: RefineItem[] }>('/api/refine', { store, area, items }, 'Refine')
   return data.items ?? []
+}
+
+/**
+ * The model's proposed cuts for a recipe's steps (#1002), as it sent them:
+ * `stepSplit.ts` `planChanges` checks each against its step before anything
+ * is shown. Same door as every AI call; the caller only asks when the account
+ * has AI (`useAiEnabled`). A cancel (the sheet closed) rejects with an
+ * AbortError, which the sheet ignores.
+ */
+export async function splitStepsAi(title: string, steps: string[], signal?: AbortSignal): Promise<unknown[]> {
+  if (!steps.length) return []
+  const data = await postJson<{ steps?: unknown }>('/api/split-steps', { title, steps }, 'Split', {
+    signal,
+    unreachable: "Can't reach Mise's AI. Check your connection and try again.",
+  })
+  return Array.isArray(data.steps) ? data.steps : []
 }

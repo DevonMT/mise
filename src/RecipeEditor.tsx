@@ -1,9 +1,11 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { canonicalize, db, type Recipe, type RecipeIngredient, type Section } from './db'
+import { methodsOf, newMethodId, settleMethods } from './methods'
 import { SECTIONS } from './sections'
 import { Icon } from './Icon'
 import { useDialog } from './ds/useDialog'
 import { useBackLayer } from './back'
+import { SplitStepsSheet } from './SplitStepsSheet'
 
 /**
  * Edit a saved recipe in place.
@@ -38,114 +40,248 @@ export function fromRow(r: Row): RecipeIngredient | null {
   const name = rest.displayName.trim()
   if (!name) return null
   const q = qtyText.trim() === '' ? undefined : Number(qtyText.trim().replace(',', '.'))
+  // A pack Mise estimated was sized for the old amount ("1 Velveeta" is one
+  // block; edited to 2 it still planned one), so it goes, and the line is a
+  // new question: Standardize refills it from the table, a learned size or
+  // the model (#877). A pack the recipe stated stays: it says what to buy.
+  const amountChanged = amountText(qtyText, rest.unit) !== origAmount
+  const repack = amountChanged && rest.sizeEstimated
+    ? { buyCount: undefined, sizeAmount: undefined, sizeUnit: undefined, packaging: undefined, sizeEstimated: undefined, estimateAsked: undefined }
+    : {}
   return {
     ...rest,
+    ...repack,
     displayName: name,
     canonicalKey: name === origName.trim() && rest.canonicalKey ? rest.canonicalKey : canonicalize(name),
     quantity: q != null && Number.isFinite(q) && q > 0 ? q : undefined,
     unit: rest.unit?.trim() || undefined,
     optional: rest.optional || undefined,
     // An amount typed by hand is the cook's, not Mise's estimate (#774).
-    amountEstimated: rest.amountEstimated && amountText(qtyText, rest.unit) === origAmount ? true : undefined,
-    // A renamed line is a new question for Standardize.
-    estimateAsked: rest.estimateAsked && name === origName.trim() ? true : undefined,
+    amountEstimated: rest.amountEstimated && !amountChanged ? true : undefined,
+    // A renamed line is a new question for Standardize, as is a dropped pack.
+    estimateAsked: rest.estimateAsked && name === origName.trim() && !('estimateAsked' in repack) ? true : undefined,
   }
 }
 
 export type { Row as EditorRow }
 export { toRow }
 
+/** A method as the editor holds it (#1029): text fields as typed. */
+type MethodDraft = {
+  id: string
+  name: string
+  pros: string
+  cons: string
+  rows: Row[]
+  instructions: string
+  tips: string
+}
+
+const blankMethod = (instructions = ''): MethodDraft => ({
+  id: newMethodId(),
+  name: '',
+  pros: '',
+  cons: '',
+  rows: [],
+  instructions,
+  tips: '',
+})
+
+const splitTips = (t: string) => t.split('\n').map((x) => x.trim()).filter(Boolean)
+const fromRows = (rows: Row[]) => rows.map(fromRow).filter((i): i is RecipeIngredient => i !== null)
+
+type RowsUpdate = (fn: (rs: Row[]) => Row[]) => void
+
 export function RecipeEditor({ recipe, onClose }: { recipe: Recipe; onClose: () => void }) {
-  const dialogRef = useDialog(onClose)
+  // Escape goes to Split Steps while it is open (#1002), never past it to the
+  // editor, which would close with the draft unsaved. A stable handler, since
+  // useDialog moves focus whenever its handler changes.
+  const escRef = useRef(onClose)
+  const onEscape = useCallback(() => escRef.current(), [])
+  const dialogRef = useDialog(onEscape)
   useBackLayer(true, onClose)
+  const had = methodsOf(recipe)
   const [title, setTitle] = useState(recipe.title)
   const [servings, setServings] = useState(recipe.servings ? String(recipe.servings) : '')
   const [rows, setRows] = useState<Row[]>(() => recipe.ingredients.map(toRow))
-  const [instructions, setInstructions] = useState(recipe.instructions ?? '')
+  // With methods, `instructions` is only their text copy (methods.ts), not steps of its own.
+  const [instructions, setInstructions] = useState(had.length ? '' : (recipe.instructions ?? ''))
   const [tips, setTips] = useState((recipe.tips ?? []).join('\n'))
+  const [methods, setMethods] = useState<MethodDraft[]>(() =>
+    had.map((m) => ({
+      id: m.id,
+      name: m.name,
+      pros: m.pros ?? '',
+      cons: m.cons ?? '',
+      rows: m.ingredients.map(toRow),
+      instructions: m.instructions ?? '',
+      tips: (m.tips ?? []).join('\n'),
+    })),
+  )
   const [saving, setSaving] = useState(false)
+  // Which steps Split Steps is open on (#1002): the plain recipe's, or a method's id.
+  const [splitting, setSplitting] = useState<{ method?: string } | null>(null)
+  const behind = splitting !== null
+  useEffect(() => {
+    escRef.current = splitting ? () => setSplitting(null) : onClose
+  })
 
-  const patch = (key: number, p: Partial<Row>) =>
-    setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...p } : r)))
+  const patchMethod = (id: string, p: Partial<MethodDraft>) =>
+    setMethods((ms) => ms.map((m) => (m.id === id ? { ...m, ...p } : m)))
+  const methodRows = (id: string): RowsUpdate => (fn) =>
+    setMethods((ms) => ms.map((m) => (m.id === id ? { ...m, rows: fn(m.rows) } : m)))
+  const move = (id: string, by: -1 | 1) =>
+    setMethods((ms) => {
+      const i = ms.findIndex((m) => m.id === id)
+      const j = i + by
+      if (i < 0 || j < 0 || j >= ms.length) return ms
+      const next = [...ms]
+      ;[next[i], next[j]] = [next[j], next[i]]
+      return next
+    })
+  // The last method removed goes back into the plain recipe, as a save would
+  // fold it (settleMethods), so its steps and lines are not lost.
+  const removeMethod = (id: string) => {
+    const last = methods.length === 1 ? methods[0] : null
+    if (last?.id === id) {
+      setRows((rs) => [...rs, ...last.rows])
+      setInstructions(last.instructions)
+      setTips((t) => [t, last.tips].filter((x) => x.trim()).join('\n'))
+      setMethods([])
+    } else setMethods((ms) => ms.filter((x) => x.id !== id))
+  }
+  // Splitting a plain recipe: its steps become the first method's, and a
+  // second, blank one is there to fill in.
+  const split = () => {
+    setMethods([blankMethod(instructions), blankMethod()])
+    setInstructions('')
+  }
 
-  const addRow = (optional: boolean) =>
-    setRows((rs) => [
-      ...rs,
-      toRow({ displayName: '', canonicalKey: '', section: 'other' as Section, optional: optional || undefined }),
-    ])
-
-  const canSave = title.trim().length > 0 && rows.some((r) => r.displayName.trim())
+  const canSave =
+    title.trim().length > 0 &&
+    (rows.some((r) => r.displayName.trim()) || methods.some((m) => m.rows.some((r) => r.displayName.trim())))
 
   const save = async () => {
     if (!canSave || recipe.id == null) return
     setSaving(true)
-    const ingredients = rows.map(fromRow).filter((i): i is RecipeIngredient => i !== null)
     await db.recipes.update(recipe.id, {
       title: title.trim(),
       servings: servings.trim() ? Number(servings) || 0 : 0,
-      ingredients,
-      instructions: instructions.trim() || undefined,
-      tips: tips.split('\n').map((t) => t.trim()).filter(Boolean),
+      ...settleMethods({
+        ingredients: fromRows(rows),
+        instructions,
+        tips: splitTips(tips),
+        methods: methods.map((m) => ({
+          id: m.id,
+          name: m.name,
+          pros: m.pros,
+          cons: m.cons,
+          ingredients: fromRows(m.rows),
+          instructions: m.instructions,
+          tips: splitTips(m.tips),
+        })),
+      }),
     })
     onClose()
   }
 
-  const required = rows.filter((r) => !r.optional)
-  const optional = rows.filter((r) => r.optional)
+  const rowEditor = (r: Row, update: RowsUpdate) => {
+    const patch = (p: Partial<Row>) => update((rs) => rs.map((x) => (x.key === r.key ? { ...x, ...p } : x)))
+    return (
+      <div key={r.key} className="ed-row">
+        <label className="cell ed-qty">
+          <span className="cell-cap">Amount</span>
+          <input
+            className="field"
+            inputMode="decimal"
+            value={r.qtyText}
+            onChange={(e) => patch({ qtyText: e.target.value })}
+          />
+        </label>
+        <label className="cell ed-unit">
+          <span className="cell-cap">Unit</span>
+          <input
+            className="field"
+            value={r.unit ?? ''}
+            onChange={(e) => patch({ unit: e.target.value })}
+          />
+        </label>
+        <label className="cell ed-name">
+          <span className="cell-cap">Ingredient</span>
+          <input
+            className="field"
+            value={r.displayName}
+            onChange={(e) => patch({ displayName: e.target.value })}
+          />
+        </label>
+        <select
+          className="field ed-section"
+          aria-label="Aisle"
+          value={r.section}
+          onChange={(e) => patch({ section: e.target.value as Section })}
+        >
+          {SECTIONS.map((s) => (
+            <option key={s.key} value={s.key}>
+              {s.label}
+            </option>
+          ))}
+        </select>
+        <button
+          className={r.optional ? 'ed-opt on' : 'ed-opt'}
+          onClick={() => patch({ optional: !r.optional || undefined })}
+          aria-pressed={!!r.optional}
+          title={r.optional ? 'Make this a main ingredient' : 'Make this optional'}
+        >
+          {r.optional ? 'optional' : 'main'}
+        </button>
+        <button
+          className="ed-del"
+          onClick={() => update((rs) => rs.filter((x) => x.key !== r.key))}
+          aria-label={`Remove ${r.displayName || 'ingredient'}`}
+        >
+          <Icon name="x" size={16} />
+        </button>
+      </div>
+    )
+  }
 
-  const rowEditor = (r: Row) => (
-    <div key={r.key} className="ed-row">
-      <input
-        className="field ed-qty"
-        inputMode="decimal"
-        placeholder="qty"
-        aria-label="Amount"
-        value={r.qtyText}
-        onChange={(e) => patch(r.key, { qtyText: e.target.value })}
-      />
-      <input
-        className="field ed-unit"
-        placeholder="unit"
-        aria-label="Unit"
-        value={r.unit ?? ''}
-        onChange={(e) => patch(r.key, { unit: e.target.value })}
-      />
-      <input
-        className="field ed-name"
-        placeholder="ingredient"
-        aria-label="Ingredient"
-        value={r.displayName}
-        onChange={(e) => patch(r.key, { displayName: e.target.value })}
-      />
-      <select
-        className="field ed-section"
-        aria-label="Aisle"
-        value={r.section}
-        onChange={(e) => patch(r.key, { section: e.target.value as Section })}
-      >
-        {SECTIONS.map((s) => (
-          <option key={s.key} value={s.key}>
-            {s.label}
-          </option>
-        ))}
-      </select>
-      <button
-        className={r.optional ? 'ed-opt on' : 'ed-opt'}
-        onClick={() => patch(r.key, { optional: !r.optional || undefined })}
-        aria-pressed={!!r.optional}
-        title={r.optional ? 'Optional — move to main ingredients' : 'Main — make optional'}
-      >
-        {r.optional ? 'optional' : 'main'}
+  /** One ingredient list: the main lines, then the optional ones. */
+  const rowsBlock = (list: Row[], update: RowsUpdate, label: string) => {
+    const addRow = (optional: boolean) =>
+      update((rs) => [
+        ...rs,
+        toRow({ displayName: '', canonicalKey: '', section: 'other' as Section, optional: optional || undefined }),
+      ])
+    return (
+      <>
+        <label className="form-label">{label}</label>
+        {list.filter((r) => !r.optional).map((r) => rowEditor(r, update))}
+        <button className="ghost ed-add" onClick={() => addRow(false)}>
+          <Icon name="plus" size={16} /> Add Ingredient
+        </button>
+
+        <label className="form-label">Optional, by taste</label>
+        {list.filter((r) => r.optional).map((r) => rowEditor(r, update))}
+        <button className="ghost ed-add" onClick={() => addRow(true)}>
+          <Icon name="plus" size={16} /> Add Optional
+        </button>
+      </>
+    )
+  }
+
+  // Offered under any steps with more than nothing in them. The sheet only
+  // changes the field; Save Changes is still what writes the recipe.
+  const splitButton = (text: string, target: { method?: string }) =>
+    text.trim() ? (
+      <button className="ghost ed-add ed-split-steps" onClick={() => setSplitting(target)}>
+        <Icon name="list" size={16} /> Split Steps
       </button>
-      <button
-        className="ed-del"
-        onClick={() => setRows((rs) => rs.filter((x) => x.key !== r.key))}
-        aria-label={`Remove ${r.displayName || 'ingredient'}`}
-      >
-        <Icon name="x" size={16} />
-      </button>
-    </div>
-  )
+    ) : null
+  const splitText = splitting
+    ? splitting.method
+      ? (methods.find((m) => m.id === splitting.method)?.instructions ?? '')
+      : instructions
+    : ''
 
   return (
     <div
@@ -156,7 +292,9 @@ export function RecipeEditor({ recipe, onClose }: { recipe: Recipe; onClose: () 
       tabIndex={-1}
       className="fullview recipe-editor"
     >
-      <div className="fullview-head">
+      {/* While Split Steps is open, everything behind it is inert, so Tab can't
+          leave the sheet for a control under the scrim (#1002). */}
+      <div className="fullview-head" inert={behind}>
         <button className="icon-back" onClick={onClose} aria-label="Cancel editing">
           <Icon name="back" size={22} />
         </button>
@@ -165,45 +303,128 @@ export function RecipeEditor({ recipe, onClose }: { recipe: Recipe; onClose: () 
         </h2>
       </div>
 
-      <div className="fullview-body">
-        <label className="form-label">Name</label>
-        <input className="field name-field" value={title} onChange={(e) => setTitle(e.target.value)} />
-        <label className="form-label">Servings</label>
+      <div className="fullview-body" inert={behind}>
+        <label className="form-label" htmlFor="ed-title">Name</label>
+        <input id="ed-title" className="field name-field" value={title} onChange={(e) => setTitle(e.target.value)} />
+        <label className="form-label" htmlFor="ed-servings">Servings (optional)</label>
         <input
+          id="ed-servings"
           className="field"
           inputMode="numeric"
-          placeholder="optional"
           value={servings}
           onChange={(e) => setServings(e.target.value)}
         />
 
-        <label className="form-label">Ingredients</label>
-        {required.map(rowEditor)}
-        <button className="ghost ed-add" onClick={() => addRow(false)}>
-          <Icon name="plus" size={16} /> Add ingredient
-        </button>
+        {rowsBlock(rows, setRows, methods.length ? 'Ingredients every method uses' : 'Ingredients')}
 
-        <label className="form-label">Optional — by taste</label>
-        {optional.map(rowEditor)}
-        <button className="ghost ed-add" onClick={() => addRow(true)}>
-          <Icon name="plus" size={16} /> Add optional
-        </button>
+        {methods.length === 0 && (
+          <>
+            <label className="form-label" htmlFor="ed-steps">Steps, one per line</label>
+            <textarea
+              id="ed-steps"
+              className="field textarea ed-steps"
+              value={instructions}
+              onChange={(e) => setInstructions(e.target.value)}
+            />
+            {splitButton(instructions, {})}
+          </>
+        )}
+        <label className="form-label" htmlFor="ed-tips">
+          {methods.length ? 'Tips for every method, one per line' : 'Tips, one per line'}
+        </label>
+        <textarea id="ed-tips" className="field textarea" value={tips} onChange={(e) => setTips(e.target.value)} />
 
-        <label className="form-label">Steps — one per line</label>
-        <textarea
-          className="field textarea ed-steps"
-          value={instructions}
-          onChange={(e) => setInstructions(e.target.value)}
-        />
-        <label className="form-label">Tips — one per line</label>
-        <textarea className="field textarea" value={tips} onChange={(e) => setTips(e.target.value)} />
+        {methods.length === 0 ? (
+          <div className="ed-split">
+            <button className="ghost ed-add" onClick={split}>
+              <Icon name="plus" size={16} /> Split Into Methods
+            </button>
+            <p className="ed-note">For one dish cooked more than one way. Each method gets its own steps and extra ingredients.</p>
+          </div>
+        ) : (
+          <>
+            <h3 className="ed-methods-head">Methods</h3>
+            {methods.map((m, n) => (
+              <section key={m.id} className="ed-method" aria-label={m.name.trim() || `Method ${n + 1}`}>
+                <div className="ed-method-bar">
+                  <span className="ed-method-num">Method {n + 1}</span>
+                  <button className="ed-method-btn" onClick={() => move(m.id, -1)} disabled={n === 0}>
+                    Move Up
+                  </button>
+                  <button className="ed-method-btn" onClick={() => move(m.id, 1)} disabled={n === methods.length - 1}>
+                    Move Down
+                  </button>
+                  <button
+                    className="ed-method-btn danger"
+                    onClick={() => removeMethod(m.id)}
+                  >
+                    Remove
+                  </button>
+                </div>
+                <label className="form-label" htmlFor={`ed-m-name-${m.id}`}>Method name</label>
+                <input
+                  id={`ed-m-name-${m.id}`}
+                  className="field"
+                  value={m.name}
+                  onChange={(e) => patchMethod(m.id, { name: e.target.value })}
+                />
+                <label className="form-label" htmlFor={`ed-m-pros-${m.id}`}>Pros</label>
+                <input
+                  id={`ed-m-pros-${m.id}`}
+                  className="field"
+                  value={m.pros}
+                  onChange={(e) => patchMethod(m.id, { pros: e.target.value })}
+                />
+                <label className="form-label" htmlFor={`ed-m-cons-${m.id}`}>Cons</label>
+                <input
+                  id={`ed-m-cons-${m.id}`}
+                  className="field"
+                  value={m.cons}
+                  onChange={(e) => patchMethod(m.id, { cons: e.target.value })}
+                />
+                {rowsBlock(m.rows, methodRows(m.id), 'Ingredients only this method uses')}
+                <label className="form-label" htmlFor={`ed-m-steps-${m.id}`}>Steps, one per line</label>
+                <textarea
+                  id={`ed-m-steps-${m.id}`}
+                  className="field textarea ed-steps"
+                  value={m.instructions}
+                  onChange={(e) => patchMethod(m.id, { instructions: e.target.value })}
+                />
+                {splitButton(m.instructions, { method: m.id })}
+                <label className="form-label" htmlFor={`ed-m-tips-${m.id}`}>Tips for this method, one per line</label>
+                <textarea
+                  id={`ed-m-tips-${m.id}`}
+                  className="field textarea"
+                  value={m.tips}
+                  onChange={(e) => patchMethod(m.id, { tips: e.target.value })}
+                />
+              </section>
+            ))}
+            {methods.length === 1 && (
+              <p className="ed-note">One method saves as a plain recipe, its steps and ingredients added to the rest.</p>
+            )}
+            <button className="ghost ed-add" onClick={() => setMethods((ms) => [...ms, blankMethod()])}>
+              <Icon name="plus" size={16} /> Add a Method
+            </button>
+          </>
+        )}
       </div>
 
-      <div className="fullview-foot">
+      <div className="fullview-foot" inert={behind}>
         <button className="primary" onClick={save} disabled={!canSave || saving}>
           Save Changes
         </button>
       </div>
+      {splitting && splitText.trim() && (
+        <SplitStepsSheet
+          title={title.trim() || recipe.title}
+          text={splitText}
+          onUse={(next) =>
+            splitting.method ? patchMethod(splitting.method, { instructions: next }) : setInstructions(next)
+          }
+          onClose={() => setSplitting(null)}
+        />
+      )}
     </div>
   )
 }

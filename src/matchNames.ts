@@ -29,6 +29,7 @@
 import { canonicalize, db, isLive, type Recipe, type RecipeIngredient, type Section } from './db'
 import { itemKeys, sameIngredient } from './match'
 import { plainName } from './plainNames'
+import { allLines, withAllLines } from './methods'
 
 /** One of Devon's own names a recipe line can take. */
 export interface NameSource {
@@ -43,7 +44,7 @@ export interface NameSource {
 }
 
 export interface NameCard {
-  /** Position in `recipe.ingredients`. */
+  /** Position in the recipe's `allLines` (methods.ts): shared, then each method's. */
   index: number
   /** The line's name when the card was made; a save checks it is still that. */
   was: string
@@ -204,15 +205,17 @@ export async function acceptCards(recipeId: number, cards: NameCard[]): Promise<
   return db.transaction('rw', db.recipes, async () => {
     const recipe: Recipe | undefined = await db.recipes.get(recipeId)
     if (!recipe) return 0
-    const ingredients = [...recipe.ingredients]
+    // Every line, every method's too (#1029); `c.index` is into allLines.
+    const lines = allLines(recipe)
     let n = 0
     for (const c of cards) {
-      const line = ingredients[c.index]
+      const line = lines[c.index]
       if (!line || line.displayName !== c.was) continue
-      ingredients[c.index] = renamed(line, c.to)
+      lines[c.index] = renamed(line, c.to)
       n++
     }
-    if (n) await db.recipes.update(recipeId, { ingredients })
-    return n
+    const patch = n ? withAllLines(recipe, lines) : null
+    if (patch) await db.recipes.update(recipeId, patch)
+    return patch ? n : 0
   })
 }

@@ -4,6 +4,8 @@ import { buyAnySize, buyLine, type BuyPlan } from './buy'
 import { getInStockKeys } from './lists'
 import { getStapleKeys, isStaple, standardizeLines, type ParseResult } from './parse'
 import { changedCount, fillFromTable, filledCount, listAmount, mergeEstimate, openGaps } from './packSizes'
+import { learnSizes, refreshLearnedSizes } from './learnedSizes'
+import { allLines, methodsOf, recipeView, rememberedMethod, withAllLines } from './methods'
 
 const KNOWN_UNITS = new Set([
   'cup', 'cups', 'tbsp', 'tsp', 'oz', 'lb', 'lbs', 'g', 'kg', 'ml', 'l',
@@ -45,6 +47,16 @@ export function parseManualIngredients(text: string): Recipe['ingredients'] {
 }
 
 /**
+ * The saved recipe a new one of this title replaces, by id, or null to add it
+ * beside. A recipe with methods is never replaced by title (#1029): a parse or
+ * a link saved over it would silently drop the methods it holds.
+ */
+export async function recipeToReplace(title: string): Promise<number | null> {
+  const same = await db.recipes.where('title').equals(title).toArray()
+  return same.find((r) => r.id != null && methodsOf(r).length < 2)?.id ?? null
+}
+
+/**
  * Save (or update) a recipe from a parse result, if it looks like a recipe.
  * Dedupes by title. Returns the recipe id, or null if it wasn't a recipe.
  */
@@ -77,14 +89,20 @@ export async function saveRecipeFromParse(result: ParseResult): Promise<number |
     tips: tips.length ? tips : undefined,
     source: undefined,
     createdAt: Date.now(),
+    // A parse is one method. Saving over a plain recipe of the same title
+    // replaces it whole; update() deletes this undefined key (#1029).
+    methods: undefined,
   }
 
-  const existing = await db.recipes.where('title').equals(recipe.title).first()
-  if (existing?.id != null) {
-    await db.recipes.update(existing.id, recipe)
-    return existing.id
-  }
-  return db.recipes.add(recipe as Recipe)
+  const replace = await recipeToReplace(recipe.title)
+  let id: number
+  if (replace != null) {
+    await db.recipes.update(replace, recipe)
+    id = replace
+  } else id = await db.recipes.add(recipe as Recipe)
+  // The sizes the model estimated for products Mise didn't know (#814).
+  await learnSizes(recipe.ingredients)
+  return id
 }
 
 /** Lines one Standardize call may send; matches STANDARDIZE_MAX_LINES in server/src/parseContract.ts. */
@@ -100,16 +118,30 @@ export interface Standardized {
 /**
  * Standardize a saved recipe (#774): fill in the pack sizes and amounts it left
  * out, gaps only, so a size or amount already there (stated, edited, or an
- * earlier estimate) never changes. The table first, saved at once; then, only
- * with AI, the model for what the table did not know. Without AI it is the
- * table alone and nothing errors.
+ * earlier estimate) never changes. The table and the learned sizes (#814)
+ * first, saved at once; then, only with AI, the model for what neither knew,
+ * and its sizes are learned. Without AI it is the table and learned sizes
+ * alone, and nothing errors.
  */
 export async function standardizeRecipe(recipe: Recipe, ai: boolean): Promise<Standardized> {
   if (recipe.id == null) return { filled: 0 }
-  const before = recipe.ingredients
+  // Learned sizes (#814) fill before the model is asked, so a product Mise
+  // already knows is never sent again.
+  await refreshLearnedSizes().catch(() => {})
+  // Every line, every method's too (#1029): one tap fills the whole recipe.
+  const before = allLines(recipe)
   let lines = before.map(fillFromTable)
   const save = async () => {
-    if (changedCount(before, lines) > 0) await db.recipes.update(recipe.id!, { ingredients: lines })
+    if (changedCount(before, lines) === 0) return
+    // Filed back by position, into the recipe as it is now; skipped if a
+    // line was added or removed meanwhile (the next tap fills it).
+    await db.transaction('rw', db.recipes, async () => {
+      const now = await db.recipes.get(recipe.id!)
+      const patch = now && allLines(now).every((l, i) => l.displayName === before[i]?.displayName)
+        ? withAllLines(now, lines)
+        : null
+      if (patch) await db.recipes.update(recipe.id!, patch)
+    })
   }
   await save()
   // One call asks about at most 60 lines (the server's STANDARDIZE_MAX_LINES);
@@ -141,8 +173,14 @@ export async function standardizeRecipe(recipe: Recipe, ai: boolean): Promise<St
     // still at the index (and with the name) it was asked about.
     const now = await db.recipes.get(recipe.id)
     if (!now) return { filled: 0 }
-    const merged = now.ingredients.map((l, i) => (l.displayName === lines[i]?.displayName ? tried(l, i) : l))
-    if (changedCount(now.ingredients, merged) > 0) await db.recipes.update(recipe.id, { ingredients: merged })
+    const nowLines = allLines(now)
+    const merged = nowLines.map((l, i) => (l.displayName === lines[i]?.displayName ? tried(l, i) : l))
+    const patch = withAllLines(now, merged)
+    if (patch && changedCount(nowLines, merged) > 0) await db.recipes.update(recipe.id, patch)
+    // Only what the model answered just now teaches a size (#814). A size
+    // already on the recipe may have come from a learned size the person has
+    // since deleted or edited, and must not bring it back.
+    await learnSizes([...asked].filter((i) => merged[i]?.displayName === lines[i]?.displayName).map((i) => merged[i]))
     return { filled: filledCount(before, lines) }
   } catch (e) {
     return { filled: filledCount(before, lines), error: e instanceof Error ? e.message : String(e) }
@@ -324,7 +362,10 @@ export async function shopTheWeek(
   const before = await db.items.filter((i) => i.listId === listId).toArray()
   const skipped: Skipped[] = []
   for (const [uid, factor] of factorByUid) {
-    skipped.push(...(await addRecipeToList(byUid.get(uid)!, factor, listId)).skipped)
+    // A plan entry names a recipe, not a method (#1029): it buys the one last
+    // picked on this device, else the first.
+    const r = byUid.get(uid)!
+    skipped.push(...(await addRecipeToList(recipeView(r, rememberedMethod(r)), factor, listId)).skipped)
   }
 
   const undo = async () => {

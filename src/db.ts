@@ -280,6 +280,44 @@ export interface Recipe {
   tips?: string[]
   source?: string
   createdAt: number
+  /**
+   * Ways to cook the same dish (#1029): "Oven Bacon, Three Ways". Absent, or
+   * fewer than two, is a plain recipe; saving never leaves exactly one
+   * (methods.ts `settleMethods` folds it back in).
+   *
+   * With methods, the fields above change meaning slightly, and stay readable
+   * by a build from before methods existed:
+   * - `ingredients` and `tips` are what EVERY method uses. A method cooks with
+   *   these plus its own. An older build shows and edits only these, and its
+   *   edits are real edits a newer build keeps.
+   * - `instructions` is a read-only text copy of every method (`methodsText`),
+   *   written on each save, so an older build and an older share-link reader
+   *   still show all of them. This build never reads it while methods exist.
+   *
+   * Unindexed, so no Dexie version bump: it rides the recipe row's sync body,
+   * which the platform stores as opaque JSON. Every write to a recipe is a
+   * partial `update`, so a build that does not know this field never drops it.
+   */
+  methods?: RecipeMethod[]
+}
+
+/**
+ * One way to cook something (#1029). Self-contained on purpose: nothing in it
+ * points at a Recipe, so a later Guide (bacon three ways as a how-to) can hold
+ * the same methods, and methodsOf / methodsText / toSharedMethod /
+ * sharedMethods take anything with `methods`.
+ */
+export interface RecipeMethod {
+  /** Stable within its recipe: keys, the remembered pick. Never shown. */
+  id: string
+  name: string
+  pros?: string
+  cons?: string
+  /** This method's own lines, beyond the recipe's shared `ingredients`. */
+  ingredients: RecipeIngredient[]
+  /** Free-text steps, like Recipe.instructions. */
+  instructions?: string
+  tips?: string[]
 }
 
 /**
@@ -332,6 +370,47 @@ export interface CatalogEntry {
   sizeAmount?: number
   sizeUnit?: string
   packaging?: string
+  /**
+   * Package sizes Mise learned for this product (#814): what the model
+   * estimated when the pack table (packSizes.ts) didn't know it, kept so the
+   * next recipe that names it is filled from here and the model is not asked
+   * again. One per packaging ("jar", "tube"). Unindexed, rides the catalog
+   * row's sync body: per account, no migration.
+   */
+  learnedSizes?: LearnedSize[]
+  /**
+   * Learned sizes deleted here, one marker per packaging (#870), so a sync
+   * merges sizes entry by entry: a delete made offline beats the older size
+   * another device still holds, and a size learned after it beats the delete.
+   * A separate field, not a flag on the size, so a build from before it
+   * never reads a deleted size as a live one.
+   */
+  learnedGone?: LearnedGone[]
+}
+
+/** A learned size that was deleted (#870): the packaging, and when. */
+export interface LearnedGone {
+  packaging: string
+  at: number
+}
+
+/** One learned package size (#814). */
+export interface LearnedSize {
+  /** One package: 10 + "oz" in a "jar". */
+  size: number
+  unit: string
+  packaging: string
+  /** Still the model's estimate (shown with ≈). Cleared when the person confirms or edits it. */
+  estimated?: boolean
+  /** Epoch ms it was learned or last changed. */
+  at: number
+  /**
+   * matchKey of the name on the line that taught it (#878): "kalamata olive"
+   * for a size filed under the key "olives". The row's key alone did not
+   * agree with that name, so the line never read its own size back. Not the
+   * catalog row's display name, which Refine can rename to a brand's string.
+   */
+  nameKey?: string
 }
 
 /** The record kinds that sync. Matches the server's allow-list. */

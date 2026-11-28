@@ -1,4 +1,4 @@
-import type { Recipe, RecipeIngredient } from './db'
+import type { Recipe, RecipeIngredient, RecipeMethod } from './db'
 import { formatBuy, packCount } from './list'
 import { kitchenNumber, unitWord } from './amount'
 
@@ -34,8 +34,11 @@ function line(ing: RecipeIngredient, factor: number): string {
   return `• ${ing.amountEstimated ? '≈ ' : ''}${q}${unit} ${name}`
 }
 
-export function recipeText(recipe: Recipe, factor = 1): string {
+/** A recipe, or one method's view of it (methods.ts `recipeView`, #1029):
+ *  the text then names the method and carries only its lines and steps. */
+export function recipeText(recipe: Recipe & { method?: RecipeMethod }, factor = 1): string {
   const out: string[] = [recipe.title]
+  if (recipe.method) out.push(`Method: ${recipe.method.name}`)
   if (recipe.servings) out.push(`Serves ${kitchenNumber(recipe.servings * factor)}`)
 
   const required = recipe.ingredients.filter((i) => !i.optional)
