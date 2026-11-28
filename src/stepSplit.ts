@@ -23,15 +23,24 @@ const LINE_LABEL = /^\s*(\d{1,2})[.)](?!\d)\s*/
 /** A label-shaped "N. " inside a paragraph, before a capital letter. */
 const INLINE_LABEL = /(^|\s)(\d{1,2})[.)]\s+(?=["'“(]?\p{Lu})/gu
 
+interface Parsed {
+  steps: string[]
+  /** Each step's label as written ("3"), or null for a step without one. */
+  labels: Array<string | null>
+  /** A line that was only a label ("3."), dropped from the steps. */
+  bare: boolean
+}
+
 /**
- * Steps and the labels taken off them. A label is only taken when it carries
- * on the count (the next number, or 1 to start a new section): "12. Roll
- * each" after step 2 is the recipe's 12, not a step number, and stays text.
- * In one paragraph, labels count only from a "1." at its very start, so
- * "Divide the dough into 12. Roll each" is one step with its 12.
+ * Steps and the labels taken off them.
+ * - One step per line, any leading "N." or "N)" taken off as Cook Mode always
+ *   has (a recipe with a gap, or one pasted from step 2, still reads cleanly).
+ * - One paragraph splits at inline labels only when they run 1, 2, 3 from a
+ *   "1." at its very start, so "Divide the dough into 12. Roll each" is one
+ *   step with its 12, and "2. Divide into 12. 3. Roll" keeps the 12.
  */
-function parseSteps(text: string | undefined): { steps: string[]; labels: string[] } {
-  if (!text?.trim()) return { steps: [], labels: [] }
+function parseSteps(text: string | undefined): Parsed {
+  if (!text?.trim()) return { steps: [], labels: [], bare: false }
   const lines = text.split(/\n+/).filter((l) => l.trim())
   if (lines.length === 1) {
     const line = lines[0].trim()
@@ -43,22 +52,17 @@ function parseSteps(text: string | undefined): { steps: string[]; labels: string
       want++
     }
     if (cuts.length >= 2) {
-      const steps = cuts.map((c, i) => line.slice(c.end, cuts[i + 1]?.at ?? line.length).trim()).filter(Boolean)
-      return { steps, labels: cuts.map((c) => c.n) }
+      const parts = cuts.map((c, i) => ({ text: line.slice(c.end, cuts[i + 1]?.at ?? line.length).trim(), n: c.n }))
+      const kept = parts.filter((p) => p.text)
+      return { steps: kept.map((p) => p.text), labels: kept.map((p) => p.n), bare: kept.length < parts.length }
     }
   }
-  const labels: string[] = []
-  let last = 0
-  const steps = lines.map((l) => {
+  const parts = lines.map((l) => {
     const m = LINE_LABEL.exec(l)
-    if (m && (+m[1] === last + 1 || +m[1] === 1)) {
-      last = +m[1]
-      labels.push(m[1])
-      return l.slice(m[0].length).trim()
-    }
-    return l.trim()
+    return m ? { text: l.slice(m[0].length).trim(), n: m[1] as string | null } : { text: l.trim(), n: null }
   })
-  return { steps: steps.filter(Boolean), labels }
+  const kept = parts.filter((p) => p.text)
+  return { steps: kept.map((p) => p.text), labels: kept.map((p) => p.n), bare: kept.length < parts.length }
 }
 
 /** Steps as Cook Mode shows them. Captured instructions are one string,
@@ -67,9 +71,10 @@ export function splitSteps(text: string | undefined): string[] {
   return parseSteps(text).steps
 }
 
-/** Whether the text numbers its steps ("1. …"), so a rewrite keeps that look. */
+/** Whether every step is numbered, so a rewrite numbers its steps too. */
 export function isNumbered(text: string | undefined): boolean {
-  return parseSteps(text).labels.length > 0
+  const { labels } = parseSteps(text)
+  return labels.length > 0 && labels.every((l) => l !== null)
 }
 
 /** Steps back into one text: numbered lines, or plain lines. */
@@ -87,13 +92,18 @@ const numbersIn = (s: string) => (s.match(NUMBERS) ?? []).sort()
 const sameList = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i])
 
 /**
- * Whether the steps can be written back without losing a number: every
- * number in the text is either in a step or one of the step labels taken
- * off. A rewrite of text that fails this is never offered or saved.
+ * Whether the steps can be split and written back with nothing lost: no step
+ * is numbered, or every step is, exactly 1, 2, 3 in order (a gap, a late
+ * start, a heading among numbered lines or a lone "3." line means Mise can't
+ * be sure which numbers are labels), and every number in the text is in a
+ * step or is one of those labels. Text that fails is never split or saved.
  */
 export function rewritable(text: string): boolean {
-  const { steps, labels } = parseSteps(text)
-  return sameList(numbersIn(text), [...numbersIn(steps.join('\n')), ...labels].sort())
+  const { steps, labels, bare } = parseSteps(text)
+  if (bare) return false
+  const numbered = labels.filter((l): l is string => l !== null)
+  if (numbered.length && (numbered.length !== labels.length || numbered.some((l, i) => +l !== i + 1))) return false
+  return sameList(numbersIn(text), [...numbersIn(steps.join('\n')), ...numbered].sort())
 }
 
 // Words, numbers ("1.5", "1/2", "1½", "½", "⅙", any other digit), a degree
@@ -129,11 +139,14 @@ interface Tokens {
 function tokens(text: string): Tokens {
   const words: string[] = []
   const amounts: string[] = []
-  const all = [...text.matchAll(TOKEN)]
+  const all = [...text.normalize('NFC').matchAll(TOKEN)]
   const raw = (m: RegExpMatchArray) => (m[1] ?? m[2] ?? m[3]).replace(/\s/g, '')
   all.forEach((m, n) => {
     if (m[4]) return
-    const t = raw(m).toLowerCase().replace(/’/g, "'")
+    // One letter keeps its case ("1 heaping T" is not "1 heaping t"), except
+    // A and I, which start sentences.
+    const r = raw(m)
+    const t = (/^\p{L}$/u.test(r) && !/^[aAiI]$/.test(r) ? r : r.toLowerCase()).replace(/’/g, "'")
     words.push(t)
     if (m[1] || NUMBER_WORDS.has(t)) {
       const next = all[n + 1]
@@ -270,7 +283,7 @@ export function plainParts(step: string): string[] {
     from = c.at + c.skip
   }
   pieces.push(s.slice(from))
-  const out = pieces.map(tidy).filter((p) => /[\p{L}\p{N}]/u.test(p))
+  const out = pieces.map(tidy).filter((p) => /\p{L}/u.test(p))
   return out.length >= 2 ? out : [step]
 }
 
@@ -312,8 +325,14 @@ export function planChanges(steps: string[], proposals: unknown): SplitPlan {
     const after = parts
       .filter((x): x is string => typeof x === 'string')
       .map((x) => x.replace(/\s+/g, ' ').trim())
-      .filter((x) => /[\p{L}\p{N}]/u.test(x))
+      .filter((x) => /\p{L}/u.test(x))
     if (after.length < 2) continue
+    // A part that opens with "1." would read back as a step label and lose
+    // its number; refused like any other bad cut.
+    if (after.some((x) => LINE_LABEL.test(x))) {
+      kept.push(index)
+      continue
+    }
     // Two or more parts is a change even when the words are the same: the
     // cut is the point.
     const before = steps[index]
@@ -345,7 +364,9 @@ export function applyChanges(text: string, changes: StepChange[]): string {
   // Last guard: the new steps carry every number the old ones did, and the
   // text could be read back cleanly. Otherwise the text stays as it was.
   if (!rewritable(text) || !sameList(numbersIn(out.join('\n')), numbersIn(steps.join('\n')))) return text
-  return stepsText(out, isNumbered(text))
+  const result = stepsText(out, isNumbered(text))
+  // And it reads back as exactly these steps (no part mistaken for a label).
+  return sameList(splitSteps(result), out) ? result : text
 }
 
 /**

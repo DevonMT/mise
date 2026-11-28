@@ -9,7 +9,7 @@ import { useBackLayer } from './back'
 import { findDurations, formatLeft } from './cookTimer'
 import { timerKey, useStepTimers } from './useStepTimers'
 import { methodsOf, recipeView, stepsOf, withSteps } from './methods'
-import { plainPlan, splitSteps } from './stepSplit'
+import { plainPlan, rewritable, splitSteps } from './stepSplit'
 import { SplitStepsSheet } from './SplitStepsSheet'
 
 /**
@@ -96,12 +96,20 @@ export function CookMode({
   // The steps as they were when Split Steps opened: the sheet works from this
   // copy, so a sync landing mid-review never swaps the cuts under the cook.
   const [splitting, setSplitting] = useState<string | null>(null)
-  // Splitting renumbers the steps, so it is offered only while no timer runs:
-  // a running one is keyed to the step it started on.
-  const canSplit = steps.length > 0 && recipe.id != null && !timers.some((t) => !t.done)
+  // Splitting renumbers the steps, so it is offered only with no timer at all:
+  // a running one is keyed to the step it started on, and a finished one's
+  // banner still names its step until it is dismissed.
+  const canSplit = steps.length > 0 && recipe.id != null && timers.length === 0
   // Steps the plain split would cut: a wait inside a longer step, named on
   // the Gather screen so it is seen before the pan is hot.
-  const mixed = useMemo(() => plainPlan(splitSteps(view.instructions)).changes.map((c) => c.index), [view.instructions])
+  // Only for steps Split Steps could actually rewrite (no hint it can't keep).
+  const mixed = useMemo(
+    () =>
+      rewritable(view.instructions ?? '')
+        ? plainPlan(splitSteps(view.instructions)).changes.map((c) => c.index)
+        : [],
+    [view.instructions],
+  )
 
   // Saves the accepted split (#1002) into this method's steps alone, and only
   // if they are still what was split: a sync or another device may have

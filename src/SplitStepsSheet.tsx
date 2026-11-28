@@ -70,6 +70,8 @@ export function SplitStepsSheet({
   }, [ai, steps, asTitle])
 
   const loading = ai && steps.length > 0 && asked === null
+  // The model's cuts are on screen (not the plain split, with AI off or down).
+  const usedAi = ai && !!asked?.plan
   const plan: SplitPlan & { plainFor?: number[] } = ai && asked?.plan ? asked.plan : plain
   const nums = (is: number[]) => is.map((i) => i + 1).join(', ')
   const steps1 = (is: number[]) => `${is.length === 1 ? 'step' : 'steps'} ${nums(is)}`
@@ -115,12 +117,15 @@ export function SplitStepsSheet({
       ) : (
         <>
           <p className="ss-sub">
-            One action per step, with each wait on its own so it gets a timer. Amounts, times and
-            temperatures stay as written.
+            {usedAi
+              ? 'One action per step, with each wait on its own so it gets a timer.'
+              : 'Each wait goes on its own step so it gets a timer.'}{' '}
+            Amounts, times and temperatures stay as written.
           </p>
           {asked?.error && (
             <p className="ss-note" role="status">
-              {asked.error} These cuts are at sentence breaks only.
+              {asked.error}
+              {plan.changes.length > 0 && ' These cuts are at sentence breaks only.'}
             </p>
           )}
           {!!plan.plainFor?.length && (
@@ -136,12 +141,19 @@ export function SplitStepsSheet({
           )}
           {!safe && (
             <p className="ss-note">
-              Mise can't tell these step numbers from the amounts, so it left the steps as written. Put
-              each step on its own line to split them.
+              Mise can't tell these step numbers from the amounts, so it left the steps as written.
+              Number the steps 1, 2, 3, one per line, to split them.
             </p>
           )}
           {plan.changes.length === 0 ? (
-            safe && plan.kept.length === 0 && <p className="ss-empty">Nothing to split. Each step is already one action.</p>
+            safe &&
+            plan.kept.length === 0 && (
+              <p className="ss-empty">
+                {usedAi
+                  ? 'Nothing to split. Each step is already one action.'
+                  : 'Nothing to split. No step has a wait mixed in with other work.'}
+              </p>
+            )
           ) : (
             <ul className="ss-cards">
               {plan.changes.map((c) => {

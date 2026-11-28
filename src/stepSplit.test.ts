@@ -173,8 +173,8 @@ test('splitting twice changes nothing the second time', () => {
 
 test('a step number needs a space, so 1.5 cups keeps its 1', () => {
   assert.deepEqual(splitSteps('1.5 cups milk go in last.\n1. Stir.'), ['1.5 cups milk go in last.', 'Stir.'])
-  // A "2." with no step 1 before it is the recipe's own text, kept whole.
-  assert.deepEqual(splitSteps('1.5 cups milk go in last.\n2. Stir.'), ['1.5 cups milk go in last.', '2. Stir.'])
+  // Any line label comes off, as Cook Mode always did, even with no step 1 before it.
+  assert.deepEqual(splitSteps('1.5 cups milk go in last.\n2. Stir.'), ['1.5 cups milk go in last.', 'Stir.'])
   assert.equal(isNumbered('1.5 cups milk'), false)
 })
 
@@ -249,10 +249,13 @@ test('a number ending a sentence is never read as a step label, so the 12 surviv
   const split = applyChanges(labelled, plainPlan(splitSteps(labelled)).changes)
   assert.equal(split, '1. Brown beef.\n2. Divide dough into 12.\n3. Roll each and bake 10 minutes.\n4. Meanwhile, make icing.')
 
-  // On its own line, "12. Roll" after step 2 is text too.
-  assert.deepEqual(splitSteps('1. Brown.\n2. Divide dough into\n12. Roll each.'), ['Brown.', 'Divide dough into', '12. Roll each.'])
-  // Sections may start again at 1.
+  // On its own line a leading number is read as a label, as always; such text
+  // is never rewritten, since its labels don't run 1, 2, 3.
+  assert.deepEqual(splitSteps('1. Brown.\n2. Divide dough into\n12. Roll each.'), ['Brown.', 'Divide dough into', 'Roll each.'])
+  assert.equal(rewritable('1. Brown.\n2. Divide dough into\n12. Roll each.'), false)
+  // Sections that start again at 1 display fine but are not rewritten.
   assert.deepEqual(splitSteps('1. Sauce.\n2. Simmer.\n1. Pasta.\n2. Boil.'), ['Sauce.', 'Simmer.', 'Pasta.', 'Boil.'])
+  assert.equal(rewritable('1. Sauce.\n2. Simmer.\n1. Pasta.\n2. Boil.'), false)
 })
 
 test('applyChanges never saves text that lost a number', () => {
@@ -289,4 +292,59 @@ test('steps the model left alone or never saw still get the plain cut (architect
   // Nothing was refused, so no "the AI's split" note.
   assert.deepEqual(merged.plainFor, [])
   assert.deepEqual(merged.kept, [])
+})
+
+/* ---------- Architect round 2 ---------- */
+
+test('existing recipes read as before: a gap or a late start loses its labels, and is not rewritten (architect r2.1)', () => {
+  const gap = '1. Brown the beef.\n2. Drain.\n4. Simmer 20 minutes; meanwhile chop.\n5. Serve.'
+  assert.deepEqual(splitSteps(gap), ['Brown the beef.', 'Drain.', 'Simmer 20 minutes; meanwhile chop.', 'Serve.'])
+  assert.equal(rewritable(gap), false)
+  assert.equal(applyChanges(gap, plainPlan(splitSteps(gap)).changes), gap)
+
+  const late = '2. Mix.\n3. Simmer 20 minutes; meanwhile chop the onions.'
+  assert.deepEqual(splitSteps(late), ['Mix.', 'Simmer 20 minutes; meanwhile chop the onions.'])
+  assert.equal(rewritable(late), false)
+  assert.equal(applyChanges(late, plainPlan(splitSteps(late)).changes), late)
+
+  // A heading among numbered lines: shown as its own line, never numbered by a rewrite.
+  const heading = 'For the sauce:\n1. Simmer 20 minutes; meanwhile chop.\n2. Serve.'
+  assert.deepEqual(splitSteps(heading), ['For the sauce:', 'Simmer 20 minutes; meanwhile chop.', 'Serve.'])
+  assert.equal(isNumbered(heading), false)
+  assert.equal(rewritable(heading), false)
+  assert.equal(applyChanges(heading, plainPlan(splitSteps(heading)).changes), heading)
+
+  // A lone "3." line is no step, and the text is not rewritten.
+  assert.deepEqual(splitSteps('1. Mix.\n2.\n3. Bake 20 minutes.'), ['Mix.', 'Bake 20 minutes.'])
+  assert.equal(rewritable('1. Mix.\n2.\n3. Bake 20 minutes.'), false)
+
+  // Plain lines and a clean 1, 2, 3 run are still rewritten.
+  assert.ok(rewritable('Brown the beef.\nSimmer 20 minutes; meanwhile chop.'))
+  assert.ok(rewritable('1. Brown the beef.\n2. Simmer 20 minutes; meanwhile chop.'))
+})
+
+test('a part needs a letter, so "3." is never a step (architect r2.1)', () => {
+  assert.deepEqual(planChanges(['Simmer 20 minutes; meanwhile chop.'], [{ index: 0, parts: ['3.', 'Simmer 20 minutes; meanwhile chop.'] }]), { changes: [], kept: [] })
+  assert.ok(plainParts('Bake 20 minutes. 3. Cool.').every((p) => /\p{L}/u.test(p)))
+})
+
+test('a part that opens with a label is refused, and the output must read back as itself (architect r2.2)', () => {
+  const step = 'Make 2 loaves and freeze 1. Bake the other 30 minutes, then cool.'
+  const plan = planChanges([step], [{ index: 0, parts: ['Make 2 loaves and freeze', '1. Bake the other 30 minutes.', 'Cool.'] }])
+  assert.deepEqual(plan.changes, [])
+  assert.deepEqual(plan.kept, [0])
+  // Even handed straight to applyChanges: in plain lines "1. Bake" would read
+  // back as a label and lose its 1, so the text stays as it was.
+  assert.equal(applyChanges(step, [{ index: 0, before: step, after: ['Make 2 loaves and freeze', '1. Bake the other 30 minutes.', 'Cool.'] }]), step)
+})
+
+test('one letter keeps its case wherever it sits: "1 heaping T" is not "1 heaping t" (architect r2.3)', () => {
+  assert.equal(keepsEverything('Add 1 heaping T sugar; simmer 5 minutes.', ['Add 1 heaping t sugar.', 'Simmer 5 minutes.']), false)
+  assert.equal(keepsEverything('Add 2 level t salt; simmer 5 minutes.', ['Add 2 level T salt.', 'Simmer 5 minutes.']), false)
+  assert.equal(keepsEverything('Add 1 scant C milk; bake 5 minutes.', ['Add 1 scant c milk.', 'Bake 5 minutes.']), false)
+  assert.ok(keepsEverything('Add 1 heaping T sugar; simmer 5 minutes.', ['Add 1 heaping T sugar.', 'Simmer 5 minutes.']))
+  // "A" and "I" start sentences, so a cut may capitalize them.
+  assert.ok(keepsEverything('Bake 20 minutes; a skewer comes out clean.', ['Bake 20 minutes.', 'A skewer comes out clean.']))
+  // The same letters in another Unicode form are the same words.
+  assert.ok(keepsEverything('Sauté 5 minutes; meanwhile chop.', ['Sauté 5 minutes.', 'Meanwhile, chop.']))
 })
