@@ -286,7 +286,7 @@ export function RefineSheet({ listId, onClose }: { listId: number; onClose: () =
 
       <div className="fullview-foot">
         <button className="primary" onClick={onClose}>
-          Done
+          Back to List
         </button>
       </div>
     </div>
