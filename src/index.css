@@ -1222,19 +1222,29 @@
   opacity: 1;
 }
 .rev-check {
+  /* A 44px target drawn as a 30px box: the negative margins keep the row's
+     layout where the 30px button had it (#1035). */
+  position: relative;
+  isolation: isolate;
   flex: 0 0 auto;
-  width: 30px;
-  height: 30px;
-  margin-top: 4px;
-  border-radius: 8px;
-  border: 2px solid var(--line);
+  width: var(--tap);
+  height: var(--tap);
+  margin: -3px -7px 0;
   color: var(--accent-ink);
   font-weight: 900;
   display: flex;
   align-items: center;
   justify-content: center;
 }
-.rev-row.on .rev-check {
+.rev-check::before {
+  content: '';
+  position: absolute;
+  inset: 7px;
+  z-index: -1;
+  border-radius: 8px;
+  border: 2px solid var(--line);
+}
+.rev-row.on .rev-check::before {
   background: var(--accent);
   border-color: var(--accent);
 }
@@ -1528,7 +1538,11 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  /* 44px to tap, laid out at its old 24px: the margins give the padding back
+     (#1035). */
+  min-height: var(--tap);
   padding: 2px 0;
+  margin-block: -10px;
   border: 0;
   background: none;
   font: inherit;
