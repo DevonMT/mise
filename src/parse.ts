@@ -81,9 +81,17 @@ export function fileToDataUrl(file: File): Promise<string> {
  * The endpoint lives on the mini behind the platform gateway; being signed in
  * is what authorises the call. Errors are phrased for a phone, not a console.
  */
-async function postJson<T>(path: string, body: unknown, label: string): Promise<T> {
+export async function postJson<T>(
+  path: string,
+  body: unknown,
+  label: string,
+  opts: { signal?: AbortSignal; unreachable?: string } = {},
+): Promise<T> {
   const ctrl = new AbortController()
   const timer = setTimeout(() => ctrl.abort(), 45_000)
+  // A caller's own cancel (Cook Mode's Ask closing) aborts the same request.
+  const cancel = () => ctrl.abort()
+  opts.signal?.addEventListener('abort', cancel)
   let res: Response
   try {
     res = await fetch(`${PARSE_URL}${path}`, {
@@ -97,15 +105,17 @@ async function postJson<T>(path: string, body: unknown, label: string): Promise<
       signal: ctrl.signal,
     })
   } catch (e) {
+    if (opts.signal?.aborted) throw e
     if (e instanceof DOMException && e.name === 'AbortError') {
       throw new Error(`${label} timed out. Check your connection and try again.`)
     }
     // fetch rejects (TypeError "Failed to fetch") when the server is
     // unreachable. Since the move off the tailnet this is an ordinary
     // connectivity problem, not "Tailscale is off".
-    throw new Error("Can't reach the parser. Check your connection and try again.")
+    throw new Error(opts.unreachable ?? "Can't reach the parser. Check your connection and try again.")
   } finally {
     clearTimeout(timer)
+    opts.signal?.removeEventListener('abort', cancel)
   }
   const data = await res.json().catch(() => ({}))
   // 401 and 403 are different problems: one is "you are signed out", the other

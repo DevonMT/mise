@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { Recipe } from './db'
 import { kitchenNumber } from './recipeText'
@@ -9,6 +9,9 @@ import { useBackLayer } from './back'
 import { findDurations, formatLeft } from './cookTimer'
 import { timerKey, useStepTimers } from './useStepTimers'
 import { methodsOf, recipeView } from './methods'
+import { useAiEnabled } from './edition'
+import { askContext } from './ask'
+import { AskPanel } from './AskPanel'
 
 /**
  * Cook mode: one step at a time, big, with the screen kept awake.
@@ -80,8 +83,21 @@ export function CookMode({
   onToggleOptional: (i: number) => void
   onClose: () => void
 }) {
-  const dialogRef = useDialog(onClose)
+  // Ask (#1003): open across steps, its question and answer per step.
+  const aiOn = useAiEnabled()
+  const [asking, setAsking] = useState(false)
+  const closeAsk = useCallback(() => setAsking(false), [])
+  // Escape closes Ask before Cook Mode. A stable handler too: useDialog moves
+  // focus to the first control whenever its handler changes, which would pull
+  // it out of the question box whenever the detail page re-rendered.
+  const escRef = useRef(onClose)
+  useEffect(() => {
+    escRef.current = asking ? closeAsk : onClose
+  })
+  const onEscape = useCallback(() => escRef.current(), [])
+  const dialogRef = useDialog(onEscape)
   useBackLayer(true, onClose)
+  useBackLayer(asking && aiOn, closeAsk)
   useWakeLock()
   const { timers, now, start, remove } = useStepTimers()
 
@@ -157,6 +173,16 @@ export function CookMode({
         <span className="cook-count">
           {picking ? 'Method' : at === 0 ? 'Gather' : `Step ${at} of ${steps.length}`}
         </span>
+        {aiOn && !picking && (
+          <button
+            className={asking ? 'cook-ask-open on' : 'cook-ask-open'}
+            aria-pressed={asking}
+            onClick={() => setAsking((a) => !a)}
+          >
+            <Icon name="message" size={20} />
+            Ask
+          </button>
+        )}
       </div>
 
       {(() => {
@@ -295,6 +321,14 @@ export function CookMode({
               )
             })}
           </>
+        )}
+        {aiOn && asking && !picking && (
+          <AskPanel
+            key={`${method?.id ?? ''}:${at}`}
+            gathering={at === 0}
+            context={() => askContext(recipe, method?.id, factor, includeOptional, steps, at)}
+            onClose={closeAsk}
+          />
         )}
       </div>
 

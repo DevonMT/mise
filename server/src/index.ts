@@ -24,6 +24,7 @@ import {
   parseReply,
   standardizeReply,
 } from './parseContract.js'
+import { ASK_SCHEMA, ASK_SYSTEM, askPrompt, askReply, askRequest } from './askContract.js'
 import { authorize, brokerFailure, capFrom, createCallCap, unexpectedFailure } from './guard.js'
 import { timingSafeEqual } from 'node:crypto'
 
@@ -419,6 +420,55 @@ app.post('/api/standardize', async (c) => {
       return c.json({ error: f.error }, f.status)
     }
     const f = unexpectedFailure('fill in those sizes')
+    return c.json({ error: f.error }, f.status)
+  }
+})
+
+/**
+ * POST /api/ask (#1003)
+ * body: { question: string, recipe: { title, method?, servings?, scale, ingredients: [{text, optional?}], steps: string[], step, tips? } }
+ * -> { answer: string }
+ *
+ * A question asked in Cook Mode, with the recipe the cook is on as context.
+ * Gated like every model route (guard.ts: the `full` variant) and capped. The
+ * body holds the recipe and the question only; nothing else about the person
+ * reaches the model (the broker's `user` is for the ledger, not the prompt).
+ */
+app.post('/api/ask', async (c) => {
+  let body: unknown
+  try {
+    body = await c.req.json()
+  } catch {
+    return c.json({ error: 'Invalid JSON body.' }, 400)
+  }
+  const req = askRequest(body)
+  if (!req) return c.json({ error: 'Type or say a question first.' }, 400)
+
+  const capped = overCap(c)
+  if (capped) return capped
+
+  try {
+    const data = await askStructured<unknown>({
+      user: c.get('caller'),
+      prompt: askPrompt(req),
+      schema: ASK_SCHEMA,
+      system: ASK_SYSTEM,
+      // A few sentences; a long answer is no use mid-step.
+      maxTokens: 600,
+    })
+    const reply = askReply(data)
+    if (!reply) {
+      const f = unexpectedFailure('answer that')
+      return c.json({ error: f.error }, 502)
+    }
+    return c.json(reply)
+  } catch (e) {
+    console.error('ask error:', e)
+    if (e instanceof BrokerError) {
+      const f = brokerFailure(e, 'answer that', 'answer')
+      return c.json({ error: f.error }, f.status)
+    }
+    const f = unexpectedFailure('answer that')
     return c.json({ error: f.error }, f.status)
   }
 })
