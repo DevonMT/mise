@@ -3216,11 +3216,12 @@
   grid-template-areas:
     'qty unit name'
     'aisle aisle act';
-  gap: 6px;
+  gap: var(--space-2);
   padding: 10px 0;
   border-bottom: 1px solid var(--line);
 }
 .ed-row .field {
+  min-height: var(--tap);
   padding: 9px 10px;
   font-size: 0.95rem;
   border-radius: var(--radius);
@@ -3232,6 +3233,7 @@
 .ed-opt {
   grid-area: act;
   justify-self: start;
+  min-height: var(--tap);
   padding: 6px 12px;
   border-radius: 999px;
   border: 1.5px solid var(--line);
@@ -3248,8 +3250,8 @@
 .ed-del {
   grid-area: act;
   justify-self: end;
-  width: 36px;
-  height: 36px;
+  width: var(--tap);
+  height: var(--tap);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -3266,7 +3268,7 @@
 }
 @media (min-width: 700px) {
   .ed-row {
-    grid-template-columns: 64px 80px 1fr 170px auto 36px;
+    grid-template-columns: 64px 80px 1fr 170px auto var(--tap);
     grid-template-areas: 'qty unit name aisle opt del';
     align-items: end;
   }
@@ -3331,7 +3333,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-2);
   padding: 8px 0 2px;
 }
 .ed-method-num {
@@ -3339,7 +3341,7 @@
   font-weight: 800;
 }
 .ed-method-btn {
-  min-height: 40px;
+  min-height: var(--tap);
   padding: 6px 12px;
   border: 1.5px solid var(--line);
   border-radius: 999px;
@@ -3353,6 +3355,13 @@
 }
 .ed-method-btn.danger {
   color: var(--danger);
+}
+/* Remove a whole method sat 6px from Move Down (#1035). On a phone it wraps to
+   its own row; wider, it keeps a clear space from the moves. */
+@media (min-width: 700px) {
+  .ed-method-btn.danger {
+    margin-inline-start: var(--space-4);
+  }
 }
 /* Cook Mode's first question when a recipe has methods. */
 .cook-methods {
