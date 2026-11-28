@@ -199,9 +199,6 @@ function RecipeDetail({
     setAdding(target)
   }
 
-  /** The multiplier buttons: ½×, 1×, 2×, 3× the recipe as written. */
-  const MULTIPLIERS: Array<[number, string]> = [[0.5, '½×'], [1, '1×'], [2, '2×'], [3, '3×']]
-  const setFactor = (m: number) => setN(base ? Math.max(1, Math.round(base * m * 100) / 100) : m)
 
   const [sharing, setSharing] = useState(false)
   const [editing, setEditing] = useState(false)
@@ -337,23 +334,20 @@ ${url}`)
       <div className="scaler">
         <span className="scaler-label">{base ? 'Servings' : 'Batch ×'}</span>
         <div className="stepper">
-          <button onClick={() => setN((v) => Math.max(min, +(v - step).toFixed(2)))}>−</button>
-          <span className="stepper-val">{base ? n : `×${n}`}</span>
-          <button onClick={() => setN((v) => +(v + step).toFixed(2))}>＋</button>
+          {/* One control for one number: the ½× 1× 2× 3× chips were a second one (#1034). */}
+          <button
+            aria-label={base ? 'Fewer Servings' : 'Smaller Batch'}
+            onClick={() => setN((v) => Math.max(min, +(v - step).toFixed(2)))}
+          >
+            −
+          </button>
+          <span className="stepper-val" aria-live="polite">
+            {base ? n : `×${n}`}
+          </span>
+          <button aria-label={base ? 'More Servings' : 'Bigger Batch'} onClick={() => setN((v) => +(v + step).toFixed(2))}>
+            ＋
+          </button>
         </div>
-        <div className="mult-chips" role="group" aria-label="Scale the recipe">
-          {MULTIPLIERS.map(([m, label]) => {
-            const on = Math.abs(factor - m) < 0.001
-            return (
-              <button key={m} className={on ? 'chip on' : 'chip'} aria-pressed={on} onClick={() => setFactor(m)}>
-                {label}
-              </button>
-            )
-          })}
-        </div>
-        {base > 0 && n !== base && !MULTIPLIERS.some(([m]) => Math.abs(factor - m) < 0.001) && (
-          <span className="scaler-note">{factor.toFixed(2)}×</span>
-        )}
       </div>
 
       <div className="ing-list">

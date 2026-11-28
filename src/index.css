@@ -1442,20 +1442,6 @@
   font-weight: 800;
   font-size: 1.1rem;
 }
-.scaler-note {
-  color: var(--muted);
-  font-size: 0.85rem;
-}
-/* ½× 1× 2× 3× beside the stepper (#811). */
-.mult-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.mult-chips .chip {
-  padding: 7px 11px;
-  min-width: 44px;
-}
 /* The add-to-list review (#811): what the recipe says, then what to buy. */
 .buy-lines {
   display: flex;
