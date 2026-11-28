@@ -59,15 +59,14 @@ export function ImportLinkSheet({
     const hash = shareHashIn(raw) ?? `#i=${raw.replace(/^#?i?=?/, '')}`
     const payload = await decodeShare(hash)
     if (payload) onDecoded(payload)
-    else setErr("That doesn't look like a Mise share link.")
+    else setErr('That isn’t a Mise share link. Check that you copied all of it.')
   }
 
   return (
     <Sheet className="import" label="Import" onClose={onClose}>
       <h3 className="sheet-title">Paste a Shared Link</h3>
       <p className="review-hint">
-        Paste a Mise list or recipe link someone sent you — you’ll get to review it before anything’s
-        added.
+        Paste a Mise list or recipe link. You’ll see what’s in it before anything is added.
       </p>
       <Field id="import-link" label="Share link">
         {(p) => (
@@ -137,12 +136,14 @@ export function ImportSheet({
       const replace = await recipeToReplace(recipe.title)
       if (replace != null) await db.recipes.update(replace, recipe)
       else await db.recipes.add(recipe as Recipe)
-      onDone(`Saved “${payload.title}” to your recipes`)
+      onDone(`Saved “${payload.title}” to Recipes`)
     }
 
     return (
       <Sheet className="import" label="Import" onClose={onClose}>
-        <div className="import-badge">📖 Shared recipe</div>
+        <div className="import-badge">
+          <Icon name="book" size={15} /> Shared Recipe
+        </div>
         <h3 className="sheet-title">{payload.title}</h3>
         <p className="review-hint">
           {payload.servings ? `Serves ${payload.servings} · ` : ''}
@@ -190,7 +191,7 @@ export function ImportSheet({
     setBusy(true)
     const id = await createList(payload.name, payload.kind)
     for (const s of payload.items) await addItem(toNewItem(s, id))
-    onDone(`Imported “${payload.name}” (${payload.items.length} items)`, id)
+    onDone(`Added “${payload.name}” with ${payload.items.length} items`, id)
   }
 
   const mergeIntoExisting = async (listId: number, listName: string) => {
@@ -202,7 +203,7 @@ export function ImportSheet({
   return (
     <Sheet className="import" label="Import" onClose={onClose}>
       <div className="import-badge">
-        <Icon name={meta.icon} size={15} /> Shared {meta.label.toLowerCase()} list
+        <Icon name={meta.icon} size={15} /> Shared {meta.label} List
       </div>
       <h3 className="sheet-title">{payload.name}</h3>
       <p className="review-hint">{payload.items.length} items</p>
@@ -219,7 +220,7 @@ export function ImportSheet({
 
       {compatible.length > 0 && (
         <>
-          <p className="qa-head">Or merge into</p>
+          <p className="qa-head">Or Merge Into</p>
           <div className="list-rows">
             {compatible.map((l) => (
               <button
@@ -233,7 +234,7 @@ export function ImportSheet({
                 </span>
                 <span className="list-body">
                   <span className="list-name">{l.name}</span>
-                  <span className="list-sub">duplicates will merge</span>
+                  <span className="list-sub">Merge Here</span>
                 </span>
               </button>
             ))}

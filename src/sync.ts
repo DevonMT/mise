@@ -731,7 +731,7 @@ export function withoutSync<T>(fn: () => Promise<T>): Promise<T> {
 async function syncOnce(): Promise<SyncResult> {
   if (!syncEnabled()) return { ok: false, reason: 'off', message: 'Sync is off.' }
   if (!navigator.onLine) {
-    return { ok: false, reason: 'offline', message: 'No connection — your list is safe on this device.' }
+    return { ok: false, reason: 'offline', message: 'No connection. Your lists are saved on this device.' }
   }
 
   const bound = boundAccount()
@@ -739,7 +739,7 @@ async function syncOnce(): Promise<SyncResult> {
   try {
     payload = await localState()
   } catch {
-    return { ok: false, reason: 'error', message: 'Could not read the local database.' }
+    return { ok: false, reason: 'error', message: 'Mise couldn’t read your lists on this device. Reload and try again.' }
   }
 
   let res: Response
@@ -753,33 +753,33 @@ async function syncOnce(): Promise<SyncResult> {
       body: JSON.stringify({ ...payload, deviceId: deviceId(), account: bound ?? undefined }),
     })
   } catch {
-    return { ok: false, reason: 'offline', message: 'Could not reach the server.' }
+    return { ok: false, reason: 'offline', message: 'Mise couldn’t connect. Check your connection and try again.' }
   }
 
   if (res.status === 409) {
     const body = (await res.json().catch(() => null)) as { account?: unknown } | null
     if (typeof body?.account === 'string' && body.account) return mismatch(body.account)
-    return { ok: false, reason: 'error', message: 'Server said 409.' }
+    return { ok: false, reason: 'error', message: 'Sync didn’t go through. Try again.' }
   }
 
   if (res.status === 401) {
-    return { ok: false, reason: 'signin', message: 'Signed out. Sign in at id.devondoes.dev, then sync again.' }
+    return { ok: false, reason: 'signin', message: 'Signed out. Sign in from the bar at the top, then sync again.' }
   }
   if (res.status === 403) {
-    return { ok: false, reason: 'forbidden', message: 'This account does not have access to Mise.' }
+    return { ok: false, reason: 'forbidden', message: 'This account doesn’t have access to Mise. Request it on devondoes.dev.' }
   }
   if (!res.ok) {
-    return { ok: false, reason: 'error', message: `Server said ${res.status}.` }
+    return { ok: false, reason: 'error', message: `Sync didn’t go through (error ${res.status}). Try again.` }
   }
 
   let state: State
   try {
     state = (await res.json()) as State
   } catch {
-    return { ok: false, reason: 'error', message: 'The server sent something unreadable.' }
+    return { ok: false, reason: 'error', message: 'Sync didn’t go through. Try again.' }
   }
   if (!Array.isArray(state?.records) || !Array.isArray(state?.tombstones)) {
-    return { ok: false, reason: 'error', message: 'The server sent an unexpected shape.' }
+    return { ok: false, reason: 'error', message: 'Sync didn’t go through. Try again.' }
   }
   if (typeof state.account === 'string' && state.account) {
     // Belt and braces: a platform that names the account but did not refuse.
@@ -847,7 +847,7 @@ function markInStep(): void {
 
 const mismatch = (account: string): SyncResult => ({
   ok: false, reason: 'account', account,
-  message: 'These lists belong to a different account from the one signed in, so this device is not syncing.',
+  message: 'These lists belong to a different account from the one signed in, so this device isn’t syncing.',
 })
 
 /**

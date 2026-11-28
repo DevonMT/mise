@@ -54,8 +54,8 @@ export function AccountSheet({ account, onClose, onKept }: {
         Clear This Device
       </button>
       <p className="account-note">
-        Removes them here and loads this account’s lists. They stay in the other account; only
-        changes made here since its last sync are lost.
+        Removes them here and loads this account’s lists. They stay in the other account. Changes
+        made here since its last sync are lost.
       </p>
       <button className="ghost" onClick={keep} disabled={busy}>
         Keep Them as Mine

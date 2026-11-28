@@ -399,7 +399,7 @@ export function CookMode({
           </button>
         ) : (
           <button className="primary" onClick={onClose}>
-            Done
+            Finish Cooking
           </button>
         )}
       </div>

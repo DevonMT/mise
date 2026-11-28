@@ -93,7 +93,9 @@ export function RecipesView({
         <div className="view-empty">
           <p>
             No recipes yet.{' '}
-            {aiOn ? 'Snap, paste, link or type one in.' : 'Enter one by hand.'}
+            {aiOn
+              ? 'Tap New Recipe to add one from a photo, a link, or text you paste or type.'
+              : 'Tap New Recipe to type one in.'}
           </p>
           <button className="add-btn" onClick={onAddRecipe}>
             <Icon name="plus" size={18} /> New Recipe
@@ -119,10 +121,9 @@ export function RecipesView({
             <button key={r.id} className="recipe-card" onClick={() => setSelected(r)}>
               <span className="recipe-title">{r.title}</span>
               <span className="recipe-sub">
-                {r.servings ? `serves ${r.servings} · ` : ''}
+                {r.servings ? `Serves ${r.servings} · ` : ''}
                 {allLines(r).length} ingredients
-                {methodsOf(r).length >= 2 ? ` · ${methodsOf(r).length} methods` : r.instructions ? ' · has steps' : ''}
-                {r.tips && r.tips.length > 0 ? ' · has tips' : ''}
+                {methodsOf(r).length >= 2 ? ` · ${methodsOf(r).length} methods` : ''}
               </span>
             </button>
           ))}
@@ -193,7 +194,7 @@ function RecipeDetail({
   const add = async () => {
     const target = await defaultGroceryListId(activeListId)
     if (target == null) {
-      onToast('No grocery list to add to. Make one first.')
+      onToast('No grocery list yet. Make one in Your Lists.')
       return
     }
     setAdding(target)
@@ -239,9 +240,9 @@ ${url}`)
     setSharing(false)
     try {
       await navigator.clipboard.writeText(value)
-      onToast(what === 'text' ? 'Recipe copied' : 'Link copied')
+      onToast(what === 'text' ? 'Copied the recipe.' : 'Copied the link.')
     } catch {
-      onToast('Could not copy that.')
+      onToast('Couldn’t copy that. Try again.')
     }
   }
 
@@ -261,6 +262,7 @@ ${url}`)
     const pack = formatBuy({ sizeAmount: ing.sizeAmount, sizeUnit: ing.sizeUnit, packaging: ing.packaging })
     return (
       <span className="ing-qty">
+        {/* copy-ok: unicode-deco the ≈ estimate mark (#774) is a symbol on amounts */}
         {qty && (ing.amountEstimated ? <span title="Estimated by Mise">≈ {qty}</span> : qty)}
         {pack && (
           <span className="ing-pack" title={ing.sizeEstimated ? 'Standard size, estimated by Mise' : undefined}>
@@ -337,9 +339,9 @@ ${url}`)
       <div className="scaler">
         <span className="scaler-label">{base ? 'Servings' : 'Batch ×'}</span>
         <div className="stepper">
-          <button onClick={() => setN((v) => Math.max(min, +(v - step).toFixed(2)))}>−</button>
+          <button aria-label="Fewer servings" onClick={() => setN((v) => Math.max(min, +(v - step).toFixed(2)))}>−</button>
           <span className="stepper-val">{base ? n : `×${n}`}</span>
-          <button onClick={() => setN((v) => +(v + step).toFixed(2))}>＋</button>
+          <button aria-label="More servings" onClick={() => setN((v) => +(v + step).toFixed(2))}>＋</button>
         </div>
         <div className="mult-chips" role="group" aria-label="Scale the recipe">
           {MULTIPLIERS.map(([m, label]) => {
@@ -361,7 +363,7 @@ ${url}`)
           <button
             key={i}
             className="ing-row ing-tap"
-            aria-label={`${ing.displayName}: add to shopping list or pantry`}
+            aria-label={`${ing.displayName}: add to a grocery list or the pantry`}
             onClick={() => setPicked(i)}
           >
             <span className="ing-name">{ing.displayName}</span>
@@ -372,7 +374,7 @@ ${url}`)
 
       {optional.length > 0 && (
         <div className="opt-block">
-          <h4 className="steps-head">Optional (Tap to Include)</h4>
+          <h4 className="steps-head">Optional Extras</h4>
           <div className="ing-list">
             {optional.map(({ ing, i }) => {
               const on = optSel.has(i)
@@ -385,7 +387,7 @@ ${url}`)
                   </button>
                   <button
                     className="opt-more"
-                    aria-label={`${ing.displayName}: add to shopping list or pantry`}
+                    aria-label={`${ing.displayName}: add to a grocery list or the pantry`}
                     onClick={() => setPicked(i)}
                   >
                     <Icon name="cart" size={18} />
@@ -398,7 +400,10 @@ ${url}`)
       )}
 
       {anyEstimate && (
-        <p className="std-note">≈ Estimated by Mise: standard sizes and amounts the recipe left out.</p>
+        <p className="std-note">
+          {/* copy-ok: unicode-deco the ≈ estimate mark (#774) is a symbol on amounts */}
+          ≈ marks a standard size or amount Mise filled in because the recipe left it out.
+        </p>
       )}
 
       <MatchNames recipe={recipe} onToast={onToast} />
@@ -413,7 +418,7 @@ ${url}`)
       {tips.length > 0 && (
         <div className="tips">
           <h4 className="steps-head steps-head-icon">
-            <Icon name="bulb" size={16} /> Tips &amp; ideas
+            <Icon name="bulb" size={16} /> Tips &amp; Ideas
           </h4>
           <ul className="tips-list">
             {tips.map((t, i) => (
@@ -485,7 +490,7 @@ ${url}`)
           <button className="menu-item" onClick={textRecipe}>
             <Icon name="message" size={20} />
             <span className="menu-item-body">
-              Text the recipe
+              Text the Recipe
               <span className="menu-item-sub">
                 Ingredients and steps{base ? `, for ${n} servings` : factor !== 1 ? `, ×${n}` : ''}
               </span>
@@ -494,23 +499,23 @@ ${url}`)
           <button className="menu-item" onClick={() => void textLink()}>
             <Icon name="link" size={20} />
             <span className="menu-item-body">
-              Text a link
-              <span className="menu-item-sub">Opens for anyone, no Mise account needed</span>
+              Text a Link
+              <span className="menu-item-sub">Anyone can open it without Mise</span>
             </span>
           </button>
           {typeof navigator.share === 'function' && (
             <button className="menu-item" onClick={() => void shareElsewhere()}>
               <Icon name="share" size={20} />
-              Share the link another way
+              Share the Link Another Way
             </button>
           )}
           <button className="menu-item" onClick={() => void copy('text')}>
             <Icon name="copy" size={20} />
-            Copy the recipe
+            Copy the Recipe
           </button>
           <button className="menu-item" onClick={() => void copy('link')}>
             <Icon name="clipboard" size={20} />
-            Copy the link
+            Copy the Link
           </button>
         </Sheet>
       )}

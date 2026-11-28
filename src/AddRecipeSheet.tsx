@@ -252,7 +252,7 @@ export function AddRecipeSheet({
               <div className="rev-body">
                 <div className="rev-top">
                   <span className="rev-name">{r.ing.displayName}</span>
-                  {r.inPantry && <span className="rev-tag">in pantry</span>}
+                  {r.inPantry && <span className="rev-tag">In Pantry</span>}
                 </div>
                 <div className="buy-lines">
                   {recipeSays && (

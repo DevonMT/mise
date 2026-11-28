@@ -50,10 +50,10 @@ export function QuickAddSheet({
   }
 
   return (
-    <Sheet className="quickadd" label="Quick add from favourites" onClose={onClose}>
+    <Sheet className="quickadd" label="Quick Add" onClose={onClose}>
       <div className="qa-header">
         <h3 className="sheet-title">
-          <Icon name="star" size={20} /> Quick add
+          <Icon name="star" size={20} /> Quick Add
         </h3>
         <button className="add-btn" onClick={onAddNew}>
           <Icon name="plus" size={18} /> New
@@ -62,8 +62,7 @@ export function QuickAddSheet({
 
       {favorites.length === 0 ? (
         <p className="review-hint">
-          No favorites yet. Open any item on your list and tap the star to keep it here for one-tap
-          adding — or use New to add something.
+          No favorites yet. Open an item on your list and tap Add to Favorites to see it here.
         </p>
       ) : (
         <div className="qa-grid">
@@ -74,7 +73,7 @@ export function QuickAddSheet({
                 <span className="qa-hint">
                   {added.has(c.canonicalKey) ? (
                     <>
-                      <Icon name="check" size={15} strokeWidth={3} /> added
+                      <Icon name="check" size={15} strokeWidth={3} /> Added
                     </>
                   ) : (
                     <Icon name="plus" size={18} />
@@ -83,7 +82,7 @@ export function QuickAddSheet({
               </button>
               <button
                 className="qa-star on"
-                aria-label="Unfavorite"
+                aria-label={`Remove ${c.displayName} from favorites`}
                 onClick={() => toggleFavorite(c)}
               >
                 <Icon name="star" size={19} />

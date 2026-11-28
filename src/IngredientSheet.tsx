@@ -61,10 +61,10 @@ export function IngredientSheetView({
       <button className="menu-item" disabled={busy || listName == null} onClick={onList}>
         <Icon name="cart" size={20} />
         <span className="menu-item-body">
-          Add to Shopping List
+          Add to Grocery List
           <span className="menu-item-sub">
             {listName == null
-              ? 'Make a grocery list first'
+              ? 'Make a grocery list in Your Lists first'
               : mergeWith
                 ? `Merges with the line already on ${listName}`
                 : `${qty ? `${qty} to ` : 'To '}${listName}`}
@@ -76,7 +76,7 @@ export function IngredientSheetView({
         <span className="menu-item-body">
           Add to Pantry
           <span className="menu-item-sub">
-            {inStock ? 'Already there, nothing changes' : markedOut ? 'Marks it back in stock' : 'Something you keep on hand'}
+            {inStock ? 'Already in your pantry' : markedOut ? 'Marks it back in stock' : 'Something you keep on hand'}
           </span>
         </span>
       </button>
@@ -121,7 +121,7 @@ export function IngredientSheet({
       onToast(await fn())
       onClose()
     } catch {
-      onToast('Could not add that.')
+      onToast('Couldn’t add that. Try again.')
       setBusy(false)
     }
   }

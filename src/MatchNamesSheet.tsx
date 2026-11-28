@@ -134,7 +134,7 @@ function MatchNamesSheet({
           return (
             <li key={cardId(c)} className="mn-card">
               <p className="mn-was">
-                <span className="mn-label">Recipe says</span> {c.was}
+                <span className="mn-label">In the recipe</span> {c.was}
               </p>
               <p className="mn-to">
                 <Icon name="chevronRight" size={16} /> {c.to.displayName}

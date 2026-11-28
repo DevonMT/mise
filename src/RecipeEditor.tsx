@@ -233,7 +233,7 @@ export function RecipeEditor({ recipe, onClose }: { recipe: Recipe; onClose: () 
           aria-pressed={!!r.optional}
           title={r.optional ? 'Make this a main ingredient' : 'Make this optional'}
         >
-          {r.optional ? 'optional' : 'main'}
+          Optional
         </button>
         <button
           className="ed-del"
@@ -311,7 +311,7 @@ export function RecipeEditor({ recipe, onClose }: { recipe: Recipe; onClose: () 
       <div className="fullview-body" inert={behind}>
         <label className="form-label" htmlFor="ed-title">Name</label>
         <input id="ed-title" className="field name-field" value={title} onChange={(e) => setTitle(e.target.value)} />
-        <label className="form-label" htmlFor="ed-servings">Servings (optional)</label>
+        <label className="form-label" htmlFor="ed-servings">Servings</label>
         <input
           id="ed-servings"
           className="field"
@@ -406,7 +406,7 @@ export function RecipeEditor({ recipe, onClose }: { recipe: Recipe; onClose: () 
               </section>
             ))}
             {methods.length === 1 && (
-              <p className="ed-note">One method saves as a plain recipe, its steps and ingredients added to the rest.</p>
+              <p className="ed-note">With one method, Mise saves a plain recipe and adds the method’s steps and ingredients to the rest.</p>
             )}
             <button className="ghost ed-add" onClick={() => setMethods((ms) => [...ms, blankMethod()])}>
               <Icon name="plus" size={16} /> Add a Method
