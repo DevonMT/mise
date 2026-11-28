@@ -1588,6 +1588,15 @@
   border-radius: 14px;
   margin-bottom: 14px;
 }
+/* On the recipe page the list is part of the page: capped, it scrolled inside
+   the scrolling page and a thumb on it stopped moving the page (#1035). The
+   cap stays for the import sheet's lists. */
+.detail-head ~ .ing-list,
+.detail-head ~ .opt-block .ing-list {
+  max-height: none;
+  /* Still clipped to the rounded corners, but not a scroller. */
+  overflow: clip;
+}
 .ing-row {
   display: flex;
   justify-content: space-between;
