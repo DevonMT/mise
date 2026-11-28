@@ -3355,9 +3355,19 @@
 }
 
 /* ---- Cook mode --------------------------------------------------------- */
+/* Add to List and Start Cooking, under the servings stepper (#1034). */
+.detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0 0 14px;
+}
+.detail-actions > button {
+  flex: 1 1 150px;
+  width: auto;
+}
 .cook-start {
   width: 100%;
-  margin-bottom: 10px;
 }
 /* The estate bar is sticky at z-index 50 and sat over this view's head: the
    close button, title and step count were under it (#999). Cooking is a

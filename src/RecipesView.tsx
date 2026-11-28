@@ -361,6 +361,19 @@ ${url}`)
         </div>
       </div>
 
+      {/* Up here, before a list that can run past two screens: Start Cooking sat
+          under every tip, below the bottom nav on a long recipe (#1034). */}
+      <div className="detail-actions">
+        <button className="primary" onClick={add}>
+          Add to List{optSel.size > 0 ? ` · +${optSel.size} optional` : ''}
+        </button>
+        {(methods.length >= 2 ? methods.some((m) => m.instructions?.trim()) : recipe.instructions?.trim()) && (
+          <button className="ghost cook-start" onClick={() => setCooking(true)}>
+            Start Cooking
+          </button>
+        )}
+      </div>
+
       <div className="ing-list">
         {required.map(({ ing, i }) => (
           <button
@@ -437,14 +450,6 @@ ${url}`)
         </div>
       )}
 
-      {(methods.length >= 2 ? methods.some((m) => m.instructions?.trim()) : recipe.instructions?.trim()) && (
-        <button className="ghost cook-start" onClick={() => setCooking(true)}>
-          Start Cooking
-        </button>
-      )}
-      <button className="primary" onClick={add}>
-        Add to List{optSel.size > 0 ? ` · +${optSel.size} optional` : ''}
-      </button>
       <button className="ghost danger" onClick={remove} style={{ marginTop: 10 }}>
         Delete Recipe
       </button>
