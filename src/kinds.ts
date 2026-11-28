@@ -54,7 +54,7 @@ export const KINDS: Record<ListKind, KindMeta> = {
     primaryLabel: 'list',
     emptyIcon: 'basket',
     emptyText: 'Nothing on this list yet.',
-    emptyHint: 'Tap ＋ to snap, paste, or type what you need.',
+    emptyHint: 'Tap ＋ to add what you need.',
     schedule: false,
     fromRecipes: false,
   },
@@ -90,7 +90,7 @@ export const KINDS: Record<ListKind, KindMeta> = {
     primaryLabel: 'pantry',
     emptyIcon: 'pantry',
     emptyText: 'Your pantry is empty.',
-    emptyHint: 'Add what you keep on hand. Mark things out to restock them.',
+    emptyHint: 'Tap ＋ to add what you keep on hand. Mark an item out when it runs low.',
     schedule: false,
     fromRecipes: false,
   },
@@ -115,7 +115,7 @@ export const KINDS: Record<ListKind, KindMeta> = {
     primaryLabel: 'list',
     emptyIcon: 'basket',
     emptyText: 'Nothing packed yet.',
-    emptyHint: 'Add what you always take. Untick it all when you get home.',
+    emptyHint: 'Tap ＋ to add what you always take. Untick it all when you get home.',
     schedule: false,
     fromRecipes: false,
   },
@@ -139,7 +139,7 @@ export const KINDS: Record<ListKind, KindMeta> = {
     primaryLabel: 'list',
     emptyIcon: 'star',
     emptyText: 'Nothing on the wishlist.',
-    emptyHint: 'Things to buy one day. Prices are remembered, nothing is urgent.',
+    emptyHint: 'Tap ＋ to add things to buy one day. Mise keeps the price you set.',
     schedule: false,
     fromRecipes: false,
   },
@@ -155,7 +155,7 @@ export const KINDS: Record<ListKind, KindMeta> = {
    */
   mealplan: {
     kind: 'mealplan',
-    label: 'Meal plan',
+    label: 'Meal Plan',
     icon: 'calendar',
     sections: false,
     quantities: false,
@@ -169,7 +169,7 @@ export const KINDS: Record<ListKind, KindMeta> = {
     primaryLabel: 'plan',
     emptyIcon: 'calendar',
     emptyText: 'Nothing planned yet.',
-    emptyHint: 'Put meals on days, then send the ingredients to a shopping list.',
+    emptyHint: 'Tap ＋ to choose a recipe. Shop the Week, in the list menu, adds its ingredients to a grocery list.',
   },
 
   /**
@@ -193,7 +193,7 @@ export const KINDS: Record<ListKind, KindMeta> = {
     primaryLabel: 'routine',
     emptyIcon: 'tasks',
     emptyText: 'No routine yet.',
-    emptyHint: 'What you do, and how often. Push day on Mondays; a walk every other day.',
+    emptyHint: 'Tap ＋ to add what you do and how often, like push day on Mondays.',
   },
 }
 

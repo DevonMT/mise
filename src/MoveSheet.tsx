@@ -47,9 +47,9 @@ export function MoveSheet({
     const create = () => onPick({ newSubList: name.trim() || 'Saved for Later', parent: root })
     return (
       <Sheet className="lists move-sheet" label={title} onClose={() => setNaming(false)}>
-        <h3 className="sheet-title">New Sub-list</h3>
+        <h3 className="sheet-title">New Sub-List</h3>
         <p className="group-hint">Shows under {root.name} in your lists.</p>
-        <Field id="sublist-name" label="Sub-list name" hint="Blank is named Saved for Later.">
+        <Field id="sublist-name" label="Sub-list name" hint="Left blank, it’s called Saved for Later.">
           {(p) => (
             <input
               {...p}
@@ -93,7 +93,7 @@ export function MoveSheet({
             onPick({ to: { listId: l.id!, backlog: false }, label: `“${l.name}”` }),
           ),
         )}
-        {row('new', 'plus', 'New Sub-list', `Under ${root.name}`, () => setNaming(true))}
+        {row('new', 'plus', 'New Sub-List', `Under ${root.name}`, () => setNaming(true))}
       </div>
     </Sheet>
   )
