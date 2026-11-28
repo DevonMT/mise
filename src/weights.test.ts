@@ -118,6 +118,10 @@ const MATCHES: Array<[string, string]> = [
   ['table salt', 'table salt'],
   ['baking powder', 'baking powder'],
   ['baking soda', 'baking soda'],
+  ['salt, to taste', 'table salt'],
+  ['salt (optional)', 'table salt'],
+  ['shredded Monterey Jack', 'grated cheddar, jack, mozzarella, or Swiss'],
+  ['pepper jack cheese', 'grated cheddar, jack, mozzarella, or Swiss'],
 ]
 
 test('each row matches the names recipes use for it', () => {
@@ -156,6 +160,15 @@ test('look-alikes stay apart', () => {
     'pecan halves',
     'chicken broth',
     'sesame oil',
+    'cream cheese frosting',
+    'sour cream and onion chips',
+    'salt pork',
+    'salt cod',
+    'cinnamon sugar',
+    'vanilla sugar',
+    'jack daniels',
+    'cheddar bay biscuits',
+    'cheddar cheese soup',
   ]) {
     assert.equal(weightRow(name), null, name)
   }

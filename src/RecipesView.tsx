@@ -4,7 +4,6 @@ import { db, type Recipe } from './db'
 import { standardizeRecipe, type Skipped } from './recipes'
 import { formatBuy } from './list'
 import { AmountTap } from './AmountTap'
-import { useUnits } from './units'
 import { AddRecipeSheet } from './AddRecipeSheet'
 import { defaultGroceryListId } from './lists'
 import { recipePageUrl, shareRecipePayload } from './share'
@@ -154,7 +153,6 @@ function RecipeDetail({
   const base = recipe.servings || 0
   const [n, setN] = useState(base || 1)
   const factor = base ? n / base : n
-  const units = useUnits()
   const step = base ? 1 : 0.5
   const min = base ? 1 : 0.5
   // Which optional ingredients (by index into view.ingredients) to include.
@@ -263,15 +261,15 @@ ${url}`)
     })
   }
 
-  // The recipe's own words, range and all: "2 to 3 soup cans" (#811), or the
-  // Units setting's version of them; tap one that converts for other units (#1061).
+  // The recipe's own words, range and all: "2 to 3 soup cans" (#811); tap one
+  // that converts for other units (#1061).
   // Then the pack to grab: "2 can · 15 oz can". "≈" marks what Mise filled in
   // rather than the recipe (#774), with a note under the list.
   const amountOf = (ing: Recipe['ingredients'][number]) => {
     const pack = formatBuy({ sizeAmount: ing.sizeAmount, sizeUnit: ing.sizeUnit, packaging: ing.packaging })
     return (
       <span className="ing-qty">
-        <AmountTap line={ing} factor={factor} units={units} estimated={ing.amountEstimated} />
+        <AmountTap line={ing} factor={factor} estimated={ing.amountEstimated} />
         {pack && (
           <span className="ing-pack" title={ing.sizeEstimated ? 'Standard size, estimated by Mise' : undefined}>
             {ing.sizeEstimated ? `≈ ${pack}` : pack}

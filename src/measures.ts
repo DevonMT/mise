@@ -1,6 +1,6 @@
 /**
  * Alternate measurements (#1061): the same amount in other units, for the tap
- * popover on a recipe amount, the Units setting and grocery list rows.
+ * popover on a recipe amount and grocery list rows.
  *
  * Read-time only: nothing here changes a stored recipe or list row.
  *
@@ -18,15 +18,6 @@
 import { FL_OZ_ML, OZ_G, liquidProduct, measureUnit } from './fit'
 import { kitchenNumber } from './amount'
 import { gramsPerCup, SOURCES, weightRow, type WeightRow } from './weights'
-import { recipeAmount } from './buy'
-
-export type UnitSystem = 'written' | 'us' | 'metric'
-
-export const UNIT_SYSTEMS: Array<{ id: UnitSystem; label: string; hint: string }> = [
-  { id: 'written', label: 'As Written', hint: 'Shows each recipe in the units it came with.' },
-  { id: 'us', label: 'US', hint: 'Shows cups, spoons, ounces, and pounds.' },
-  { id: 'metric', label: 'Metric', hint: 'Shows grams and milliliters. Spoons stay as written.' },
-]
 
 /** Off by more than this, a rounded amount says "about". */
 const ABOUT = 0.02
@@ -206,31 +197,6 @@ function crossed(s: Span, row: WeightRow): Span {
   return { family: s.family === 'volume' ? 'weight' : 'volume', lo: map(s.lo), hi: s.hi != null ? map(s.hi) : undefined }
 }
 
-/**
- * How a recipe line reads under the Units setting. As Written (and anything
- * that can't convert) is the recipe's own words, the same as before.
- *
- * - US: metric amounts become cups, spoons, ounces or pounds. A metric weight
- *   of something in the table becomes cups, since a US recipe measures flour
- *   by the cup.
- * - Metric: US amounts become grams or milliliters (grams when the table knows
- *   the ingredient). Teaspoons and tablespoons stay: metric recipes use them too.
- */
-export function shownAmount(line: AmountLine, factor: number, system: UnitSystem): Shown {
-  const written = (): Shown => ({ text: recipeAmount({ quantity: line.quantity ?? undefined, quantityMax: line.quantityMax ?? undefined, unit: line.unit ?? undefined }, factor), about: false })
-  if (system === 'written') return written()
-  const r = read(line, factor)
-  if (!r) return written()
-  if (system === 'us') {
-    if (!isMetric(r.unit)) return written()
-    if (r.span.family === 'weight' && r.row) return usPick(crossed(r.span, r.row))
-    return usPick(r.span)
-  }
-  if (isMetric(r.unit) || SPOONS.has(r.unit)) return written()
-  if (r.span.family === 'volume' && weighed(r.row)) return metric(crossed(r.span, r.row!))
-  return metric(r.span)
-}
-
 export interface Equivalents {
   /** Each other way to say the amount, US first, then metric, then by weight or volume. */
   items: Shown[]
@@ -292,21 +258,16 @@ export function equivalents(line: AmountLine, factor = 1): Equivalents | null {
 }
 
 /**
- * The other unit for a grocery list row, when it helps at the store: a cup
- * amount of something sold by weight ("2 cups" of flour is "about 8½ oz"), or
- * a metric amount on a US list and the reverse. Spoon amounts get nothing.
+ * The other unit for a grocery list row, when it helps at a US store: a cup
+ * amount of something sold by weight ("2 cups" of flour is "8½ oz"), or a
+ * metric amount in ounces, pounds or cups. Spoons and counts get nothing.
  */
-export function listAlt(line: AmountLine, system: UnitSystem): Shown | null {
+export function listAlt(line: AmountLine): Shown | null {
   const r = read(line)
   if (!r) return null
   const { span } = r
-  const wantMetric = system === 'metric'
-  if (span.family === 'volume' && weighed(r.row) && !SPOONS.has(r.unit)) {
-    const w = crossed(span, r.row!)
-    return wantMetric ? metric(w) : usPick(w)
-  }
-  if (system === 'us' && isMetric(r.unit)) return usPick(span)
-  if (system === 'metric' && !isMetric(r.unit) && !SPOONS.has(r.unit)) return metric(span)
+  if (span.family === 'volume' && weighed(r.row) && !SPOONS.has(r.unit)) return usPick(crossed(span, r.row!))
+  if (isMetric(r.unit)) return usPick(span)
   return null
 }
 

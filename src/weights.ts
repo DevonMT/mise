@@ -41,8 +41,22 @@ export interface WeightRow {
 // copy-off: chart names are data, not on-screen sentences
 export const WEIGHTS: WeightRow[] = [
   { name: 'peanut butter', match: /\bpeanut butter\b/, chart: [0.5, 'cup', 135], source: 'kingArthur', soldBy: 'weight' },
-  { name: 'cream cheese', match: /\bcream cheese\b/, chart: [1, 'cup', 227], source: 'kingArthur', soldBy: 'weight' },
-  { name: 'sour cream', match: /\bsour cream\b/, chart: [1, 'cup', 227], source: 'kingArthur', soldBy: 'weight' },
+  {
+    name: 'cream cheese',
+    match: /\bcream cheese\b/,
+    not: /\b(frosting|icing|dip|spread)\b/,
+    chart: [1, 'cup', 227],
+    source: 'kingArthur',
+    soldBy: 'weight',
+  },
+  {
+    name: 'sour cream',
+    match: /\bsour cream\b/,
+    not: /\b(chips|dip|onion|mix)\b/,
+    chart: [1, 'cup', 227],
+    source: 'kingArthur',
+    soldBy: 'weight',
+  },
   { name: 'buttermilk', match: /\bbuttermilk\b/, chart: [1, 'cup', 227], source: 'kingArthur', soldBy: 'volume' },
   {
     name: 'butter',
@@ -101,7 +115,7 @@ export const WEIGHTS: WeightRow[] = [
   {
     name: 'granulated sugar',
     match: /\bsugar\b/,
-    not: /\b(coconut|maple|raw|turbinado|demerara|muscovado|sanding|pearl|snap|snaps|substitute|free|cubes?|cookies?|syrup)\b/,
+    not: /\b(coconut|maple|raw|turbinado|demerara|muscovado|sanding|pearl|snap|snaps|substitute|free|cubes?|cookies?|syrup|cinnamon|vanilla|colored)\b/,
     chart: [1, 'cup', 198],
     source: 'kingArthur',
     soldBy: 'weight',
@@ -165,15 +179,16 @@ export const WEIGHTS: WeightRow[] = [
   },
   {
     name: 'grated cheddar, jack, mozzarella, or Swiss',
-    match: /\b(cheddar|jack|mozzarella|swiss|colby|mexican blend|italian blend)\b|\bshredded cheese\b/,
-    not: /\b(fresh|sliced|slices|string|cubed|block|balls?|pearls|chard)\b/,
+    match: /\b(cheddar|mozzarella|swiss|colby|mexican blend|italian blend)\b|\b(monterey|pepper|colby) jack\b|\bjack cheese\b|\bshredded cheese\b/,
+    not: /\b(fresh|sliced|slices|string|cubed|block|balls?|pearls|chard|bay|biscuits?|crackers?|goldfish|soup|sauce)\b/,
     chart: [1, 'cup', 113],
     source: 'kingArthur',
     soldBy: 'weight',
   },
   {
     name: 'table salt',
-    match: /^(table |fine )?salt\b|\btable salt\b/,
+    // "salt", "salt, to taste" or "salt (optional)"; never salt pork or salt cod.
+    match: /^(table |fine )?salt( *[,(].*)?$|\btable salt\b/,
     not: /\b(kosher|sea|flaky|flake|seasoned|garlic|celery|onion|smoked|rock|pink|himalayan|pepper)\b/,
     chart: [1, 'tbsp', 18],
     source: 'kingArthur',

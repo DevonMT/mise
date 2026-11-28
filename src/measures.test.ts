@@ -1,10 +1,10 @@
 /**
- * Alternate measurements (#1061): the tap popover's equivalents, the Units
- * setting and the grocery list row's other unit.
+ * Alternate measurements (#1061): the tap popover's equivalents and the
+ * grocery list row's other unit.
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { equivalents, listAlt, say, shownAmount, type AmountLine, type UnitSystem } from './measures'
+import { equivalents, listAlt, say, type AmountLine } from './measures'
 
 const L = (quantity: number, unit: string, displayName = 'chicken broth', quantityMax?: number): AmountLine => ({
   quantity,
@@ -13,9 +13,10 @@ const L = (quantity: number, unit: string, displayName = 'chicken broth', quanti
   quantityMax,
 })
 const eq = (l: AmountLine, factor = 1) => equivalents(l, factor)?.items.map(say) ?? null
-const shown = (l: AmountLine, system: UnitSystem, factor = 1) => say(shownAmount(l, factor, system))
-const alt = (l: AmountLine, system: UnitSystem) => {
-  const a = listAlt(l, system)
+/** The first equivalent: for a metric amount, the US unit a cook would use. */
+const first = (l: AmountLine, factor = 1) => eq(l, factor)?.[0] ?? null
+const alt = (l: AmountLine) => {
+  const a = listAlt(l)
   return a ? say(a) : null
 }
 
@@ -82,56 +83,39 @@ test('fl oz, pints, quarts and gallons only for what pours', () => {
 test('counts and missing amounts never convert', () => {
   for (const unit of ['can', 'package', 'clove', 'cloves', 'whole', '', 'pinch', 'bunch', 'dozen', 'stick', 'soup can']) {
     assert.equal(equivalents(L(2, unit, 'garlic')), null, unit)
-    assert.equal(shown(L(2, unit, 'garlic'), 'metric'), shown(L(2, unit, 'garlic'), 'written'), unit)
-    assert.equal(listAlt(L(2, unit, 'flour'), 'metric'), null, unit)
+    assert.equal(listAlt(L(2, unit, 'flour')), null, unit)
   }
   assert.equal(equivalents({ quantity: null, unit: 'cup', displayName: 'flour' }), null)
   assert.equal(equivalents({ quantity: 0, unit: 'cup', displayName: 'flour' }), null)
+  assert.equal(equivalents({ quantity: -1, unit: 'cup', displayName: 'flour' }), null)
 })
 
 test('US amounts round to a measuring set, metric to whole numbers', () => {
-  // ⅓ cup is 5⅓ tbsp: no clean tbsp, so only the metric amounts show.
+  // ⅓ cup is 5⅓ tbsp: no clean tbsp, so only the metric amount shows.
   assert.deepEqual(eq(L(1 / 3, 'cup')), ['79 ml'])
   assert.deepEqual(eq(L(1 / 8, 'tsp')), ['about 1 ml'])
-  // ¾ tsp and ½ tbsp are on the set.
   assert.deepEqual(eq(L(1.5, 'tsp')), ['½ tbsp', 'about 7 ml'])
-  assert.equal(shown(L(59, 'ml'), 'us'), '¼ cup')
-  assert.equal(shown(L(5, 'ml'), 'us'), '1 tsp')
-  assert.equal(shown(L(15, 'ml'), 'us'), '1 tbsp')
-  assert.equal(shown(L(2, 'l'), 'us'), '8½ cups')
-  assert.equal(shown(L(4, 'l'), 'us'), '4¼ quarts')
-  assert.equal(shown(L(150, 'g', 'ground beef'), 'us'), '5¼ oz')
+  assert.equal(first(L(59, 'ml')), '¼ cup')
+  assert.equal(first(L(5, 'ml')), '1 tsp')
+  assert.equal(first(L(15, 'ml')), '1 tbsp')
+  assert.equal(first(L(2, 'l')), '8½ cups')
+  assert.equal(first(L(4, 'l')), '4¼ quarts')
+  assert.equal(first(L(150, 'g', 'ground beef')), '5¼ oz')
+  assert.equal(first(L(500, 'g', 'ground beef')), '17¾ oz')
 })
 
 test('"about" only when rounding moved the number more than 2%', () => {
   // 236.6 ml shows as 237 with no "about"; 1 kg is 2.2 lb, shown as about 2¼.
-  assert.equal(shown(L(1, 'cup'), 'metric'), '237 ml')
-  assert.equal(shown(L(1, 'tsp', 'vanilla'), 'metric'), '1 tsp')
-  assert.equal(shown(L(1, 'oz', 'pecorino'), 'metric'), '28 g')
-  assert.equal(shown(L(1000, 'g', 'chicken thighs'), 'us'), 'about 2¼ lb')
-  assert.equal(shown(L(100, 'ml'), 'us'), 'about 7 tbsp')
+  assert.ok(eq(L(1, 'cup'))!.includes('237 ml'))
+  assert.deepEqual(eq(L(1, 'tsp', 'vanilla')), ['5 ml'])
+  assert.deepEqual(eq(L(1, 'oz', 'pecorino')), ['28 g'])
+  assert.equal(first(L(1000, 'g', 'chicken thighs')), 'about 2¼ lb')
+  assert.equal(first(L(100, 'ml')), 'about 7 tbsp')
 })
 
-test('the Units setting', () => {
-  // As Written is the recipe's own words, range and all.
-  assert.equal(shown(L(2, 'cup', 'flour', 3), 'written'), '2 to 3 cups')
-  // US leaves US units alone and turns metric into cups or pounds.
-  assert.equal(shown(L(2, 'cup', 'flour'), 'us'), '2 cups')
-  assert.equal(shown(L(250, 'g', 'flour'), 'us'), 'about 2 cups')
-  assert.equal(shown(L(500, 'g', 'ground beef'), 'us'), '17¾ oz')
-  // Metric weighs what the table knows, measures the rest, keeps spoons.
-  assert.equal(shown(L(2, 'cup', 'all-purpose flour'), 'metric'), '240 g')
-  assert.equal(shown(L(0.5, 'cup', 'butter'), 'metric'), '113 g')
-  assert.equal(shown(L(1, 'cup', 'milk'), 'metric'), '237 ml')
-  assert.equal(shown(L(1, 'cup', 'chicken broth'), 'metric'), '237 ml')
-  assert.equal(shown(L(2, 'tbsp', 'butter'), 'metric'), '2 tbsp')
-  assert.equal(shown(L(1, 'lb', 'bacon'), 'metric'), '454 g')
-  assert.equal(shown(L(16, 'oz', 'heavy cream'), 'metric'), '473 ml')
-  assert.equal(shown(L(250, 'g', 'flour'), 'metric'), '250 g')
-  // Ranges and the servings factor carry through.
-  assert.equal(shown(L(1, 'cup', 'all-purpose flour', 2), 'metric'), '120 to 240 g')
-  assert.equal(shown(L(1, 'cup', 'all-purpose flour'), 'metric', 2), '240 g')
-  assert.equal(shown(L(1, 'cup', 'chicken broth'), 'written', 1.5), '1½ cups')
+test('the servings factor carries through', () => {
+  assert.deepEqual(eq(L(1, 'cup', 'all-purpose flour'), 2), ['240 g', '8½ oz'])
+  assert.deepEqual(eq(L(1, 'cup', 'chicken broth'), 1.5), ['12 fl oz', '355 ml'])
 })
 
 test('a ranged amount converts both ends', () => {
@@ -144,18 +128,17 @@ test('a ranged amount converts both ends', () => {
   ])
 })
 
+
 test('the list row shows the other unit only when it helps', () => {
-  // Cups of something sold by weight: the weight, in the setting's system.
-  assert.equal(alt(L(2, 'cups', 'all-purpose flour'), 'written'), '8½ oz')
-  assert.equal(alt(L(2, 'cups', 'all-purpose flour'), 'us'), '8½ oz')
-  assert.equal(alt(L(2, 'cups', 'all-purpose flour'), 'metric'), '240 g')
-  // Spoons and liquids sold by volume get nothing.
-  assert.equal(alt(L(2, 'tbsp', 'butter'), 'written'), null)
-  assert.equal(alt(L(2, 'cups', 'milk'), 'written'), null)
-  assert.equal(alt(L(2, 'cups', 'chicken broth'), 'us'), null)
-  // A metric row on a US list, and a US row on a metric one.
-  assert.equal(alt(L(500, 'g', 'ground beef'), 'us'), '17¾ oz')
-  assert.equal(alt(L(500, 'g', 'ground beef'), 'written'), null)
-  assert.equal(alt(L(1, 'lb', 'bacon'), 'metric'), '454 g')
-  assert.equal(alt(L(1, 'lb', 'bacon'), 'us'), null)
+  // Cups of something sold by weight: its weight in ounces.
+  assert.equal(alt(L(2, 'cups', 'all-purpose flour')), '8½ oz')
+  assert.equal(alt(L(2, 'cups', 'semisweet chocolate chips')), '12 oz')
+  // Spoons, liquids sold by volume and plain US amounts get nothing.
+  assert.equal(alt(L(2, 'tbsp', 'butter')), null)
+  assert.equal(alt(L(2, 'cups', 'milk')), null)
+  assert.equal(alt(L(2, 'cups', 'chicken broth')), null)
+  assert.equal(alt(L(1, 'lb', 'bacon')), null)
+  // A metric amount on the list, in US units.
+  assert.equal(alt(L(500, 'g', 'ground beef')), '17¾ oz')
+  assert.equal(alt(L(1, 'l', 'chicken broth')), '4¼ cups')
 })

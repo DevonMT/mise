@@ -54,7 +54,6 @@ import { useAiEnabled, editionKnown } from './edition'
 import { isShareQuery, sharedLink } from './shareTarget'
 import { startAutoSync, syncEnabled } from './sync'
 import { useBackLayer } from './back'
-import { useUnits } from './units'
 import { listAlt, say } from './measures'
 import { usePointer } from './ds/usePointer'
 import { RecipePickSheet } from './RecipePick'
@@ -74,7 +73,6 @@ export default function App() {
   // imprecise and ticking something off by accident in an aisle is worse than
   // an extra tap. See usePointer for why this is not a width test.
   const pointer = usePointer()
-  const units = useUnits()
   const [activeId, setActiveId] = useState<number | null>(null)
   const [storageBlocked, setStorageBlocked] = useState(false)
   const [pending, setPending] = useState<SharePayload | null>(null)
@@ -822,7 +820,7 @@ export default function App() {
                                     : formatQty(item) || item.unit
                                   // The other unit when it helps at the store:
                                   // cups of flour in ounces (#1061).
-                                  const alt = hasBuySpec(item) ? null : listAlt(item, units)
+                                  const alt = hasBuySpec(item) ? null : listAlt(item)
                                   return qtyText ? (
                                     <span className="qty">
                                       {qtyText}

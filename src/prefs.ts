@@ -11,7 +11,7 @@ import { db, newUid } from './db'
 /**
  * Preferences that follow the account, and the ones that deliberately do not.
  *
- * WHAT SYNCS: your store, its aisle walk, the theme, the Units setting, whether you have seen the
+ * WHAT SYNCS: your store, its aisle walk, the theme, whether you have seen the
  * swipe hint. Things you decide once and would be annoyed to set again on the
  * other device.
  *
@@ -33,14 +33,7 @@ import { db, newUid } from './db'
  * to the first two would make sync impossible to turn off and impossible to
  * attribute.
  */
-export const SYNCED_KEYS = [
-  'mise.store',
-  'mise.area',
-  'mise.aisles',
-  'mise.theme',
-  'mise.swipeHint',
-  'mise.units',
-] as const
+export const SYNCED_KEYS = ['mise.store', 'mise.area', 'mise.aisles', 'mise.theme', 'mise.swipeHint'] as const
 
 export type SyncedKey = (typeof SYNCED_KEYS)[number]
 

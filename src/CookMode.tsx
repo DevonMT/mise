@@ -3,7 +3,6 @@ import { createPortal } from 'react-dom'
 import { db, type Recipe } from './db'
 import { kitchenNumber } from './recipeText'
 import { AmountTap } from './AmountTap'
-import { useUnits } from './units'
 import { Icon } from './Icon'
 import { useDialog } from './ds/useDialog'
 import { useBackLayer } from './back'
@@ -131,7 +130,6 @@ export function CookMode({
 }) {
   // Ask (#1003): open across steps, its question and answer per step.
   const aiOn = useAiEnabled()
-  const units = useUnits()
   const [asking, setAsking] = useState(false)
   const closeAsk = useCallback(() => setAsking(false), [])
   // Escape closes Ask before Cook Mode. A stable handler too: useDialog moves
@@ -289,13 +287,13 @@ export function CookMode({
   const required = indexed.filter(({ ing }) => !ing.optional)
   const optional = indexed.filter(({ ing }) => ing.optional)
 
-  // The amount as the Units setting shows it, tappable for other units (#1061)
+  // The recipe's own words, range and all, tappable for other units (#1061)
   // except inside a row that is itself a button (`plain`).
   const amountCell = (ing: Recipe['ingredients'][number], plain = false) =>
     ing.quantity == null ? (
       <span className="cook-amt" />
     ) : (
-      <AmountTap line={ing} factor={factor} units={units} estimated={ing.amountEstimated} className="cook-amt" plain={plain} />
+      <AmountTap line={ing} factor={factor} estimated={ing.amountEstimated} className="cook-amt" plain={plain} />
     )
 
   const ingredientCells = (ing: Recipe['ingredients'][number], ticked: boolean, box = true) => (

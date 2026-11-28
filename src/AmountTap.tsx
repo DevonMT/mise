@@ -1,10 +1,11 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { equivalents, say, shownAmount, type AmountLine, type UnitSystem } from './measures'
+import { equivalents, say, type AmountLine } from './measures'
+import { recipeAmount } from './buy'
 import { useBackLayer } from './back'
 
 /**
- * A recipe amount as the Units setting shows it, and when it converts, a tap
+ * A recipe amount in the recipe's own words, and when it converts, a tap
  * target that opens the same amount in other units (#1061).
  *
  * Rows that are themselves tappable put their own action on a `.row-hit`
@@ -14,14 +15,12 @@ import { useBackLayer } from './back'
 export function AmountTap({
   line,
   factor,
-  units,
   estimated,
   className,
   plain,
 }: {
   line: AmountLine
   factor: number
-  units: UnitSystem
   /** Mise filled the amount in (#774): "≈" leads, and it stands in for "about". */
   estimated?: boolean
   className?: string
@@ -32,8 +31,11 @@ export function AmountTap({
   const btn = useRef<HTMLButtonElement>(null)
   const popId = useId()
   if (line.quantity == null) return null
-  const shown = shownAmount(line, factor, units)
-  const text = estimated ? `≈ ${shown.text}` : say(shown) // copy-ok: unicode-deco the ≈ estimate mark (#774)
+  const said = recipeAmount(
+    { quantity: line.quantity, quantityMax: line.quantityMax ?? undefined, unit: line.unit ?? undefined },
+    factor,
+  )
+  const text = estimated ? `≈ ${said}` : said // copy-ok: unicode-deco the ≈ estimate mark (#774)
   const eq = plain ? null : equivalents(line, factor)
   if (!eq) return <span className={className}>{text}</span>
   const name = line.displayName ?? ''
