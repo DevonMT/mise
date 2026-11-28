@@ -1,0 +1,9 @@
+{
+  "about": "copy-check (#1037): the [S] rules of the estate voice guide. Run: node ~/.claude/core/copy-check.mjs (the land gate runs the devondoes ops copy).",
+  "include": ["src/**/*.{ts,tsx}", "index.html"],
+  "exclude": ["src/ds/**", "src/catalog.ts", "src/cities.ts"],
+  "calls": ["showToast", "setError", "setErr", "setDataErr", "setDataMsg", "onToast"],
+  "errorsAreCopy": true,
+  "brands": ["Mise", "Costco"],
+  "synonyms": [["grocery list", "shopping list"]]
+}
