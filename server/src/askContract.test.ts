@@ -359,6 +359,11 @@ test('the answer is tidied: markdown, dashes, chat openers and closers', () => {
   assert.equal(tidyAnswer('Stir \u2014\nThen rest it.'), 'Stir\nThen rest it.')
   assert.equal(tidyAnswer('Stir well \u2014'), 'Stir well')
   assert.equal(tidyAnswer('\u2014 Stir well.'), 'Stir well.')
+  assert.equal(tidyAnswer('Stir (\u2014 then) rest.'), 'Stir (then) rest.')
+  // A no-break space between a number and its dash still counts as touching.
+  assert.equal(tidyAnswer('Cook to 165\u00b0F\u00a0\u2014 then rest.'), 'Cook to 165\u00b0F\u00a0\u2014 then rest.')
+  assert.equal(tidyAnswer('Rest it \u2014\u00a05 minutes.'), 'Rest it \u2014\u00a05 minutes.')
+  assert.equal(tidyAnswer('Rest it\u00a0\u2014\u00a0then carve.'), 'Rest it, then carve.')
   // No pattern runs long on a huge answer: it is cut to 2,000 characters first.
   for (const huge of ['1'.repeat(50000), '1.'.repeat(50000), '1/'.repeat(50000), '1' + ' '.repeat(50000) + 'x', 'great question' + ' '.repeat(50000)]) {
     const t0 = Date.now()

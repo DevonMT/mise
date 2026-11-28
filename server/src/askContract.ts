@@ -255,8 +255,8 @@ const CLOSER_SENTENCE =
 const NUMBER_BEFORE = /[\d\u00bc-\u00be\u2150-\u215e](?:\s?°\s?[FC]?|\s?%)?$/
 /** A number (or a minus, or a fraction glyph) starting right after a dash. */
 const NUMBER_AFTER = /^[-\u2212]?[\d\u00bc-\u00be\u2150-\u215e]/
-/** A dash used as punctuation, with its spaces: em or en dash, "--", or a hyphen with a space on each side. */
-const DASH = /[ \t]*(?:[\u2012-\u2015]+|-{2,}|(?<=[ \t])-(?=[ \t]))[ \t]*/g
+/** A dash used as punctuation, with its spaces (a no-break space counts): em or en dash, "--", or a hyphen with a space on each side. */
+const DASH = /[ \t\u00a0]*(?:[\u2012-\u2015]+|-{2,}|(?<=[ \t\u00a0])-(?=[ \t\u00a0]))[ \t\u00a0]*/g
 
 /**
  * A dash that touches a number is left exactly as written: "150°F — 165°F",
@@ -269,8 +269,9 @@ function punctuationDash(m: string, offset: number, all: string): string {
   const before = all.slice(Math.max(0, offset - 8), offset)
   const after = all.slice(offset + m.length, offset + m.length + 3)
   if (NUMBER_BEFORE.test(before) || NUMBER_AFTER.test(after)) return m
-  // At a line's start or end there is nothing to join: the dash just goes.
-  if (!before || before.endsWith('\n') || !after || after.startsWith('\n')) return ''
+  // At a line's start or end, or right after an opening bracket, there is
+  // nothing to join: the dash just goes.
+  if (!before || /[\n([]$/.test(before) || !after || after.startsWith('\n')) return ''
   // After a sentence end or other punctuation, a space is enough.
   if (/[.!?,;:]$/.test(before)) return ' '
   return ', '
