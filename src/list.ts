@@ -123,8 +123,10 @@ function unitsMeet(
 }
 
 /**
- * The line an add would merge into, if there is one: same list, same side of
- * the backlog, units that add up (unitsMeet), and the same thing by name.
+ * The line an add would merge into, if there is one: same list, units that
+ * add up (unitsMeet), and the same thing by name. Parked or not: the list shows
+ * every row since Next time / Someday went (#821), so a row an older build
+ * parked is the same line, and merging into it unparks it (mergeInto).
  *
  * "The same thing" is the stored canonical key first (exactly as it always
  * was), then, on a list that has aisles (grocery, pantry), the ingredient
@@ -139,11 +141,9 @@ export async function findMergeTarget(
   input: Pick<NewItem, 'listId' | 'displayName' | 'unit' | 'backlog' | 'quantity'> & { canonicalKey?: string },
 ): Promise<Item | undefined> {
   const canonicalKey = input.canonicalKey?.trim() || canonicalize(input.displayName)
-  const backlog = input.backlog ?? false
   const list = await db.lists.get(input.listId)
   const fuzzy = !!list && !!KINDS[list.kind]?.sections
-  const sameSlot = (i: Item) =>
-    i.listId === input.listId && i.backlog === backlog && unitsMeet(i, input, fuzzy)
+  const sameSlot = (i: Item) => i.listId === input.listId && unitsMeet(i, input, fuzzy)
 
   const exact = await db.items.where('canonicalKey').equals(canonicalKey).filter(sameSlot).first()
   const probe = { displayName: input.displayName, canonicalKey, quantity: input.quantity, unit: input.unit }
@@ -251,6 +251,8 @@ export async function mergeInto(existing: Item, input: MergeInput) {
     ...(displayName ? { displayName } : {}),
     ...mergedPacks(existing, input, quantity, unit, displayName ?? existing.displayName),
     checked: false,
+    // Wanted now: a row an older build parked comes back to the list (#821).
+    backlog: false,
   })
 }
 

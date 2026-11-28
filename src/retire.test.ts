@@ -166,3 +166,46 @@ test('a parked row on a sub-list goes to the Next Time under its parent', async 
   assert.equal(next.parentUid, 'default:list')
   assert.equal((await db.items.where('listId').equals(next.id!).count()), 1)
 })
+
+// ---- Review fixes (2026-11-28) ---------------------------------------------
+
+test('a second list named "Grocery Trip" is never deleted as a duplicate; nor is an empty sub-list', async () => {
+  const { dedupeDefaultLists } = await import('./lists')
+  const mine = await db.lists.add({ name: 'Grocery Trip', kind: 'grocery', createdAt: 5, uid: 'mine-1' })
+  const sub = await db.lists.add({ name: 'Groceries', kind: 'grocery', createdAt: 6, uid: 'sub-1', parentUid: 'default:list' })
+  await dedupeDefaultLists()
+  assert.ok(await db.lists.get(mine))
+  assert.ok(await db.lists.get(sub))
+})
+
+test('an add merges into a row an older build parked, and brings it back', async () => {
+  const sharedish = await db.lists.add({ name: 'House', kind: 'grocery', createdAt: 2, uid: 'h-1' })
+  const parked = await park('milk', sharedish)
+  const id = await addItem({ listId: sharedish, displayName: 'milk', section: 'dairy' })
+  assert.equal(id, parked.id)
+  assert.equal((await db.items.get(id))!.backlog, false)
+  assert.equal(await db.items.where('listId').equals(sharedish).count(), 1)
+})
+
+test('whenInStep resolves at once with sync off, and waits for a good sync once sync is switched on', async () => {
+  const sync = await import('./sync')
+  const within = (p: Promise<void>) => Promise.race([p.then(() => 'now'), new Promise((res) => setTimeout(() => res('waits'), 20))])
+  assert.equal(await within(sync.whenInStep()), 'now', 'sync off')
+  sync.setSyncEnabled(true)
+  assert.equal(await within(sync.whenInStep()), 'waits', 'sync on, no good sync yet')
+})
+
+test('the table fill on recipe open keeps an edit that landed after the snapshot', async () => {
+  const { standardizeRecipe } = await import('./recipes')
+  const id = await db.recipes.add({ title: 'Beans', servings: 4, createdAt: 1, ingredients: [
+    { displayName: 'kidney beans', canonicalKey: 'kidney beans', section: 'pantry', quantity: 1, unit: 'can' },
+    { displayName: 'onion', canonicalKey: 'onion', section: 'produce', quantity: 1 },
+  ] })
+  const snapshot = (await db.recipes.get(id))!
+  // Edited (here, or by a sync) after the screen read it.
+  await db.recipes.update(id, { ingredients: snapshot.ingredients.map((l, i) => (i === 1 ? { ...l, quantity: 2 } : l)) })
+  await standardizeRecipe(snapshot, false)
+  const now = (await db.recipes.get(id))!
+  assert.equal(now.ingredients[1].quantity, 2, 'the edit stands')
+  assert.equal(now.ingredients[0].sizeAmount, 15, 'the gap is filled')
+})

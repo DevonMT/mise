@@ -280,7 +280,8 @@ ${url}`)
   useEffect(() => {
     let live = true
     void whenInStep().then(() => {
-      if (live) void standardizeRecipe(recipe, false)
+      // Nothing to report: a failure leaves the lines as they were.
+      if (live) void standardizeRecipe(recipe, false).catch(() => null)
     })
     return () => {
       live = false

@@ -299,7 +299,9 @@ export async function ensurePantryList(): Promise<number> {
  * it has folded (`foldedInto`) is never touched here: it is a forwarding
  * address and has to stay.
  */
-export const APP_MADE_NAMES = new Set(['my list', 'grocery trip', 'pantry', 'groceries'])
+// Not "grocery trip" (#821): the app never made one with a random uid, and it
+// is exactly what someone names a second list, which dedupe would then delete.
+export const APP_MADE_NAMES = new Set(['my list', 'pantry', 'groceries'])
 
 export async function dedupeDefaultLists(): Promise<{
   removed: string[]
@@ -335,6 +337,8 @@ export async function dedupeDefaultLists(): Promise<{
     let sharedUids: Set<string> | null | undefined
     for (const dup of rest) {
       if (dup.id == null || isDefault(dup)) continue
+      // A sub-list (#808) is always one the person, or a move, made on purpose.
+      if (dup.parentUid) continue
       if (!APP_MADE_NAMES.has(dup.name.trim().toLowerCase())) continue
       if (sharedUids === undefined) sharedUids = await sharedListUids()
       if (sharedUids === null || (dup.uid && sharedUids.has(dup.uid))) continue

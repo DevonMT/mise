@@ -53,6 +53,9 @@ import { mergeDuplicates, mergeSameRow, sameRow } from './catalogMerge'
 export const ENDPOINT = 'https://id.devondoes.dev/api/mise'
 
 const ENABLED_KEY = 'mise.sync.enabled'
+/** Whether this page has had a good sync since it loaded or sync went on (whenInStep). */
+let inStep = false
+let inStepWaiters: Array<() => void> = []
 const LAST_KEY = 'mise.sync.last'
 const DEVICE_KEY = 'mise.sync.device'
 
@@ -597,6 +600,8 @@ export function syncEnabled(): boolean {
  */
 export function setSyncEnabled(on: boolean): void {
   localStorage.setItem(ENABLED_KEY, on ? '1' : '0')
+  // Switched on, this copy is not the agreed one until a sync says so.
+  if (on) inStep = false
 }
 
 let deciding: Promise<void> | null = null
@@ -818,7 +823,9 @@ async function syncOnce(): Promise<SyncResult> {
 
 /**
  * Resolves once this device holds the agreed state: at once with sync off,
- * else after the first good sync of this page's life (#821). For writes the
+ * else after the first good sync of this page's life, or since sync was last
+ * switched on (#821). Never, while no sync succeeds (signed out, offline): an
+ * unasked write would then go out later with a stamp that beats newer edits. For writes the
  * app makes by itself, unasked (filling standard sizes on a recipe as it
  * opens): made on the stale copy a phone wakes up with, they would carry
  * today's stamp and beat a newer edit made on another device.
@@ -827,8 +834,6 @@ export function whenInStep(): Promise<void> {
   if (!syncEnabled() || inStep) return Promise.resolve()
   return new Promise((resolve) => inStepWaiters.push(resolve))
 }
-let inStep = false
-let inStepWaiters: Array<() => void> = []
 function markInStep(): void {
   inStep = true
   const ws = inStepWaiters

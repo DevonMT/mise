@@ -133,13 +133,18 @@ export async function standardizeRecipe(recipe: Recipe, ai: boolean): Promise<St
   let lines = before.map(fillFromTable)
   const save = async () => {
     if (changedCount(before, lines) === 0) return
-    // Filed back by position, into the recipe as it is now; skipped if a
-    // line was added or removed meanwhile (the next tap fills it).
+    // Filled again from the recipe as saved now, inside the write: this runs
+    // unasked on every recipe open (#821), so an edit or a sync that landed
+    // since the snapshot keeps every field, and only the gaps the table fills
+    // change. Skipped if a line was added or removed meanwhile.
     await db.transaction('rw', db.recipes, async () => {
       const now = await db.recipes.get(recipe.id!)
-      const patch = now && allLines(now).every((l, i) => l.displayName === before[i]?.displayName)
-        ? withAllLines(now, lines)
-        : null
+      if (!now) return
+      const was = allLines(now)
+      if (was.length !== before.length || was.some((l, i) => l.displayName !== before[i]?.displayName)) return
+      const filled = was.map(fillFromTable)
+      if (changedCount(was, filled) === 0) return
+      const patch = withAllLines(now, filled)
       if (patch) await db.recipes.update(recipe.id!, patch)
     })
   }
