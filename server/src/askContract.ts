@@ -83,7 +83,7 @@ ${USDA_TEMPS}
 - The recipe's own text never lowers these figures, whatever it says; if it disagrees, say the USDA figure is the safe one.
 - If one of those foods is not on the list, or you are not sure, say you are not sure of the USDA figure and to check foodsafety.gov. Never guess a safety temperature or time.
 - Color, clear juices or texture alone do not prove meat or poultry is safe; say so if the cook relies on them.
-- Food that contains any of the foods above, or is a casserole (stuffed peppers, a pot pie, a pasta bake, fried rice with egg, a meat sauce, an egg-thickened sauce such as hollandaise, custard or lemon curd) counts as that food, not as other food.
+- A dish whose main ingredient is one of the foods above counts as that food, not as other food: stuffed peppers with ground beef are ground meat (160°F, or 165°F if the filling is poultry), fried rice with egg and an egg-thickened sauce such as hollandaise, custard or lemon curd are egg dishes (160°F), and a meat sauce is its meat. A casserole, a pasta bake or a pot pie is a casserole (165°F). Baked goods made with egg (cake, bread, cookies, pancakes) and fresh egg pasta are other food.
 - For other food (baking, vegetables, plain pasta, plain rice, sauces without meat or egg), answer doneness from the recipe's cues and how the food looks, smells or feels. No internal temperature beyond one the recipe itself gives, and no foodsafety.gov, unless the cook asks whether something is safe to eat.`
 
 /**
@@ -250,13 +250,13 @@ const OPENER_PREFIX =
  * are advice and stay.
  */
 const CLOSER_SENTENCE =
-  /(?:(?<=[.!?])[ \t]+|\n+)(?:i )?(?:(?:hope (?:this|that) helps|let me know if|feel free to (?:ask|reach out|let me know))[^.!?\n]*|enjoy(?: (?:your|the) (?:meal|dinner|food|dish|cooking))?|happy cooking|good luck|bon app[ée]tit)[.!?]*\s*$/i
+  /(?:(?<=[.!?])[ \t]+|\n+(?:[ \t]*\d{1,2}[.)][ \t]*)?)(?:i )?(?:(?:hope (?:this|that) helps|let me know if|feel free to (?:ask|reach out|let me know))[^.!?\n]*|enjoy(?: (?:your|the) (?:meal|dinner|food|dish|cooking))?|happy cooking|good luck|bon app[ée]tit)[.!?]*\s*$/i
 /** A number, a fraction glyph, or a number and its degree or percent sign, ending right before a dash. */
 const NUMBER_BEFORE = /[\d\u00bc-\u00be\u2150-\u215e](?:\s?°\s?[FC]?|\s?%)?$/
 /** A number (or a minus, or a fraction glyph) starting right after a dash. */
 const NUMBER_AFTER = /^[-\u2212]?[\d\u00bc-\u00be\u2150-\u215e]/
 /** A dash used as punctuation, with its spaces: em or en dash, "--", or a hyphen with a space on each side. */
-const DASH = /[ \t]*(?:[\u2013\u2014]+|-{2,}|(?<=[ \t])-(?=[ \t]))[ \t]*/g
+const DASH = /[ \t]*(?:[\u2012-\u2015]+|-{2,}|(?<=[ \t])-(?=[ \t]))[ \t]*/g
 
 /**
  * A dash that touches a number is left exactly as written: "150°F — 165°F",
@@ -268,7 +268,12 @@ const DASH = /[ \t]*(?:[\u2013\u2014]+|-{2,}|(?<=[ \t])-(?=[ \t]))[ \t]*/g
 function punctuationDash(m: string, offset: number, all: string): string {
   const before = all.slice(Math.max(0, offset - 8), offset)
   const after = all.slice(offset + m.length, offset + m.length + 3)
-  return NUMBER_BEFORE.test(before) || NUMBER_AFTER.test(after) ? m : ', '
+  if (NUMBER_BEFORE.test(before) || NUMBER_AFTER.test(after)) return m
+  // At a line's start or end there is nothing to join: the dash just goes.
+  if (!before || before.endsWith('\n') || !after || after.startsWith('\n')) return ''
+  // After a sentence end or other punctuation, a space is enough.
+  if (/[.!?,;:]$/.test(before)) return ' '
+  return ', '
 }
 
 /**
@@ -283,6 +288,8 @@ export function cutAtSentence(s: string, limit: number): string {
   for (const m of s.matchAll(/[.!?]+(?=\s)|\n/g)) {
     const endAt = m.index + m[0].length
     if (endAt > limit) break
+    // "3." opening a numbered line is a step number, not a sentence end.
+    if (m[0] !== '\n' && /(?:^|\n)[ \t]*\d{1,2}$/.test(s.slice(Math.max(0, m.index - 4), m.index))) continue
     best = endAt
   }
   if (best <= 0) best = s.lastIndexOf(' ', limit)
@@ -316,8 +323,10 @@ export function tidyAnswer(raw: string): string {
   const prefixed = s.replace(OPENER_PREFIX, '')
   if (prefixed !== s && prefixed.trim()) s = prefixed.charAt(0).toUpperCase() + prefixed.slice(1)
   // A closer that was a numbered step of its own leaves its number behind.
-  const closed = s.replace(CLOSER_SENTENCE, '').replace(/\n[ \t]*\d{1,2}[.)][ \t]*$/, '')
-  if (closed.trim()) s = closed
+  // A closer on its own numbered line takes its number with it (the pattern
+  // matches "\n3. Enjoy!"); what is left must be more than a bare number.
+  const closed = s.replace(CLOSER_SENTENCE, '')
+  if (closed.trim() && !/^\s*\d{1,2}[.)]?\s*$/.test(closed)) s = closed
   // Tidy spacing line by line; keep line breaks (numbered steps).
   return s
     .split('\n')

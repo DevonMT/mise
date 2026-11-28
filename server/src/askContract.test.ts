@@ -193,9 +193,13 @@ test('the safety rules are unconditional and say what to do when unsure', () => 
 test('a cake or onion "done?" gets the recipe cues; a dish with meat, egg or a casserole does not', () => {
   assert.ok(
     ASK_SYSTEM.includes(
-      "- Food that contains any of the foods above, or is a casserole (stuffed peppers, a pot pie, a pasta bake, fried rice with egg, a meat sauce, an egg-thickened sauce such as hollandaise, custard or lemon curd) counts as that food, not as other food.",
+      '- A dish whose main ingredient is one of the foods above counts as that food, not as other food: stuffed peppers with ground beef are ground meat (160°F, or 165°F if the filling is poultry), fried rice with egg and an egg-thickened sauce such as hollandaise, custard or lemon curd are egg dishes (160°F), and a meat sauce is its meat. A casserole, a pasta bake or a pot pie is a casserole (165°F). Baked goods made with egg (cake, bread, cookies, pancakes) and fresh egg pasta are other food.',
     ),
   )
+  // Each figure the line names matches its row in the table.
+  assert.ok(USDA_ROWS.some((r) => r.startsWith('Ground beef') && r.endsWith('160°F')))
+  assert.ok(USDA_ROWS.some((r) => r.startsWith('Casseroles') && r.endsWith('165°F')))
+  assert.ok(USDA_ROWS.some((r) => r.includes('Egg dishes') && r.endsWith('160°F')))
   assert.ok(
     ASK_SYSTEM.includes(
       "- For other food (baking, vegetables, plain pasta, plain rice, sauces without meat or egg), answer doneness from the recipe's cues and how the food looks, smells or feels. No internal temperature beyond one the recipe itself gives, and no foodsafety.gov, unless the cook asks whether something is safe to eat.",
@@ -223,6 +227,12 @@ test('cuts end on a sentence, never inside a number', () => {
   const t = tidyAnswer(raw)
   assert.ok(t.length <= 2000)
   assert.match(t, /Stir it\.$/)
+  // A step number opening a line is not a sentence end, so a long numbered
+  // answer never ends on a bare "1.".
+  const steps = askReply({ answer: '1. Mix well.\n'.repeat(120) + '2. Stir' })!.answer
+  assert.ok(steps.length <= 1200)
+  assert.match(steps, /Mix well\.$/)
+  assert.equal(cutAtSentence('1. Mix it.\n2. Stir it now please', 15), '1. Mix it.')
   // Decimals are not sentence ends; with no sentence end at all, a space; else a hard cut.
   assert.equal(cutAtSentence('Use 1.5 cups of stock now', 12), 'Use 1.5 cups')
   assert.equal(cutAtSentence('Use 1.5 cups of stock now', 10), 'Use 1.5')
@@ -339,6 +349,16 @@ test('the answer is tidied: markdown, dashes, chat openers and closers', () => {
   // A closer that was its own numbered step takes its number with it.
   assert.equal(tidyAnswer('1. Pat it dry.\n2. Roast it.\n3. Enjoy!'), '1. Pat it dry.\n2. Roast it.')
   assert.equal(tidyAnswer('1. Pat it dry.\n2. Roast it.\n3. Hope this helps!'), '1. Pat it dry.\n2. Roast it.')
+  assert.equal(tidyAnswer('1) Mix it.\n2) Let me know if you need more'), '1) Mix it.')
+  // ...but an answer is never left as a bare number.
+  assert.equal(tidyAnswer('1. Hope this helps!'), '1. Hope this helps!')
+  // The other two dash characters count too; no ", " after a stop or at a line end.
+  assert.equal(tidyAnswer('Keep it high \u2012 not low.'), 'Keep it high, not low.')
+  assert.equal(tidyAnswer('Keep it high \u2015 not low.'), 'Keep it high, not low.')
+  assert.equal(tidyAnswer('Done. \u2014 Next, rest it.'), 'Done. Next, rest it.')
+  assert.equal(tidyAnswer('Stir \u2014\nThen rest it.'), 'Stir\nThen rest it.')
+  assert.equal(tidyAnswer('Stir well \u2014'), 'Stir well')
+  assert.equal(tidyAnswer('\u2014 Stir well.'), 'Stir well.')
   // No pattern runs long on a huge answer: it is cut to 2,000 characters first.
   for (const huge of ['1'.repeat(50000), '1.'.repeat(50000), '1/'.repeat(50000), '1' + ' '.repeat(50000) + 'x', 'great question' + ' '.repeat(50000)]) {
     const t0 = Date.now()
