@@ -6,10 +6,14 @@ import { useCallback, useEffect, useRef, useState } from 'react'
  * Safari (prefixed), synthesis is nearly everywhere. Each control is shown
  * only where its half exists.
  *
- * Recognition is the browser's own service: in Chrome the audio goes to the
- * browser vendor's speech server, never to Mise. Only the words it hears come
- * back here, into the question box, where the cook sees them before they are
- * sent anywhere else.
+ * Recognition is the browser's own service, not Mise's: Chrome sends the audio
+ * to Google, Safari to Apple, Edge to Microsoft. Only the words come back here.
+ * They show in the question box as they are heard and are SENT when the cook
+ * pauses, before anyone has read them (hands are busy). So the first Speak on
+ * a device says where the audio goes before anything is heard (VOICE_NOTICE).
+ *
+ * Read-aloud prefers a voice that runs on the device (`localService`): a
+ * network voice (Chrome's "Google ..." voices) sends the answer's text out.
  */
 
 interface RecResult {
@@ -50,6 +54,29 @@ export function canSpeak(): boolean {
   return typeof window !== 'undefined' && 'speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined'
 }
 
+/** Shown once per device, before the first Speak listens. */
+export const VOICE_NOTICE =
+  'Your browser turns speech into text. Chrome sends the audio to Google, Safari to Apple. Mise gets only the words, and asks when you pause.'
+
+/** Per device, not synced, kept when the account changes (it is about this browser). */
+const NOTICE_KEY = 'mise.voiceNotice'
+
+export function voiceNoticeSeen(): boolean {
+  try {
+    return localStorage.getItem(NOTICE_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+export function markVoiceNoticeSeen(): void {
+  try {
+    localStorage.setItem(NOTICE_KEY, '1')
+  } catch {
+    /* private mode: the notice shows again next time, which is fine */
+  }
+}
+
 /** The sentence for a recognition error, phrased for the cook. Exported for the tests. */
 export function listenError(code: string): string | null {
   switch (code) {
@@ -71,12 +98,15 @@ export function listenError(code: string): string | null {
 
 /**
  * One question by voice. `onHeard` gets the words so far (shown in the box as
- * they come); `onDone` gets the final words once the cook stops talking.
+ * they come); `onDone` gets the final words when the cook stops talking.
+ * `cancel` (Stop Listening) ends it and sends nothing: the words stay in the
+ * box for the cook to edit or send.
  */
 export function useListen(onHeard: (text: string) => void, onDone: (text: string) => void) {
   const [listening, setListening] = useState(false)
   const [error, setError] = useState('')
   const rec = useRef<Recognizer | null>(null)
+  const cancelled = useRef(false)
   const heard = useRef(onHeard)
   const done = useRef(onDone)
   useEffect(() => {
@@ -84,12 +114,16 @@ export function useListen(onHeard: (text: string) => void, onDone: (text: string
     done.current = onDone
   })
 
-  const stop = useCallback(() => rec.current?.stop(), [])
+  const cancel = useCallback(() => {
+    cancelled.current = true
+    rec.current?.abort()
+  }, [])
 
   const start = useCallback(() => {
     const Rec = recognizerClass()
     if (!Rec || rec.current) return
     setError('')
+    cancelled.current = false
     const r = new Rec()
     r.lang = navigator.language || 'en-US'
     r.interimResults = true
@@ -106,13 +140,14 @@ export function useListen(onHeard: (text: string) => void, onDone: (text: string
     r.onerror = (e) => {
       failed = true
       const msg = listenError(e.error)
-      if (msg) setError(msg)
+      if (msg && !cancelled.current) setError(msg)
     }
     r.onend = () => {
       rec.current = null
       setListening(false)
-      if (!failed && text) done.current(text)
-      else if (!failed && !text) setError(listenError('no-speech') ?? '')
+      if (failed || cancelled.current) return
+      if (text) done.current(text)
+      else setError(listenError('no-speech') ?? '')
     }
     rec.current = r
     try {
@@ -139,30 +174,72 @@ export function useListen(onHeard: (text: string) => void, onDone: (text: string
     [],
   )
 
-  return { listening, error, start, stop, clearError: () => setError('') }
+  return { listening, error, start, cancel, clearError: () => setError('') }
+}
+
+/**
+ * The voice to read with: one on the device for the page's language, else any
+ * on-device voice in that language family, else the browser's default.
+ * Exported for the tests.
+ */
+export function pickVoice(voices: SpeechSynthesisVoice[], lang: string): SpeechSynthesisVoice | undefined {
+  const local = voices.filter((v) => v.localService)
+  const want = lang.toLowerCase()
+  return (
+    local.find((v) => v.lang.toLowerCase() === want) ??
+    local.find((v) => v.lang.toLowerCase().split(/[-_]/)[0] === want.split(/[-_]/)[0])
+  )
 }
 
 /** Reads text out loud; one thing at a time. */
 export function useSpeak() {
   const [speaking, setSpeaking] = useState(false)
+  const check = useRef<ReturnType<typeof setTimeout> | null>(null)
+
   const say = useCallback((text: string) => {
     if (!canSpeak()) return
     const synth = window.speechSynthesis
     synth.cancel()
     const u = new SpeechSynthesisUtterance(text)
     u.lang = navigator.language || 'en-US'
+    const voice = pickVoice(synth.getVoices(), u.lang)
+    if (voice) u.voice = voice
     u.onend = () => setSpeaking(false)
     u.onerror = () => setSpeaking(false)
     setSpeaking(true)
     synth.speak(u)
+    // A browser that refuses to speak (iOS without a recent tap) fires no
+    // event at all; don't leave the button saying Stop Reading.
+    if (check.current) clearTimeout(check.current)
+    check.current = setTimeout(() => {
+      if (!synth.speaking && !synth.pending) setSpeaking(false)
+    }, 1500)
   }, [])
+
+  /**
+   * Call inside a tap that will lead to speech later (Speak). iOS lets a page
+   * speak only after the page has spoken in a user gesture; a silent
+   * utterance now lets the answer be read when it arrives after the fetch.
+   */
+  const warm = useCallback(() => {
+    if (!canSpeak()) return
+    const u = new SpeechSynthesisUtterance(' ')
+    u.volume = 0
+    window.speechSynthesis.speak(u)
+  }, [])
+
   const hush = useCallback(() => {
     if (canSpeak()) window.speechSynthesis.cancel()
     setSpeaking(false)
   }, [])
+
   // Nothing keeps talking after the panel closes.
-  useEffect(() => () => {
-    if (canSpeak()) window.speechSynthesis.cancel()
-  }, [])
-  return { speaking, say, hush }
+  useEffect(
+    () => () => {
+      if (check.current) clearTimeout(check.current)
+      if (canSpeak()) window.speechSynthesis.cancel()
+    },
+    [],
+  )
+  return { speaking, say, warm, hush }
 }

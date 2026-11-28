@@ -91,13 +91,9 @@ export function CookMode({
   // focus to the first control whenever its handler changes, which would pull
   // it out of the question box whenever the detail page re-rendered.
   const escRef = useRef(onClose)
-  useEffect(() => {
-    escRef.current = asking ? closeAsk : onClose
-  })
   const onEscape = useCallback(() => escRef.current(), [])
   const dialogRef = useDialog(onEscape)
   useBackLayer(true, onClose)
-  useBackLayer(asking && aiOn, closeAsk)
   useWakeLock()
   const { timers, now, start, remove } = useStepTimers()
 
@@ -106,6 +102,14 @@ export function CookMode({
   const methods = methodsOf(recipe)
   const choosing = methods.length >= 2
   const [picking, setPicking] = useState(choosing)
+  // One answer to "is Ask showing?" for the render, Escape and the back
+  // button, so a hidden Ask (no AI, or the method picker) never swallows a
+  // press meant for Cook Mode.
+  const askOpen = aiOn && asking && !picking
+  useEffect(() => {
+    escRef.current = askOpen ? closeAsk : onClose
+  })
+  useBackLayer(askOpen, closeAsk)
   const view = recipeView(recipe, methodId)
   const method = view.method
 
@@ -175,8 +179,8 @@ export function CookMode({
         </span>
         {aiOn && !picking && (
           <button
-            className={asking ? 'cook-ask-open on' : 'cook-ask-open'}
-            aria-pressed={asking}
+            className={askOpen ? 'cook-ask-open on' : 'cook-ask-open'}
+            aria-pressed={askOpen}
             onClick={() => setAsking((a) => !a)}
           >
             <Icon name="message" size={20} />
@@ -217,7 +221,7 @@ export function CookMode({
         )
       })()}
 
-      <div className={aiOn && asking && !picking ? 'fullview-body cook-body asking' : 'fullview-body cook-body'}>
+      <div className={askOpen ? 'fullview-body cook-body asking' : 'fullview-body cook-body'}>
         {/* A box of its own only in landscape Ask (index.css); otherwise display: contents. */}
         <div className="cook-main">
         {picking ? (
@@ -325,7 +329,7 @@ export function CookMode({
           </>
         )}
         </div>
-        {aiOn && asking && !picking && (
+        {askOpen && (
           <AskPanel
             key={`${method?.id ?? ''}:${at}`}
             gathering={at === 0}

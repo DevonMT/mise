@@ -49,9 +49,14 @@ export async function askStructured<T>(opts: {
   images?: BrokerImage[]
   maxTokens?: number
   model?: string
+  /** The caller's own cancel, e.g. the phone hanging up. */
+  signal?: AbortSignal
 }): Promise<T> {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS)
+  const cancel = () => controller.abort()
+  if (opts.signal?.aborted) controller.abort()
+  opts.signal?.addEventListener('abort', cancel)
 
   let res: Response
   try {
@@ -77,6 +82,7 @@ export async function askStructured<T>(opts: {
       signal: controller.signal,
     })
   } catch (err) {
+    if (opts.signal?.aborted) throw new BrokerError('the caller went away', 499)
     const aborted = (err as Error).name === 'AbortError'
     throw new BrokerError(
       aborted
@@ -86,6 +92,7 @@ export async function askStructured<T>(opts: {
     )
   } finally {
     clearTimeout(timer)
+    opts.signal?.removeEventListener('abort', cancel)
   }
 
   if (!res.ok) {

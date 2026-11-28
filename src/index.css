@@ -3667,6 +3667,24 @@
   gap: 6px;
   margin-top: 10px;
 }
+.cook-ask-notice {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--accent-soft);
+}
+.cook-ask-notice p {
+  margin: 0;
+}
+.cook-ask-start {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-ink);
+}
 
 /*
  * A phone on its side (#999) is ~375px tall. The desktop dialog rule gives the

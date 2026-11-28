@@ -9,7 +9,7 @@ import assert from 'node:assert/strict'
 import type { Recipe, RecipeIngredient } from './db'
 
 const { askContext, askAboutStep } = await import('./ask')
-const { listenError } = await import('./useSpeech')
+const { listenError, pickVoice, voiceNoticeSeen, markVoiceNoticeSeen, VOICE_NOTICE } = await import('./useSpeech')
 
 const line = (displayName: string, extra: Partial<RecipeIngredient> = {}): RecipeIngredient => ({
   displayName,
@@ -183,4 +183,39 @@ test('voice errors say what happened and what to do; a deliberate stop says noth
     assert.ok(!msg.includes('!'), msg)
     assert.ok(!/[—–]/.test(msg), msg)
   }
+})
+
+test('read-aloud prefers a voice on the device, so the answer text stays on the phone', () => {
+  const v = (name: string, lang: string, localService: boolean) => ({ name, lang, localService }) as SpeechSynthesisVoice
+  const voices = [v('Google US English', 'en-US', false), v('Samantha', 'en-US', true), v('Daniel', 'en-GB', true)]
+  assert.equal(pickVoice(voices, 'en-US')?.name, 'Samantha')
+  // Same language family when the exact one is only on the network.
+  assert.equal(pickVoice([v('Google US English', 'en-US', false), v('Daniel', 'en-GB', true)], 'en-US')?.name, 'Daniel')
+  // Nothing on the device: the browser's default.
+  assert.equal(pickVoice([v('Google US English', 'en-US', false)], 'en-US'), undefined)
+  assert.equal(pickVoice([], 'en-US'), undefined)
+})
+
+test('the voice notice shows once per device, and says where the audio goes', () => {
+  const store = new Map<string, string>()
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, val: string) => void store.set(k, val) },
+  })
+  assert.equal(voiceNoticeSeen(), false)
+  markVoiceNoticeSeen()
+  assert.equal(voiceNoticeSeen(), true)
+  assert.equal(store.get('mise.voiceNotice'), '1')
+  // Not a synced setting and not list data: it is about this browser.
+  assert.match(VOICE_NOTICE, /Google/)
+  assert.match(VOICE_NOTICE, /Apple/)
+  assert.match(VOICE_NOTICE, /when you pause/)
+  assert.ok(!/[—–!]/.test(VOICE_NOTICE))
+  // Storage that throws (private mode) reads as not seen, and never throws.
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: { getItem: () => { throw new Error('no') }, setItem: () => { throw new Error('no') } },
+  })
+  assert.equal(voiceNoticeSeen(), false)
+  markVoiceNoticeSeen()
 })

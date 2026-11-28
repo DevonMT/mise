@@ -441,8 +441,9 @@ app.post('/api/ask', async (c) => {
   } catch {
     return c.json({ error: 'Invalid JSON body.' }, 400)
   }
-  const req = askRequest(body)
-  if (!req) return c.json({ error: 'Type or say a question first.' }, 400)
+  const parsed = askRequest(body)
+  if (!parsed.req) return c.json({ error: parsed.error }, 400)
+  const req = parsed.req
 
   const capped = overCap(c)
   if (capped) return capped
@@ -455,6 +456,9 @@ app.post('/api/ask', async (c) => {
       system: ASK_SYSTEM,
       // A few sentences; a long answer is no use mid-step.
       maxTokens: 600,
+      // The cook closed Ask or moved on: stop waiting on the broker. Whether
+      // the broker then stops the model call is the broker's business.
+      signal: c.req.raw.signal,
     })
     const reply = askReply(data)
     if (!reply) {
@@ -463,6 +467,11 @@ app.post('/api/ask', async (c) => {
     }
     return c.json(reply)
   } catch (e) {
+    if (c.req.raw.signal.aborted) {
+      // Nobody is waiting for this reply; it only needs to end the request.
+      console.warn('ask: the phone went away before the answer')
+      return c.json({ error: 'Cancelled.' }, 400)
+    }
     console.error('ask error:', e)
     if (e instanceof BrokerError) {
       const f = brokerFailure(e, 'answer that', 'answer')

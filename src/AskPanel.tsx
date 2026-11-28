@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { askAboutStep, type AskContext } from './ask'
 import { Field } from './Field'
 import { Icon } from './Icon'
-import { canListen, canSpeak, useListen, useSpeak } from './useSpeech'
+import { canListen, canSpeak, markVoiceNoticeSeen, useListen, useSpeak, VOICE_NOTICE, voiceNoticeSeen } from './useSpeech'
 
 /**
  * Cook Mode's Ask (#1003): a question about the step on screen, typed or said,
@@ -11,8 +11,9 @@ import { canListen, canSpeak, useListen, useSpeak } from './useSpeech'
  * step. Shown only to an account with AI; the server checks again.
  *
  * Spoken questions go as soon as the cook stops talking (hands are busy), and
- * their answer is read out loud where the browser can. A typed question's
- * answer is read only on a tap.
+ * their answer is read out loud where the browser can. Stop Listening sends
+ * nothing: the words stay in the box. A typed question's answer is read only
+ * on a tap. The first Speak on a device says where the audio goes first.
  */
 export function AskPanel({
   context,
@@ -34,7 +35,8 @@ export function AskPanel({
   // Read by send, which a voice result can call from an older render.
   const busyRef = useRef(false)
   const answerRef = useRef<HTMLDivElement | null>(null)
-  const { speaking, say, hush } = useSpeak()
+  const { speaking, say, warm, hush } = useSpeak()
+  const [notice, setNotice] = useState(false)
 
   const send = async (q: string, spoken: boolean) => {
     const text = q.trim()
@@ -67,6 +69,15 @@ export function AskPanel({
 
   const listen = useListen(setQuestion, (heard) => void send(heard, true))
 
+  // Inside a tap: the browser allows the mic, and (iOS) the answer's speech.
+  const beginListening = () => {
+    hush()
+    warm()
+    setQuestion('')
+    setError('')
+    listen.start()
+  }
+
   // A request still out when the step changes or Ask closes is dropped.
   useEffect(() => () => inflight.current?.abort(), [])
 
@@ -75,6 +86,12 @@ export function AskPanel({
   useEffect(() => {
     if (answer || error) answerRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' })
   }, [answer, error])
+
+  // The voice notice opens under the buttons, which a short screen can hide.
+  const noticeRef = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    if (notice) noticeRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' })
+  }, [notice])
 
   // Opened below a long step, the box can start out of sight.
   const sectionRef = useRef<HTMLElement | null>(null)
@@ -118,7 +135,7 @@ export function AskPanel({
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey) {
                   e.preventDefault()
-                  void send(question, false)
+                  if (!listen.listening) void send(question, false)
                 }
               }}
             />
@@ -133,13 +150,14 @@ export function AskPanel({
               disabled={busy}
               onClick={() => {
                 if (listen.listening) {
-                  listen.stop()
+                  listen.cancel()
                   return
                 }
-                hush()
-                setQuestion('')
-                setError('')
-                listen.start()
+                if (!voiceNoticeSeen()) {
+                  setNotice(true)
+                  return
+                }
+                beginListening()
               }}
             >
               <Icon name="mic" size={26} />
@@ -150,6 +168,23 @@ export function AskPanel({
             {busy ? 'Asking…' : 'Ask'}
           </button>
         </div>
+        {notice && (
+          <div ref={noticeRef} className="cook-ask-notice" role="note">
+            <p>{VOICE_NOTICE}</p>
+            <button
+              type="button"
+              className="cook-timer-btn cook-ask-start"
+              onClick={() => {
+                markVoiceNoticeSeen()
+                setNotice(false)
+                beginListening()
+              }}
+            >
+              <Icon name="mic" size={20} />
+              Start Listening
+            </button>
+          </div>
+        )}
       </form>
       <div ref={answerRef} className="cook-ask-out" aria-live="polite">
         {listen.listening && <p className="cook-lead">Listening. Ask your question, then pause.</p>}
