@@ -209,6 +209,13 @@ export const KIND_LIST: KindMeta[] = [
   KINDS.wishlist,
 ]
 
+/** The kinds New List offers. Routine and Wishlist are no longer offered
+ *  (#1036, Devon 2026-11-28); lists of those kinds, made before or arriving by
+ *  a shared link, keep working. */
+export const NEW_KINDS: KindMeta[] = KIND_LIST.filter(
+  (k) => k.kind !== 'routine' && k.kind !== 'wishlist',
+)
+
 /** The icon a list shows — its own override, or its kind's default. */
 export function listIcon(list: Pick<List, 'kind' | 'icon'>): string {
   return list.icon || KINDS[list.kind].icon

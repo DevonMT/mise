@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db, liveLists, listTree, type Item, type List, type ListKind } from './db'
-import { KINDS, KIND_LIST, listIcon } from './kinds'
+import { KINDS, NEW_KINDS, listIcon } from './kinds'
 import * as people from './people'
 import { createList, deleteList, mergeInto, renameList } from './lists'
 import { Icon } from './Icon'
@@ -85,7 +85,7 @@ export function ListSwitcher({
         </Field>
         <p className="form-label">What kind? (can’t change later)</p>
         <div className="kind-picker">
-          {KIND_LIST.map((k) => (
+          {NEW_KINDS.map((k) => (
             <button
               key={k.kind}
               className={kind === k.kind ? 'kind-opt on' : 'kind-opt'}
