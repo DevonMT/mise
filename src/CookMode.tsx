@@ -91,7 +91,7 @@ export function CookMode({
   const dialogRef = useDialog(onEscape)
   useBackLayer(true, onClose)
   useWakeLock()
-  const { timers, now, start, remove } = useStepTimers()
+  const { timers, clock, now, start, remove, reset } = useStepTimers()
 
   // With methods, the first question is which one (#1029); then only that
   // method's lines and steps.
@@ -150,7 +150,7 @@ export function CookMode({
       // Another method's lines and steps: what was ticked and timed was for
       // the old one.
       setGot(new Set())
-      for (const t of timers) remove(t.key)
+      reset()
       onPickMethod(id)
     }
     setAt(0)
@@ -352,7 +352,7 @@ export function CookMode({
                   <span className="cook-clock" role="timer">
                     {formatLeft(t.endsAt - now)}
                   </span>
-                  <span className="cook-timer-note">left of {d.label}</span>
+                  <span className="cook-timer-note">{t.mark ? `left until ${d.label} in` : `left of ${d.label}`}</span>
                   <button className="cook-timer-btn" onClick={() => remove(t.key)}>
                     Cancel Timer
                   </button>
@@ -363,7 +363,13 @@ export function CookMode({
                     Start Timer
                   </button>
                   <span className="cook-timer-note">
-                    {d.range ? `${d.label}, the low end of ${d.range}` : d.label}
+                    {d.mark
+                      ? clock
+                        ? `${d.label} in, counted from the step ${clock.step} timer`
+                        : `${d.label} in. Start it when the food goes in.`
+                      : d.range
+                        ? `${d.label}, the low end of ${d.range}`
+                        : d.label}
                   </span>
                 </div>
               )

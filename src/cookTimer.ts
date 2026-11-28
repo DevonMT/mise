@@ -15,6 +15,10 @@ export interface StepDuration {
   label: string
   /** The range as the step wrote it ("3 to 4 hours"), when it was one. */
   range?: string
+  /** A point on one cook's clock, not a wait from now: "flip AT 6 minutes",
+   *  "done BY 13". Every mark in a cook counts from the same start (#1034),
+   *  so "start checking at 10 minutes" after a flip at 6 rings at 10, not 16. */
+  mark?: true
 }
 
 const FRACTIONS: Record<string, number> = { '¼': 0.25, '½': 0.5, '¾': 0.75, '⅓': 1 / 3, '⅔': 2 / 3 }
@@ -25,6 +29,10 @@ const UNIT = String.raw`(seconds?|secs?|minutes?|mins?|hours?|hrs?)\b`
 const SEP = String.raw`(?:to|or|-|–|—)`
 
 const SINGLE = new RegExp(String.raw`(?<![\d./])(${NUM})(?:\s*${SEP}\s*(${NUM}))?\s*-?\s*${UNIT}`, 'gi')
+/** "at " or "by " right before the number: a point on the clock. */
+const MARK = /\b(?:at|by)\s+$/i
+/** A unitless number after at/by: "done by 13." Not "by 13 eggs", "at 400°F". */
+const BARE = /\b(?:at|by)\s+(\d+(?:\.\d+)?)(?!\d|[.,]\d|\/|\s*(?:°|º|degrees?\b|%|[a-z]))/gi
 const WORDS = /\b(half an hour|an hour|a half hour)\b/gi
 // "1 hour 30 minutes", "1 hour and 15 min": a minutes tail right after hours.
 const TAIL = new RegExp(String.raw`^\s*(?:and\s+|,\s*)?(${NUM})\s*-?\s*(minutes?|mins?)\b`, 'i')
@@ -91,7 +99,24 @@ export function findDurations(step: string): StepDuration[] {
       }
     }
     if (ms < MIN_MS || !Number.isFinite(ms)) continue
-    found.push({ ms, label: describeDuration(ms), range: ranged ? text.trim() : undefined, at: m.index })
+    const mark = MARK.test(step.slice(Math.max(0, m.index - 6), m.index)) || undefined
+    found.push({ ms, label: describeDuration(ms), range: ranged ? text.trim() : undefined, mark, at: m.index })
+  }
+
+  // "Start checking at 10 minutes; done by 13": a bare number after at/by
+  // takes the unit of the mark before it, but only when it reads as later on
+  // the same clock (above that mark, at most three times it), so "bake at 350"
+  // never becomes a 350-minute timer.
+  const marks = found.filter((d) => d.mark)
+  if (marks.length) {
+    for (const m of step.matchAll(BARE)) {
+      const prev = marks.filter((d) => d.at < m.index).at(-1)
+      if (!prev) continue
+      const unit = prev.ms >= 3_600_000 && prev.ms % 3_600_000 === 0 ? 3_600_000 : 60_000
+      const ms = value(m[1]) * unit
+      if (!(ms > prev.ms && ms <= prev.ms * 3)) continue
+      found.push({ ms, label: describeDuration(ms), mark: true, at: m.index })
+    }
   }
 
   for (const m of step.matchAll(WORDS)) {

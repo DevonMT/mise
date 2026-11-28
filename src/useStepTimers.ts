@@ -24,6 +24,15 @@ export interface StepTimer {
   ms: number
   endsAt: number
   done: boolean
+  /** Counted on the cook clock ("flip at 6 minutes"), not from its own tap. */
+  mark?: true
+}
+
+/** The cook's clock (#1034): set by the first mark timer started, so every
+ *  later "at N minutes" ends at clock + N, whatever step it is started on. */
+export interface CookClock {
+  at: number
+  step: number
 }
 
 export const timerKey = (step: number, d: StepDuration) => `${step}:${d.ms}`
@@ -57,6 +66,8 @@ function alertDone(ctx: AudioContext | null) {
 
 export function useStepTimers() {
   const [timers, setTimers] = useState<StepTimer[]>([])
+  const [clock, setClock] = useState<CookClock | null>(null)
+  const clockRef = useRef<CookClock | null>(null)
   const [now, setNow] = useState(() => Date.now())
   // Made inside the Start Timer tap: a browser only lets audio begin from one.
   const audio = useRef<AudioContext | null>(null)
@@ -98,13 +109,39 @@ export function useStepTimers() {
     const key = timerKey(step, d)
     const t = Date.now()
     setNow(t)
+    // A mark counts from the cook clock, which the first mark starts.
+    let from = t
+    if (d.mark) {
+      if (clockRef.current) from = clockRef.current.at
+      else setClock((clockRef.current = { at: t, step }))
+    }
     setTimers((ts) => [
       ...ts.filter((x) => x.key !== key),
-      { key, step, label: d.label, ms: d.ms, endsAt: t + d.ms, done: false },
+      { key, step, label: d.label, ms: d.ms, endsAt: from + d.ms, done: false, ...(d.mark ? { mark: true as const } : {}) },
     ])
   }, [])
 
-  const remove = useCallback((key: string) => setTimers((ts) => ts.filter((t) => t.key !== key)), [])
+  const remove = useCallback(
+    (key: string) =>
+      setTimers((ts) => {
+        const gone = ts.find((t) => t.key === key)
+        const rest = ts.filter((t) => t.key !== key)
+        // Cancelling the only running mark means the cook started it at the
+        // wrong moment: the next mark starts the clock again. Dismissing a
+        // finished one keeps the clock (the bacon is still in).
+        if (gone?.mark && !gone.done && !rest.some((t) => t.mark)) clockRef.current = null
+        return rest
+      }),
+    [],
+  )
+  useEffect(() => {
+    if (clock && !clockRef.current) setClock(null)
+  }, [timers, clock])
+  /** Every timer and the clock: another method is another cook. */
+  const reset = useCallback(() => {
+    setTimers([])
+    setClock((clockRef.current = null))
+  }, [])
 
-  return { timers, now, start, remove }
+  return { timers, clock, now, start, remove, reset }
 }

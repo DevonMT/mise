@@ -64,3 +64,27 @@ test('describes a length', () => {
   assert.equal(describeDuration(3_600_000), '1 hour')
   assert.equal(describeDuration(5_400_000), '1 hour 30 minutes')
 })
+
+test('a time after "at" or "by" is a mark on the cook clock (#1034)', () => {
+  assert.partialDeepStrictEqual(one('Flip at 6 minutes.'), { ms: 6 * 60_000, mark: true })
+  const d = findDurations('Start checking at 10 minutes; done by 13.')
+  assert.deepEqual(d.map((x) => [x.ms / 60_000, x.mark]), [[10, true], [13, true]])
+  assert.equal(findDurations('No flip. Start checking at 18 minutes; done by 22.')[1]?.ms, 22 * 60_000)
+  // A wait is not a mark.
+  assert.equal(one('Bake for 10 minutes.')?.mark, undefined)
+  assert.equal(one('Simmer 4 to 5 minutes.')?.mark, undefined)
+  assert.equal(one('Leave it about 10 minutes.')?.mark, undefined)
+})
+
+test('a bare number borrows the mark unit only when it reads as later', () => {
+  // A temperature, an amount or an earlier number is never a time.
+  assert.deepEqual(findDurations('Check at 10 minutes, then bake at 350.').map((x) => x.ms / 60_000), [10])
+  assert.deepEqual(findDurations('Check at 10 minutes; at 400°F it browns fast.').map((x) => x.ms / 60_000), [10])
+  assert.deepEqual(findDurations('Flip at 10 minutes, then at 5.').map((x) => x.ms / 60_000), [10])
+  assert.deepEqual(findDurations('Flip at 10 minutes, done by 12 eggs.').map((x) => x.ms / 60_000), [10])
+  // No mark before it: nothing to borrow.
+  assert.deepEqual(findDurations('Bake 10 minutes, done by 13.').map((x) => x.ms / 60_000), [10])
+  assert.deepEqual(findDurations('Done by 13.'), [])
+  // Hours carry over too.
+  assert.deepEqual(findDurations('Check at 2 hours; done by 3.').map((x) => x.ms / 3_600_000), [2, 3])
+})
