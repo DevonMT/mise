@@ -337,9 +337,9 @@ ${url}`)
       <div className="scaler">
         <span className="scaler-label">{base ? 'Servings' : 'Batch ×'}</span>
         <div className="stepper">
-          <button onClick={() => setN((v) => Math.max(min, +(v - step).toFixed(2)))}>−</button>
+          <button aria-label="Fewer servings" onClick={() => setN((v) => Math.max(min, +(v - step).toFixed(2)))}>−</button>
           <span className="stepper-val">{base ? n : `×${n}`}</span>
-          <button onClick={() => setN((v) => +(v + step).toFixed(2))}>＋</button>
+          <button aria-label="More servings" onClick={() => setN((v) => +(v + step).toFixed(2))}>＋</button>
         </div>
         <div className="mult-chips" role="group" aria-label="Scale the recipe">
           {MULTIPLIERS.map(([m, label]) => {

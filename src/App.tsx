@@ -753,9 +753,17 @@ export default function App() {
                         <>
                           <button
                             className="check"
-                            aria-label={
-                              selectMode ? 'Select' : item.checked ? 'Undo' : kind.checkVerb
-                            }
+                            // Names the item: fourteen buttons all called
+                            // "Check off" tell a screen reader nothing (#1036).
+                            aria-label={`${
+                              selectMode
+                                ? 'Select'
+                                : item.checked
+                                  ? out
+                                    ? 'Back in stock'
+                                    : 'Uncheck'
+                                  : kind.checkVerb
+                            }: ${item.displayName}`}
                             onClick={() => (selectMode ? toggleSelect(item.id!) : toggle(item))}
                           >
                             {(selectMode ? sel : item.checked) && (
