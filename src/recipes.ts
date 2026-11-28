@@ -1,6 +1,6 @@
 import { db, canonicalize, type Recipe, type Item, type RecipeIngredient } from './db'
 import { addItem, fallsOn, startOfDay, type NewItem } from './list'
-import { buyAnySize, buyLine, type BuyPlan } from './buy'
+import { buyLine, type BuyPlan } from './buy'
 import { getInStockKeys } from './lists'
 import { getStapleKeys, isStaple, standardizeLines, type ParseResult } from './parse'
 import { changedCount, fillFromTable, filledCount, listAmount, mergeEstimate, openGaps } from './packSizes'
@@ -214,15 +214,19 @@ export function recipeListLine(
   plan: BuyPlan | Pick<NewItem, 'buyCount' | 'sizeAmount' | 'sizeUnit' | 'packaging'> | null,
   extra?: Pick<NewItem, 'detail' | 'section'>,
 ): NewItem {
+  // With no pack, the buy math may still say how it is bought (#821): a spoon
+  // amount goes on as the name alone (any jar), garlic cloves as whole heads.
+  const loose = plan == null ? buyLine(ing, factor) : null
   return {
     listId,
     displayName: ing.displayName,
     canonicalKey: ing.canonicalKey,
     // A range goes on the list at its top: that is what you buy for (#811).
-    // A pinch-sized amount with no pack goes on as the name alone (#821).
-    ...(plan == null && buyAnySize(ing.unit)
-      ? {}
-      : listAmount({ ...ing, quantity: ing.quantityMax ?? ing.quantity }, factor)),
+    ...(loose?.loose
+      ? { quantity: loose.loose.quantity, unit: loose.loose.unit }
+      : loose?.anySize
+        ? {}
+        : listAmount({ ...ing, quantity: ing.quantityMax ?? ing.quantity }, factor)),
     buyCount: plan?.buyCount,
     sizeAmount: plan?.sizeAmount,
     sizeUnit: plan?.sizeUnit,

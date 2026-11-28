@@ -234,10 +234,12 @@ export function AddRecipeSheet({
           const expanded = open === r.i && canOpen
           const buys = pack && formatBuy(pack)
             ? formatBuy(pack)
-            : b.anySize
-              ? 'Any size'
-              : // No pack: buy the amount itself, at the top of a range.
-                recipeAmount({ quantity: r.ing.quantityMax ?? r.ing.quantity, unit: r.ing.unit }, factor) || 'As listed'
+            : b.loose
+              ? recipeAmount(b.loose, 1)
+              : b.anySize
+                ? 'Any size'
+                : // No pack: buy the amount itself, at the top of a range.
+                  recipeAmount({ quantity: r.ing.quantityMax ?? r.ing.quantity, unit: r.ing.unit }, factor) || 'As listed'
           return (
             <div key={r.i} className={r.include ? 'rev-row on' : 'rev-row'}>
               <button

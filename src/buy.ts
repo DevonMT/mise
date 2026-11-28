@@ -57,9 +57,12 @@ export interface BuyLine {
   sizes: PackSize[]
   /** 'refine' when the table doesn't know this product: Refine can ask the model. */
   open?: 'refine'
-  /** A pinch-sized amount (½ tsp of pepper): any jar covers it, so the list
+  /** A spoon-sized amount (½ tsp of pepper): any jar covers it, so the list
    *  gets the name with no amount and Refine isn't offered (#821). */
   anySize?: true
+  /** Bought loose in another unit than the recipe's: cloves of garlic buy
+   *  whole heads (#821). Goes on the list as this amount, with no pack. */
+  loose?: { quantity: number; unit: string }
 }
 
 /**
@@ -67,13 +70,31 @@ export interface BuyLine {
  * sells, so the list should just say the product's name (#821). The review
  * used to say "Buy ½ tsp" for pepper, which nobody can buy.
  *
- * Only reached when the pack table had no answer for the line, so butter's
- * "2 tbsp" (a stick) and broth's cups are already sized before this is asked.
+ * Only reached when the pack table had no answer for the line, so sour
+ * cream's "2 tbsp" (a weight per cup) and broth's cups are already sized
+ * before this is asked.
  */
 export function buyAnySize(unit: string | undefined | null): boolean {
-  // TODO(human)
-  void unit
-  return false
+  // Devon's call (2026-11-28): a spoon, a pinch, a dash or "to taste" is one
+  // jar or bottle of any size. "T" is a tablespoon and "t" a teaspoon; both
+  // are spoons, so case doesn't matter here.
+  const u = (unit ?? '').trim().toLowerCase().replace(/\.$/, '').replace(/\s+/g, ' ')
+  return /^(t|tsps?|teaspoons?|tbsps?|tbs|tbl|tablespoons?|pinch(es)?|dash(es)?|to taste)$/.test(u)
+}
+
+/** Cloves in a head of garlic, for buying: a typical head has 10 to 12. */
+const CLOVES_PER_HEAD = 10
+
+/**
+ * Garlic counted in cloves buys whole heads (#821, Devon 2026-11-28): one head
+ * up to 10 cloves, then one more per 10, so 40-clove chicken still buys 4.
+ * Null for anything that isn't garlic in cloves ("6 whole cloves" is the spice).
+ */
+export function garlicHeads(l: Pick<RecipeIngredient, 'displayName' | 'unit' | 'quantity' | 'quantityMax'>, factor = 1): number | null {
+  if (normUnit(l.unit) !== 'clove') return null
+  if (!/\bgarlic\b/i.test(l.displayName)) return null
+  const q = buyQuantity(l, factor) ?? 1
+  return Math.max(1, Math.ceil(q / CLOVES_PER_HEAD - 0.005))
 }
 
 /** The amount to buy for, before packages: the top of a range, scaled. */
@@ -204,6 +225,8 @@ export function buyLine(l: RecipeIngredient, factor = 1, size?: PackSize): BuyLi
       sizes,
     }
   }
+  const heads = garlicHeads(l, factor)
+  if (heads != null) return { plan: null, sizes, loose: { quantity: heads, unit: 'head' } }
   if (buyAnySize(l.unit)) return { plan: null, sizes, anySize: true }
   // Loose produce and meat are bought by the pound or the piece: nothing to refine.
   const loose = l.section === 'produce' || l.section === 'meat'

@@ -72,7 +72,7 @@ test('the Soup Can chip rereads a liquid counted in cans, and back', () => {
 })
 
 test('a product the table does not know is left for Refine; loose meat is left alone', () => {
-  assert.equal(buyLine(line({ displayName: 'harissa', quantity: 2, unit: 'tbsp', section: 'condiments' })).open, 'refine')
+  assert.equal(buyLine(line({ displayName: 'harissa', quantity: 1, unit: 'cup', section: 'condiments' })).open, 'refine')
   const chicken = buyLine(line({ displayName: 'boneless skinless chicken breasts', quantity: 1.5, unit: 'lb', section: 'meat' }))
   assert.equal(chicken.plan, null)
   assert.equal(chicken.open, undefined)
@@ -111,4 +111,63 @@ test('wet goods by the cup and counted things get a package (recipe pass, #811)'
   assert.equal(plan(line({ displayName: 'eggs', quantity: 2, unit: 'whole', section: 'dairy' })), '12 ct carton')
   assert.equal(plan(line({ displayName: 'flour tortillas', quantity: 10, section: 'bakery' })), '10 ct pack')
   assert.equal(plan(line({ displayName: 'eggs', quantity: 14, section: 'dairy' })), '18 ct carton')
+})
+
+// ---- Devon's call (2026-11-28): spoons buy any jar, cloves buy a head ------
+
+const { buyAnySize, garlicHeads } = await import('./buy')
+
+test('spoon, pinch, dash and "to taste" amounts buy one jar of any size', () => {
+  for (const u of ['tsp', 'tsp.', 'teaspoon', 'teaspoons', 't', 'T', 'tbsp', 'Tbsp', 'tablespoons', 'tbs', 'pinch', 'pinches', 'dash', 'dashes', 'to taste', ' To Taste '])
+    assert.equal(buyAnySize(u), true, u)
+  for (const u of ['cup', 'oz', 'lb', 'can', 'clove', 'bunch', '', undefined, null, 'tsp of'])
+    assert.equal(buyAnySize(u), false, String(u))
+})
+
+test('"1 tsp dried oregano" buys any size, with nothing to refine', () => {
+  const oregano = buyLine(line({ displayName: 'dried oregano', quantity: 1, unit: 'tsp' }))
+  assert.equal(oregano.plan, null)
+  assert.equal(oregano.anySize, true)
+  assert.equal(oregano.open, undefined)
+  for (const l of [
+    line({ displayName: 'soy sauce', quantity: 2, unit: 'tbsp' }),
+    line({ displayName: 'salt', quantity: 1, unit: 'pinch' }),
+    line({ displayName: 'hot sauce', quantity: 2, unit: 'dashes' }),
+    line({ displayName: 'black pepper', unit: 'to taste' }),
+    line({ displayName: 'garlic powder', quantity: 0.5, unit: 'tsp' }),
+  ])
+    assert.equal(buyLine(l).anySize, true, l.displayName)
+})
+
+test('a spoon amount the table can size still buys that size', () => {
+  // Sour cream has a weight per cup, so 2 tbsp is a real (small) tub.
+  const sour = buyLine(line({ displayName: 'sour cream', quantity: 2, unit: 'tbsp', section: 'dairy' }))
+  assert.equal(sour.anySize, undefined)
+  assert.equal(sour.plan && planText(sour.plan), '8 oz tub')
+  // Two tablespoons of an unknown paste no longer asks Refine: any jar does.
+  assert.equal(buyLine(line({ displayName: 'harissa', quantity: 2, unit: 'tbsp', section: 'condiments' })).anySize, true)
+})
+
+test('"3 cloves garlic" buys 1 head; more than 10 cloves buy one more head per 10', () => {
+  const garlic = buyLine(line({ displayName: 'garlic', quantity: 3, unit: 'cloves', section: 'produce' }))
+  assert.deepEqual(garlic.loose, { quantity: 1, unit: 'head' })
+  assert.equal(garlic.plan, null)
+  assert.equal(garlic.anySize, undefined)
+  assert.equal(recipeAmount(garlic.loose!, 1), '1 head')
+  assert.equal(garlicHeads(line({ displayName: 'garlic, minced', quantity: 1, unit: 'clove' })), 1)
+  assert.equal(garlicHeads(line({ displayName: 'garlic', quantity: 2, quantityMax: 3, unit: 'cloves' })), 1)
+  assert.equal(garlicHeads(line({ displayName: 'garlic', quantity: 10, unit: 'cloves' })), 1)
+  assert.equal(garlicHeads(line({ displayName: 'garlic', quantity: 40, unit: 'cloves' })), 4)
+  // Scaled: 3 cloves × 4 servings-factor = 12 cloves, two heads.
+  assert.equal(garlicHeads(line({ displayName: 'garlic', quantity: 3, unit: 'cloves' }), 4), 2)
+  assert.equal(recipeAmount({ quantity: 2, unit: 'head' }, 1), '2 heads')
+  // No amount stated is still one head.
+  assert.equal(garlicHeads(line({ displayName: 'garlic', unit: 'cloves' })), 1)
+})
+
+test('cloves that are not garlic are not heads', () => {
+  assert.equal(garlicHeads(line({ displayName: 'whole cloves', quantity: 6, unit: '' })), null)
+  assert.equal(garlicHeads(line({ displayName: 'ground cloves', quantity: 1, unit: 'tsp' })), null)
+  assert.equal(garlicHeads(line({ displayName: 'garlic powder', quantity: 1, unit: 'tsp' })), null)
+  assert.equal(buyLine(line({ displayName: 'ground cloves', quantity: 1, unit: 'tsp' })).anySize, true)
 })

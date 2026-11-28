@@ -173,3 +173,25 @@ test('amounts read as fractions with plural units', () => {
   assert.equal(recipeAmount({ quantity: 4, unit: 'cup' }), '4 cups')
   assert.equal(recipeAmount({ quantity: 2, quantityMax: 3, unit: 'soup can' }), '2 to 3 soup cans')
 })
+
+// ---- What a recipe line puts on the list (Devon 2026-11-28) -----------------
+
+test('recipe adds: a spoon amount goes on as the name alone, garlic cloves as heads', async () => {
+  const { recipeListLine } = await import('./recipes')
+  const oregano = recipeListLine({ displayName: 'dried oregano', canonicalKey: 'oregano', section: 'pantry', quantity: 1, unit: 'tsp' }, 1, main, null)
+  assert.equal(oregano.quantity, undefined)
+  assert.equal(oregano.unit, undefined)
+  const garlic = recipeListLine({ displayName: 'garlic', canonicalKey: 'garlic', section: 'produce', quantity: 3, unit: 'cloves' }, 1, main, null)
+  assert.equal(garlic.quantity, 1)
+  assert.equal(garlic.unit, 'head')
+  // A pack the review picked wins over both.
+  const picked = recipeListLine({ displayName: 'dried oregano', canonicalKey: 'oregano', section: 'pantry', quantity: 1, unit: 'tsp' }, 1, main, { buyCount: 1, sizeAmount: 0.75, sizeUnit: 'oz', packaging: 'jar' })
+  assert.equal(picked.packaging, 'jar')
+  assert.equal(picked.unit, 'tsp')
+  // Two recipes' garlic land as one row of heads.
+  await addItem(garlic)
+  await addItem(recipeListLine({ displayName: 'garlic', canonicalKey: 'garlic', section: 'produce', quantity: 2, unit: 'cloves' }, 1, main, null))
+  const g = (await rows(main)).filter((r) => r.canonicalKey === 'garlic')
+  assert.equal(g.length, 1)
+  assert.equal(g[0].unit, 'head')
+})
