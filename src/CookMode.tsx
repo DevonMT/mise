@@ -312,7 +312,7 @@ export function CookMode({
           </button>
         ) : at < total - 1 ? (
           <button className="primary" onClick={() => setAt((a) => a + 1)}>
-            {at === 0 ? 'Start cooking' : 'Next step'}
+            {at === 0 ? 'Start Cooking' : 'Next Step'}
           </button>
         ) : (
           <button className="primary" onClick={onClose}>

@@ -1,5 +1,5 @@
 import { db, type Item, type ListKind, type Recipe, type RecipeIngredient, type RecipeMethod, type Section } from './db'
-import { methodsOf } from './methods'
+import { methodsOf, methodsText } from './methods'
 
 /**
  * Sharing without a server.
@@ -210,19 +210,19 @@ export async function shareListPayload(
 }
 
 export function shareRecipePayload(recipe: Recipe): SharePayload {
+  const methods = methodsOf(recipe)
+  // With methods, the text an old reader shows is built now, from the methods
+  // as they are: the stored copy can lag a line edit (#1029).
+  const instructions = methods.length >= 2 ? methodsText(methods) : recipe.instructions
   return {
     t: 'recipe',
     v: 1,
     title: recipe.title,
     servings: recipe.servings,
     ingredients: recipe.ingredients.map(toShared),
-    ...(recipe.instructions ? { instructions: recipe.instructions } : {}),
+    ...(instructions ? { instructions } : {}),
     ...(recipe.tips && recipe.tips.length ? { tips: recipe.tips } : {}),
-    ...(methodsOf(recipe).length >= 2
-      ? {
-          methods: methodsOf(recipe).map(toSharedMethod),
-        }
-      : {}),
+    ...(methods.length >= 2 ? { methods: methods.map(toSharedMethod) } : {}),
   }
 }
 
@@ -241,19 +241,43 @@ export function toSharedMethod(m: RecipeMethod): SharedMethod {
 
 /** A shared recipe line back into a recipe line. */
 export function sharedToLine(i: SharedItem): RecipeIngredient {
+  // A link is somebody else's text: anything of the wrong type is dropped.
+  const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
+  const q = num(i.q)
+  const m = num(i.m)
   return {
     displayName: i.n,
     canonicalKey: i.k,
-    quantity: i.q,
-    unit: i.u,
-    ...sharedPack(i),
-    section: i.s,
-    optional: i.x || undefined,
-    quantityMax: typeof i.m === 'number' && i.q != null && i.m > i.q ? i.m : undefined,
+    quantity: q,
+    unit: str(i.u),
+    buyCount: num(i.b),
+    sizeAmount: num(i.a),
+    sizeUnit: str(i.z),
+    packaging: str(i.p),
+    section: str(i.s) ? i.s : 'other',
+    optional: i.x === true || undefined,
+    quantityMax: m != null && q != null && m > q ? m : undefined,
   }
 }
 
 const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v : undefined)
+
+/** A link's lines: only entries with a name and a key. */
+export function sharedLines(raw: unknown): RecipeIngredient[] {
+  if (!Array.isArray(raw)) return []
+  return raw
+    .filter((i): i is SharedItem => !!i && typeof i === 'object' && typeof i.n === 'string' && typeof i.k === 'string')
+    .map(sharedToLine)
+}
+
+/** A link's tips: strings only, or nothing. */
+export function sharedTips(raw: unknown): string[] | undefined {
+  const tips = Array.isArray(raw) ? raw.filter((t): t is string => !!str(t)) : []
+  return tips.length ? tips : undefined
+}
+
+/** A link's text field: a string, or nothing. */
+export const sharedText = (raw: unknown): string | undefined => str(raw)
 
 /**
  * A link's methods, read defensively: it is text from somebody else's link.
@@ -265,17 +289,15 @@ export function sharedMethods(raw: unknown, mint: () => string): RecipeMethod[] 
   const out: RecipeMethod[] = []
   for (const m of raw as Array<Partial<SharedMethod>>) {
     if (!m || typeof m !== 'object' || !str(m.name) || !Array.isArray(m.ingredients)) continue
-    const tips = Array.isArray(m.tips) ? m.tips.filter((t): t is string => !!str(t)) : []
+    const tips = sharedTips(m.tips)
     out.push({
       id: mint(),
       name: m.name!.trim(),
       ...(str(m.pros) ? { pros: m.pros } : {}),
       ...(str(m.cons) ? { cons: m.cons } : {}),
-      ingredients: m.ingredients
-        .filter((i): i is SharedItem => !!i && typeof i.n === 'string' && typeof i.k === 'string')
-        .map(sharedToLine),
+      ingredients: sharedLines(m.ingredients),
       ...(str(m.instructions) ? { instructions: m.instructions } : {}),
-      ...(tips.length ? { tips } : {}),
+      ...(tips ? { tips } : {}),
     })
   }
   return out.length >= 2 ? out : undefined

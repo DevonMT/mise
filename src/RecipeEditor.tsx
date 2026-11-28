@@ -218,7 +218,7 @@ export function RecipeEditor({ recipe, onClose }: { recipe: Recipe; onClose: () 
           className={r.optional ? 'ed-opt on' : 'ed-opt'}
           onClick={() => patch({ optional: !r.optional || undefined })}
           aria-pressed={!!r.optional}
-          title={r.optional ? 'Optional — move to main ingredients' : 'Main — make optional'}
+          title={r.optional ? 'Make this a main ingredient' : 'Make this optional'}
         >
           {r.optional ? 'optional' : 'main'}
         </button>
@@ -245,13 +245,13 @@ export function RecipeEditor({ recipe, onClose }: { recipe: Recipe; onClose: () 
         <label className="form-label">{label}</label>
         {list.filter((r) => !r.optional).map((r) => rowEditor(r, update))}
         <button className="ghost ed-add" onClick={() => addRow(false)}>
-          <Icon name="plus" size={16} /> Add ingredient
+          <Icon name="plus" size={16} /> Add Ingredient
         </button>
 
-        <label className="form-label">Optional — by taste</label>
+        <label className="form-label">Optional, by taste</label>
         {list.filter((r) => r.optional).map((r) => rowEditor(r, update))}
         <button className="ghost ed-add" onClick={() => addRow(true)}>
-          <Icon name="plus" size={16} /> Add optional
+          <Icon name="plus" size={16} /> Add Optional
         </button>
       </>
     )
@@ -371,7 +371,7 @@ export function RecipeEditor({ recipe, onClose }: { recipe: Recipe; onClose: () 
               </section>
             ))}
             {methods.length === 1 && (
-              <p className="ed-note">With one method, this saves as a plain recipe: its steps and ingredients join the rest.</p>
+              <p className="ed-note">One method saves as a plain recipe, its steps and ingredients added to the rest.</p>
             )}
             <button className="ghost ed-add" onClick={() => setMethods((ms) => [...ms, blankMethod()])}>
               <Icon name="plus" size={16} /> Add a Method

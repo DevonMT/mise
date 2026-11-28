@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { db, liveLists, type Recipe } from './db'
+import { db, liveLists, type Recipe, type RecipeIngredient } from './db'
 import { KINDS, listIcon } from './kinds'
 import { addItem, formatBuy, type NewItem } from './list'
 import { createList } from './lists'
-import { decodeShare, shareHashIn, sharedMethods, sharedPack, sharedToItem, sharedToLine, type SharedItem, type SharePayload } from './share'
+import { decodeShare, shareHashIn, sharedLines, sharedMethods, sharedPack, sharedText, sharedTips, sharedToItem, type SharedItem, type SharePayload } from './share'
 import { newMethodId, settleMethods } from './methods'
 import { Icon } from './Icon'
 import { Sheet } from './Sheet'
@@ -19,6 +19,18 @@ function toNewItem(s: SharedItem, listId: number): NewItem {
 }
 
 /** Preview row: the amount, or the pack you'd buy when the sender set one. */
+/** A recipe line already read from a link (a method's, #1029). */
+function LineRow({ ing }: { ing: RecipeIngredient }) {
+  const pack = formatBuy(ing)
+  const amount = ing.quantity != null ? recipeAmount(ing) : ''
+  return (
+    <div className="ing-row">
+      <span className="ing-name">{ing.displayName}</span>
+      <span className="ing-qty">{pack ? (amount ? `${amount} · ${pack}` : pack) : amount}</span>
+    </div>
+  )
+}
+
 function SharedRow({ item: i }: { item: SharedItem }) {
   const pack = formatBuy(sharedPack(i))
   const amount = i.q != null ? recipeAmount({ quantity: i.q, quantityMax: i.m, unit: i.u }) : ''
@@ -99,18 +111,26 @@ export function ImportSheet({
 
   if (payload.t === 'recipe') {
     const linkMethods = sharedMethods(payload.methods, newMethodId)
+    // Read once: the preview, its count and the save all use these lines.
+    const shared = sharedLines(payload.ingredients)
     const save = async () => {
       setBusy(true)
-      const ingredients = payload.ingredients.map(sharedToLine)
+      const ingredients = shared
       // Methods ride along when the link has them (#1029); settled, so the
       // text copy in `instructions` is this build's, not the link's.
       const methods = linkMethods
       const recipe: Omit<Recipe, 'id'> = {
         title: payload.title,
         servings: payload.servings,
+        // Text from somebody's link: a wrong type is dropped, never trusted.
         ...(methods
-          ? settleMethods({ ingredients, tips: payload.tips, methods })
-          : { ingredients, instructions: payload.instructions, tips: payload.tips, methods: undefined }),
+          ? settleMethods({ ingredients, tips: sharedTips(payload.tips), methods })
+          : {
+              ingredients,
+              instructions: sharedText(payload.instructions),
+              tips: sharedTips(payload.tips),
+              methods: undefined,
+            }),
         createdAt: Date.now(),
       }
       // A recipe with methods is never replaced by title (#1029).
@@ -126,14 +146,32 @@ export function ImportSheet({
         <h3 className="sheet-title">{payload.title}</h3>
         <p className="review-hint">
           {payload.servings ? `Serves ${payload.servings} · ` : ''}
-          {payload.ingredients.length + (linkMethods?.reduce((n, m) => n + m.ingredients.length, 0) ?? 0)} ingredients
+          {shared.length + (linkMethods?.reduce((n, m) => n + m.ingredients.length, 0) ?? 0)} ingredients
           {linkMethods ? ` · ${linkMethods.length} methods` : payload.instructions ? ' · includes steps' : ''}
         </p>
-        <div className="ing-list">
-          {payload.ingredients.map((i, idx) => (
-            <SharedRow key={idx} item={i} />
-          ))}
-        </div>
+        {linkMethods && shared.length > 0 && <h4 className="steps-head">Every Method</h4>}
+        {shared.length > 0 && (
+          <div className="ing-list">
+            {shared.map((ing, idx) => (
+              <LineRow key={idx} ing={ing} />
+            ))}
+          </div>
+        )}
+        {/* Each method's own lines, so the list matches the count above (#1029). */}
+        {linkMethods?.map((m) => (
+          <div key={m.id} className="import-method">
+            <h4 className="steps-head">{m.name}</h4>
+            {m.ingredients.length > 0 ? (
+              <div className="ing-list">
+                {m.ingredients.map((ing, idx) => (
+                  <LineRow key={idx} ing={ing} />
+                ))}
+              </div>
+            ) : (
+              <p className="review-hint">Nothing beyond the shared ingredients.</p>
+            )}
+          </div>
+        ))}
         <button className="primary" onClick={save} disabled={busy}>
           Save to My Recipes
         </button>

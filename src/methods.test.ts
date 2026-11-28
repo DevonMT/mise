@@ -123,7 +123,7 @@ test('settling: none is the recipe as typed; a blank name gets a number', () => 
   assert.equal(s.methods, undefined)
   const named = m.settleMethods({
     ingredients: [],
-    methods: [{ id: 'a', name: '  ', ingredients: [] }, { id: 'b', name: 'B', ingredients: [] }],
+    methods: [{ id: 'a', name: '  ', ingredients: [], instructions: 'Steps.' }, { id: 'b', name: 'B', ingredients: [] }],
   })
   assert.deepEqual(named.methods?.map((x) => x.name), ['Method 1', 'B'])
 })
@@ -310,4 +310,76 @@ test('old to new: a link without methods is a plain recipe', async () => {
 test('a link with one good method, or junk, reads as plain', () => {
   assert.equal(sharedMethods([{ name: 'Only', ingredients: [] }, { name: '', ingredients: [] }, 'x'], () => 'i'), undefined)
   assert.equal(sharedMethods({ not: 'an array' }, () => 'i'), undefined)
+})
+
+// ---------------------------------------------------------------------------
+// Architect review 1 hardening
+// ---------------------------------------------------------------------------
+
+test('a stored method with no name, or text fields of the wrong type, is read safely', () => {
+  const r = { methods: [
+    { id: 'a', ingredients: [], tips: 'not a list', pros: 5 },
+    { id: 'b', name: '  ', ingredients: [], instructions: ['x'], tips: ['ok', 3] },
+  ] } as unknown as Recipe
+  const ms = m.methodsOf(r)
+  assert.deepEqual(ms.map((x) => x.name), ['Method 1', 'Method 2'])
+  assert.equal(ms[0].tips, undefined)
+  assert.equal(ms[0].pros, undefined)
+  assert.equal(ms[1].instructions, undefined)
+  assert.deepEqual(ms[1].tips, ['ok'])
+  // And the editor's save path survives it.
+  assert.doesNotThrow(() => m.settleMethods({ ingredients: [], methods: ms }))
+})
+
+test('Split Into Methods then save with method 2 left blank stores no empty method', () => {
+  const s = m.settleMethods({
+    ingredients: [line('Eggs')],
+    methods: [
+      { id: 'a', name: 'Boiled', ingredients: [], instructions: 'Boil.' },
+      { id: 'b', name: '', pros: ' ', ingredients: [], instructions: '  ', tips: [' '] },
+      { id: 'c', name: 'Steamed', ingredients: [], instructions: 'Steam.' },
+    ],
+  })
+  assert.deepEqual(s.methods?.map((x) => x.name), ['Boiled', 'Steamed'])
+  // Two methods, one blank: folds to a plain recipe with the real one's steps.
+  const one = m.settleMethods({
+    ingredients: [line('Eggs')],
+    methods: [{ id: 'a', name: 'Boiled', ingredients: [], instructions: 'Boil.' }, { id: 'b', name: '', ingredients: [] }],
+  })
+  assert.equal(one.methods, undefined)
+  assert.equal(one.instructions, 'Boil.')
+})
+
+test('a line write-back redoes the text copy; a link builds it from the methods as they are', async () => {
+  const r = bacon()
+  const lines = m.allLines(r).map((i) => (i.displayName === 'Foil' ? { ...i, displayName: 'Heavy foil' } : i))
+  assert.match(m.withAllLines(r, lines)!.instructions ?? '', /Also uses: Heavy foil/)
+  const v = m.recipeView(r, 'best')
+  assert.match(m.withViewLines(r, 'best', v.ingredients.map((i) => ({ ...i, displayName: i.displayName + '!' })))!.instructions ?? '', /Foil!/)
+  // A stale stored copy never reaches a link.
+  const stale = { ...r, instructions: 'stale copy', methods: r.methods!.map((x) => x.id === 'best' ? { ...x, ingredients: [line('Heavy foil')] } : x) }
+  const p = shareRecipePayload(stale)
+  if (p.t !== 'recipe') return assert.fail('not a recipe')
+  assert.doesNotMatch(p.instructions ?? '', /stale/)
+  assert.match(p.instructions ?? '', /Also uses: Heavy foil/)
+})
+
+test('a crafted link: wrong types in tips, text and lines are dropped', async () => {
+  const { sharedLines, sharedTips, sharedText } = await import('./share')
+  assert.equal(sharedTips('a string'), undefined)
+  assert.deepEqual(sharedTips(['ok', 4, null, '']), ['ok'])
+  assert.equal(sharedText(['x']), undefined)
+  const got = sharedLines([{ n: 'Salt', k: 'salt', s: 'spices', q: '2', u: 7, x: 'yes' }, null, { n: 3 }, 'x'])
+  assert.equal(got.length, 1)
+  assert.equal(got[0].quantity, undefined)
+  assert.equal(got[0].unit, undefined)
+  assert.equal(got[0].optional, undefined)
+  let k = 0
+  const ms = sharedMethods([
+    { name: 'A', ingredients: [{ n: 'Foil', k: 'foil', s: 'other' }], tips: 'nope', pros: 9 },
+    { name: 'B', ingredients: [] },
+  ], () => `i${k++}`)!
+  assert.equal(ms[0].tips, undefined)
+  assert.equal(ms[0].pros, undefined)
+  assert.doesNotThrow(() => m.settleMethods({ ingredients: [], tips: sharedTips('x'), methods: ms }))
 })

@@ -92,8 +92,8 @@ export function RecipesView({
       {recipes.length === 0 ? (
         <div className="view-empty">
           <p>
-            No recipes yet —{' '}
-            {aiOn ? 'snap, paste, link, or type one in.' : 'enter one by hand.'}
+            No recipes yet.{' '}
+            {aiOn ? 'Snap, paste, link or type one in.' : 'Enter one by hand.'}
           </p>
           <button className="add-btn" onClick={onAddRecipe}>
             <Icon name="plus" size={18} /> New Recipe
@@ -158,7 +158,10 @@ function RecipeDetail({
   // Opens on the one last picked on this device.
   const methods = methodsOf(recipe)
   const [methodId, setMethodId] = useState<string | null>(() => rememberedMethod(recipe))
-  const view = recipeView(recipe, methodId)
+  // Memoized: the view goes to AddRecipeSheet, whose rows are rebuilt when it
+  // changes. A fresh object each render reset the review on any App re-render
+  // (a toast, a sync), losing ticks, size chips and Refine answers.
+  const view = useMemo(() => recipeView(recipe, methodId), [recipe, methodId])
   const pickMethod = (id: string) => {
     if (id === view.method?.id) return
     setMethodId(id)
@@ -372,7 +375,7 @@ ${url}`)
 
       {optional.length > 0 && (
         <div className="opt-block">
-          <h4 className="steps-head">Optional — Tap to Include</h4>
+          <h4 className="steps-head">Optional (Tap to Include)</h4>
           <div className="ing-list">
             {optional.map(({ ing, i }) => {
               const on = optSel.has(i)
@@ -432,7 +435,7 @@ ${url}`)
 
       {(methods.length >= 2 ? methods.some((m) => m.instructions?.trim()) : recipe.instructions?.trim()) && (
         <button className="ghost cook-start" onClick={() => setCooking(true)}>
-          Start cooking
+          Start Cooking
         </button>
       )}
       <button className="primary" onClick={add}>

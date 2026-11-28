@@ -3688,3 +3688,7 @@
   border-color: var(--accent);
   color: var(--accent);
 }
+/* Import preview of a link with methods (#1029): one block per method. */
+.import-method {
+  margin-top: 10px;
+}

@@ -13,13 +13,41 @@ import { kitchenNumber } from './recipeText'
  * for a pass over every line (Standardize, Match My Names), `withAllLines`.
  */
 
+/** One stored entry as a method, or null when it can't be one (no id or no
+ *  line list). Text fields of the wrong type are dropped, a missing name gets
+ *  a number, so no screen ever meets a non-string where it expects text. */
+function asMethod(m: unknown, n: number): RecipeMethod | null {
+  if (!m || typeof m !== 'object') return null
+  const x = m as Partial<Record<keyof RecipeMethod, unknown>>
+  if (typeof x.id !== 'string' || !Array.isArray(x.ingredients)) return null
+  const text = (v: unknown) => (typeof v === 'string' ? v : undefined)
+  const tips = Array.isArray(x.tips) ? x.tips.filter((t): t is string => typeof t === 'string') : undefined
+  return {
+    id: x.id,
+    name: text(x.name)?.trim() || `Method ${n + 1}`,
+    ...(text(x.pros) ? { pros: text(x.pros) } : {}),
+    ...(text(x.cons) ? { cons: text(x.cons) } : {}),
+    ingredients: x.ingredients as RecipeIngredient[],
+    ...(text(x.instructions) ? { instructions: text(x.instructions) } : {}),
+    ...(tips?.length ? { tips } : {}),
+  }
+}
+
 /** The methods a recipe really has. Defensive: a row from sync is whatever
- *  some build wrote, so anything that is not a method is ignored. */
+ *  some build wrote, so anything that is not a method is ignored. Matched
+ *  back to the stored entries by `id`, never by object identity. */
 export function methodsOf(r: Pick<Recipe, 'methods'>): RecipeMethod[] {
   if (!Array.isArray(r.methods)) return []
-  return r.methods.filter(
-    (m): m is RecipeMethod => !!m && typeof m.id === 'string' && Array.isArray(m.ingredients),
-  )
+  return r.methods.map(asMethod).filter((m): m is RecipeMethod => m !== null)
+}
+
+/** A line write-back's fields, with the text copy for older builds redone
+ *  from the methods as they now are (it lists each method's own lines). */
+function withText(
+  p: Pick<Recipe, 'ingredients'> & Partial<Pick<Recipe, 'methods'>>,
+): Pick<Recipe, 'ingredients'> & Partial<Pick<Recipe, 'methods' | 'instructions'>> {
+  const ms = methodsOf(p)
+  return ms.length >= 2 ? { ...p, instructions: methodsText(ms) } : p
 }
 
 /** Two or more: the recipe shows a method picker. One is treated as none. */
@@ -67,7 +95,7 @@ export function allLines(r: Recipe): RecipeIngredient[] {
 export function withAllLines(
   r: Recipe,
   lines: RecipeIngredient[],
-): Pick<Recipe, 'ingredients'> & Partial<Pick<Recipe, 'methods'>> | null {
+): Pick<Recipe, 'ingredients'> & Partial<Pick<Recipe, 'methods' | 'instructions'>> | null {
   if (lines.length !== allLines(r).length) return null
   let at = r.ingredients.length
   const out: Pick<Recipe, 'ingredients'> & Partial<Pick<Recipe, 'methods'>> = {
@@ -75,13 +103,13 @@ export function withAllLines(
   }
   if (!Array.isArray(r.methods)) return out
   // Untouched entries (anything methodsOf skipped) are kept as they were.
-  out.methods = r.methods.map((m) => {
-    if (!methodsOf({ methods: [m] }).length) return m
+  out.methods = r.methods.map((m, n) => {
+    if (!asMethod(m, n)) return m
     const own = lines.slice(at, at + m.ingredients.length)
     at += m.ingredients.length
     return { ...m, ingredients: own }
   })
-  return out
+  return withText(out)
 }
 
 /** A view's lines (shared, then that method's), edited one for one, back into
@@ -90,16 +118,16 @@ export function withViewLines(
   r: Recipe,
   methodId: string | undefined,
   lines: RecipeIngredient[],
-): Pick<Recipe, 'ingredients'> & Partial<Pick<Recipe, 'methods'>> | null {
+): Pick<Recipe, 'ingredients'> & Partial<Pick<Recipe, 'methods' | 'instructions'>> | null {
   const m = methodId ? methodsOf(r).find((x) => x.id === methodId) : undefined
   if (methodId && !m) return null
   const shared = r.ingredients.length
   if (lines.length !== shared + (m?.ingredients.length ?? 0)) return null
   if (!m) return { ingredients: lines }
-  return {
+  return withText({
     ingredients: lines.slice(0, shared),
-    methods: r.methods!.map((x) => (x === m ? { ...x, ingredients: lines.slice(shared) } : x)),
-  }
+    methods: r.methods!.map((x) => (x?.id === m.id ? { ...x, ingredients: lines.slice(shared) } : x)),
+  })
 }
 
 function lineText(i: RecipeIngredient): string {
@@ -154,7 +182,13 @@ export function settleMethods(d: MethodsDraft): Pick<Recipe, 'ingredients' | 'in
     const out = (t ?? []).map((x) => x.trim()).filter(Boolean)
     return out.length ? out : undefined
   }
-  const methods = d.methods.map((m, n) => ({
+  // A method with nothing in it (a blank second one left after Split Into
+  // Methods) is not kept as an empty "Method 2".
+  const kept = d.methods.filter(
+    (m) => m.name.trim() || m.pros?.trim() || m.cons?.trim() || m.ingredients.length ||
+      m.instructions?.trim() || (m.tips ?? []).some((t) => t.trim()),
+  )
+  const methods = kept.map((m, n) => ({
     id: m.id,
     name: m.name.trim() || `Method ${n + 1}`,
     ...(m.pros?.trim() ? { pros: m.pros.trim() } : {}),
