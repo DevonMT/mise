@@ -116,7 +116,17 @@ let applyingRemote = false
  * device until the item was cleared.
  */
 const remoteWrites = new WeakSet<object>()
-const fromRemote = (tx: unknown) => typeof tx === 'object' && tx != null && remoteWrites.has(tx)
+const fromRemote = (tx: unknown) => inTx(remoteWrites, tx)
+
+/** Whether `tx`, or a transaction it is nested in, is in `set`. Dexie hands a
+ *  hook the innermost transaction, so a write in a sub-transaction of a merge
+ *  or a repair still counts as theirs. */
+function inTx(set: WeakSet<object>, tx: unknown): boolean {
+  for (let t = tx; typeof t === 'object' && t != null; t = (t as { parent?: unknown }).parent) {
+    if (set.has(t)) return true
+  }
+  return false
+}
 
 /** Run a merge write in a transaction the hooks leave alone. */
 function remoteWrite<T>(tables: Dexie.Table[], fn: () => Promise<T>): Promise<T> {
@@ -155,7 +165,7 @@ export function keepingStamps<T>(
   })
 }
 
-const stampsOwn = (tx: unknown) => typeof tx === 'object' && tx != null && ownStamps.has(tx)
+const stampsOwn = (tx: unknown) => inTx(ownStamps, tx)
 
 /**
  * Set by startAutoSync while the app is running. The hooks call it on every
@@ -487,9 +497,10 @@ export async function applyRemote(
   } finally {
     applyingRemote = false
   }
-  // The hooks were off, so nothing scheduled a push for a list put back above
-  // (until one goes, the server and the hub have no forwarding list), or for a
-  // merged catalog row and the tombstone of the copy it retired.
+  // The merge's own writes skip the hooks, so nothing scheduled a push for a
+  // list put back above (until one goes, the server and the hub have no
+  // forwarding list), or for a merged catalog row and the tombstone of the
+  // copy it retired.
   if (restored) touched()
 
   return { added, updated, removed, failed }
@@ -604,7 +615,7 @@ async function applyCatalog(
  */
 const retiredAt = (updatedAt: number) => Math.max(updatedAt, Date.now() - 30 * 86_400_000)
 
-/** Write or raise a tombstone directly: the deleting hook is off during a merge. */
+/** Write or raise a tombstone directly: the merge's own deletes skip the deleting hook. */
 async function retire(kind: Kind, uid: string, deletedAt: number): Promise<void> {
   const have = await db.tombstones.where('[kind+uid]').equals([kind, uid]).first()
   if (have?.id != null) {
@@ -739,10 +750,10 @@ let holding: Promise<unknown> | null = null
 export function sync(): Promise<SyncResult> {
   if (holding) return holding.then(() => undefined, () => undefined).then(() => sync())
   // One at a time. Settings' "Sync now" calls this beside the auto-sync, and two
-  // merges at once share the one applyingRemote flag: the first to finish turns
-  // it off while the second is still writing server rows, which then get
-  // stamped as local edits. A call made during a run gets one more run after
-  // it (shared by every such call), so what changed meanwhile is sent too.
+  // merges at once would each plan from a copy the other is still changing, and
+  // share the one applyingRemote flag that fold.ts and retire.ts wait on. A
+  // call made during a run gets one more run after it (shared by every such
+  // call), so what changed meanwhile is sent too.
   if (inflight) {
     // After the run however it ended: a run that threw must not leave every
     // later caller holding its rejection.
@@ -778,7 +789,25 @@ export function withoutSync<T>(fn: () => Promise<T>): Promise<T> {
   })
 }
 
+/**
+ * How long one sync may wait on the network. A request left half-open (the
+ * phone locked mid-push, a dead connection) never settles on its own, and
+ * while it hangs every later sync waits behind it (`inflight`, `running`).
+ * A plain timer, not AbortSignal.timeout, so the tests' mock clock drives it.
+ */
+const SYNC_TIMEOUT_MS = 45_000
+
 async function syncOnce(): Promise<SyncResult> {
+  const abort = new AbortController()
+  const timer = setTimeout(() => abort.abort(), SYNC_TIMEOUT_MS)
+  try {
+    return await exchange(abort.signal)
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+async function exchange(signal: AbortSignal): Promise<SyncResult> {
   if (!syncEnabled()) return { ok: false, reason: 'off', message: 'Sync is off.' }
   if (!navigator.onLine) {
     return { ok: false, reason: 'offline', message: 'No connection. Your lists are saved on this device.' }
@@ -797,6 +826,7 @@ async function syncOnce(): Promise<SyncResult> {
     res = await fetch(`${ENDPOINT}/state`, {
       method: 'POST',
       credentials: 'include',
+      signal,
       headers: { 'Content-Type': 'application/json' },
       // Whose lists these are. The platform refuses the push (409) when that
       // is not who is signed in, before it merges anything (account.ts).
@@ -968,7 +998,6 @@ export function startAutoSync(onResult?: (r: SyncResult) => void): () => void {
   let es: EventSource | null = null
   /** When the stream last said anything: ready, ping or changed. */
   let heard = 0
-  let attempted = false
   let retry = 0
 
   const run = async () => {
@@ -1006,7 +1035,9 @@ export function startAutoSync(onResult?: (r: SyncResult) => void): () => void {
   // A tick right before the phone locks: send it now, not on the next open.
   // An ordinary sync, not a keepalive fetch, because the body is the whole
   // store and keepalive caps it at 64 KB. A phone that suspends the page
-  // mid-request sends it again when it is next opened (onShow runs a sync).
+  // mid-request leaves that request hanging; it is given up after
+  // SYNC_TIMEOUT_MS, and the sync asked for on show (queued behind it as
+  // `again`) then sends the tick.
   const flush = () => {
     if (debounce === undefined) return
     clearTimeout(debounce)
@@ -1047,11 +1078,6 @@ export function startAutoSync(onResult?: (r: SyncResult) => void): () => void {
       return
     }
     es = source
-    // Only the very first stream skips the catch-up sync below: startAutoSync
-    // runs one beside it. Decided here, not on ready, so a first stream that
-    // fails before ready still leaves its replacement to catch up.
-    const first = !attempted
-    attempted = true
     // Counted from the attempt, so a stream that never says ready is dropped
     // by the watchdog too.
     heard = Date.now()
@@ -1064,8 +1090,9 @@ export function startAutoSync(onResult?: (r: SyncResult) => void): () => void {
       live = true
       retry = 0
       // Anything the other device sent while this one had no stream was never
-      // announced.
-      if (!first) void run()
+      // announced. The first stream too: a change can land between the
+      // startup sync and this ready.
+      void run()
     })
     source.addEventListener('ping', hear)
     source.addEventListener('changed', () => {

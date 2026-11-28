@@ -404,45 +404,171 @@ test('a list and its items arrive together in one merge', async () => {
 
 // A merge takes a moment on a phone. A tick made during one used to go
 // unstamped and unpushed, so it stayed on that device until cleared (#1059).
+// Each tap below fires from a one-shot hook on one of the merge's own writes,
+// so it lands after the merge has read the table and before it reaches the row.
 
-/** Enough incoming rows that the merge is still writing when the tap lands. */
+type Ev = 'creating' | 'updating' | 'deleting'
+type AnyHook = (...args: unknown[]) => unknown
+
+/**
+ * Run `merge`, and run `tap` as a separate write once the merge's first write
+ * to `table` that `match` picks has happened. Fails unless the tap ran and
+ * finished while the merge was still writing.
+ */
+async function tapDuringMerge(
+  table: { hook: (ev: Ev, fn?: AnyHook) => { unsubscribe: (fn: AnyHook) => void } },
+  ev: Ev,
+  match: (row: Record<string, unknown>) => boolean,
+  merge: () => Promise<unknown>,
+  tap: () => Promise<unknown>,
+) {
+  let tapped: Promise<void> | undefined
+  let mergeDone = false
+  let landedMidMerge = false
+  const hook: AnyHook = (...args) => {
+    // creating(pk, obj), updating(mods, pk, obj), deleting(pk, obj)
+    const row = (ev === 'updating' ? args[2] : args[1]) as Record<string, unknown> | undefined
+    if (tapped || !row || !match(row)) return undefined
+    // A tap of its own, as from a click handler: a hook runs inside the merge's
+    // transaction zone, and a promise chained here would run in it too.
+    tapped = new Promise<void>((resolve, reject) => {
+      setTimeout(() => {
+        Dexie.ignoreTransaction(tap).then(() => {
+          landedMidMerge = !mergeDone
+          resolve()
+        }, reject)
+      }, 0)
+    })
+    return undefined
+  }
+  table.hook(ev, hook)
+  try {
+    await merge()
+    mergeDone = true
+    await tapped
+  } finally {
+    table.hook(ev).unsubscribe(hook)
+  }
+  assert.ok(tapped, 'the tap ran')
+  assert.ok(landedMidMerge, 'the tap landed while the merge was still writing')
+}
+
+const isFill = (row: Record<string, unknown>) => String(row.uid ?? '').startsWith('fill-')
+
+/** Incoming rows the merge writes before it reaches the row under test. */
 const filler = (listUid: string, n: number) =>
   Array.from({ length: n }, (_, i) => itemRec(`fill-${Math.random()}-${i}`, listUid, `Filler ${i}`, 5))
 
-async function tickDuringMerge(records: ReturnType<typeof itemRec>[], id: number) {
-  const merge = applyRemote({ records, tombstones: [] })
+async function localItem(listId: number, name: string) {
+  const id = await db.items.add({
+    listId, displayName: name, canonicalKey: name.toLowerCase(), section: 'other',
+    checked: false, backlog: false, createdAt: 1,
+  })
+  // The tap below must stamp a later millisecond than this row and its server copy.
   await new Promise((r) => setTimeout(r, 5))
-  await db.items.update(id, { checked: true })
-  await merge
-  return (await db.items.get(id))!
+  return { id, row: (await db.items.get(id))! }
 }
 
 test('a tick made while a merge runs is stamped, so it is pushed', async () => {
   const list = await freshList()
-  const id = await db.items.add({
-    listId: list.id, displayName: 'Guacamole', canonicalKey: 'guacamole', section: 'other',
-    checked: false, backlog: false, createdAt: 1,
-  })
-  const before = (await db.items.get(id))!.updatedAt!
-  await new Promise((r) => setTimeout(r, 2))
-  const after = await tickDuringMerge(filler(list.uid, 200), id)
+  const { id, row } = await localItem(list.id, 'Guacamole')
+  await tapDuringMerge(db.items as never, 'creating', isFill,
+    () => applyRemote({ records: filler(list.uid, 50), tombstones: [] }),
+    () => db.items.update(id, { checked: true }))
+  const after = (await db.items.get(id))!
   assert.equal(after.checked, true)
-  assert.ok((after.updatedAt ?? 0) > before, 'stamped with the tap, so the next push carries it')
+  assert.ok((after.updatedAt ?? 0) > row.updatedAt!, 'stamped with the tap, so the next push carries it')
 })
 
 test('a merge does not overwrite a tick made after it read the row', async () => {
   const list = await freshList()
-  const id = await db.items.add({
-    listId: list.id, displayName: 'Limes', canonicalKey: 'limes', section: 'produce',
-    checked: false, backlog: false, createdAt: 1,
-  })
-  const row = (await db.items.get(id))!
-  // The server holds a slightly newer copy (another device renamed it), and
-  // it is applied last, after the tap.
-  const server = { ...itemRec(row.uid!, list.uid, 'Limes', row.updatedAt! + 1) }
-  await new Promise((r) => setTimeout(r, 5))
-  const after = await tickDuringMerge([...filler(list.uid, 200), server], id)
+  const { id, row } = await localItem(list.id, 'Limes')
+  // The server holds a slightly newer copy (another device renamed it), applied after the tap.
+  const server = itemRec(row.uid!, list.uid, 'Key Limes', row.updatedAt! + 1)
+  await tapDuringMerge(db.items as never, 'creating', isFill,
+    () => applyRemote({ records: [...filler(list.uid, 50), server], tombstones: [] }),
+    () => db.items.update(id, { checked: true }))
+  const after = (await db.items.get(id))!
   assert.equal(after.checked, true, 'the tap is newer than the server copy and stays')
+  assert.equal(after.displayName, 'Limes')
+})
+
+test('a merge does not put back a row deleted after it read it', async () => {
+  const list = await freshList()
+  const { id, row } = await localItem(list.id, 'Cilantro')
+  const server = itemRec(row.uid!, list.uid, 'Cilantro', row.updatedAt! + 1)
+  await tapDuringMerge(db.items as never, 'creating', isFill,
+    () => applyRemote({ records: [...filler(list.uid, 50), server], tombstones: [] }),
+    () => db.items.delete(id))
+  assert.equal(await db.items.get(id), undefined, 'still deleted')
+  assert.equal(await db.items.filter((i) => i.uid === row.uid).count(), 0, 'and not re-added')
+  await new Promise((r) => setTimeout(r, 30)) // the tombstone is written from the delete's onsuccess
+  const tomb = await db.tombstones.filter((t) => t.uid === row.uid).first()
+  assert.ok(tomb, 'the delete left a tombstone, so the next push sends it')
+})
+
+test('a tick made during a merge survives a server tombstone older than the tick', async () => {
+  const list = await freshList()
+  // Rows the server deletes first (lower ids), then the row under test.
+  for (let i = 0; i < 50; i++) {
+    await db.items.add({
+      uid: `fill-${Math.random()}-${i}`, listId: list.id, displayName: `Gone ${i}`,
+      canonicalKey: `gone-${i}`, section: 'other', checked: false, backlog: false, createdAt: 1,
+    })
+  }
+  const { id, row } = await localItem(list.id, 'Tortillas')
+  const doomed = (await db.items.where('listId').equals(list.id).toArray())
+    .filter((r) => r.uid !== row.uid)
+    .map((r) => ({ kind: 'item' as const, uid: r.uid!, deletedAt: r.updatedAt! }))
+  // Deleted elsewhere just after this device's copy, then ticked here mid-merge.
+  const tomb = { kind: 'item' as const, uid: row.uid!, deletedAt: row.updatedAt! + 1 }
+  await tapDuringMerge(db.items as never, 'deleting', isFill,
+    () => applyRemote({ records: [], tombstones: [...doomed, tomb] }),
+    () => db.items.update(id, { checked: true }))
+  const after = await db.items.get(id)
+  assert.ok(after, 'the tick is newer than the delete, so the row stays')
+  assert.equal(after?.checked, true)
+})
+
+test('a merge does not overwrite a catalog count bumped after it read the row', async () => {
+  const tag = Math.random().toString(36).slice(2)
+  const cat = (uid: string, key: string, count: number, updatedAt: number) => ({
+    kind: 'catalog' as const, uid, updatedAt,
+    body: { canonicalKey: key, displayName: key, section: 'other', count, favorite: false, lastAdded: 1 },
+  })
+  // Local rows the merge updates first (lower ids), then the row under test.
+  for (let i = 0; i < 50; i++) {
+    await db.catalog.add({
+      uid: `fill-${tag}-${i}`, canonicalKey: `fill ${tag} ${i}`, displayName: `Fill ${i}`,
+      section: 'other', count: 1, favorite: false, lastAdded: 1,
+    })
+  }
+  const xid = await db.catalog.add({
+    canonicalKey: `salsa ${tag}`, displayName: 'Salsa', section: 'other', count: 1, favorite: false, lastAdded: 1,
+  })
+  await new Promise((r) => setTimeout(r, 5))
+  const x = (await db.catalog.get(xid))!
+  const fills = await db.catalog.filter((c) => String(c.uid).startsWith(`fill-${tag}-`)).toArray()
+  const records = [
+    ...fills.map((f) => cat(f.uid!, f.canonicalKey, 2, f.updatedAt! + 1)),
+    cat(x.uid!, x.canonicalKey, 1, x.updatedAt! + 1),
+  ]
+  await tapDuringMerge(db.catalog as never, 'updating', isFill,
+    () => applyRemote({ records, tombstones: [] }),
+    () => db.catalog.update(xid, { count: 7 }))
+  assert.equal((await db.catalog.get(xid))?.count, 7, 'the add made here mid-merge is kept')
+})
+
+const { keepingStamps } = await import('./sync')
+
+test('a write in a sub-transaction of keepingStamps keeps its own stamp', async () => {
+  const list = await freshList()
+  await keepingStamps([db.lists], async () => {
+    await db.transaction('rw', db.lists, async () => {
+      await db.lists.update(list.id, { name: 'Kept', updatedAt: 42 })
+    })
+  })
+  assert.equal((await db.lists.get(list.id))?.updatedAt, 42)
 })
 
 // ---------------------------------------------------------------------------

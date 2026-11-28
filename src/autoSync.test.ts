@@ -61,10 +61,21 @@ Object.defineProperty(globalThis, 'EventSource', { configurable: true, value: Fa
 /** What the server hands back; a test may put a record in it. */
 let answer: { records: unknown[]; tombstones: unknown[] } = { records: [], tombstones: [] }
 let pushes = 0
+/** The next push hangs like a request cut off by a lock: it never settles
+ *  until it is aborted. */
+let hangNext = false
 Object.defineProperty(globalThis, 'fetch', {
   configurable: true,
-  value: async (url: string, init?: { method?: string }) => {
-    if (init?.method === 'POST' && url.endsWith('/state')) pushes++
+  value: async (url: string, init?: { method?: string; signal?: AbortSignal }) => {
+    if (init?.method === 'POST' && url.endsWith('/state')) {
+      pushes++
+      if (hangNext) {
+        hangNext = false
+        return new Promise((_, reject) => {
+          init.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))
+        })
+      }
+    }
     return { status: 200, ok: true, json: async () => answer }
   },
 })
@@ -91,6 +102,7 @@ beforeEach(async () => {
   FakeStream.all = []
   page.visibilityState = 'visible'
   answer = { records: [], tombstones: [] }
+  hangNext = false
   stop = startAutoSync()
   await settle()
   latest().say('ready')
@@ -215,4 +227,20 @@ test('a first stream that fails before ready still leaves its replacement to cat
   latest().say('ready')
   await settle()
   assert.equal(pushes, 1)
+})
+
+test('a push cut off as the page hid is given up, and the sync asked for on show goes out', async () => {
+  await db.lists.add({ name: 'Trip 3', kind: 'grocery', createdAt: 1 })
+  await settle()
+  hangNext = true
+  page.visibilityState = 'hidden'
+  page.emit('visibilitychange')
+  await settle()
+  assert.equal(pushes, 1, 'the flush started a push, which hangs')
+  page.visibilityState = 'visible'
+  page.emit('visibilitychange')
+  await settle()
+  assert.equal(pushes, 1, 'the sync on show waits behind it')
+  await advance(46_000)
+  assert.ok(pushes >= 2, 'after the timeout the waiting sync went out')
 })

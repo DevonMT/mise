@@ -14,8 +14,8 @@
  *
  * 1. ONLY AFTER A SYNC. It runs inside sync(), straight after the merge, so it
  *    works on the agreed state and never on what a stale laptop held at launch.
- *    Never at mount, and never while a merge is writing (the hooks are off then,
- *    so nothing it did would be recorded): it refuses.
+ *    Never at mount, and never while a merge is writing (it would plan from a
+ *    copy the merge is still changing): it refuses.
  *
  * 2. IT LOSES TO EVERY REAL EDIT. A moved row, and the marker below, is stamped
  *    one millisecond after the version it changed, not with this device's clock

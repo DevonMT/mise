@@ -78,7 +78,7 @@ export async function retiredUid(account: string, parentUid: string, name: strin
 const lower = (s: string) => s.trim().toLowerCase()
 
 export async function retireBacklog(): Promise<{ renamed: boolean; moved: number }> {
-  // A merge mid-flight has the stamping hooks off: nothing written now would push.
+  // Never inside a merge: it plans from the agreed state, which a merge is still writing.
   if (isApplyingRemote()) return { renamed: false, moved: 0 }
 
   let renamed = false
