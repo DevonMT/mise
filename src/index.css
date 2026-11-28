@@ -3014,10 +3014,12 @@
     overflow-y: auto;
     overscroll-behavior: contain;
   }
+  /* Rail rows were 2px (lists) and 4px (tabs) apart, which read as one block
+     and invited the wrong click (#1035). */
   .nav-tabs {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: var(--space-2);
   }
   /* The rail's own "List" tab is what the list column replaces. Keeping both
      would name the same destination twice, a row apart. */
@@ -3042,7 +3044,7 @@
   .rail-lists [role='tablist'] {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: var(--space-2);
   }
   .rail-lists .navbtn-label {
     /* A list can be called anything; the rail is a fixed width. */
@@ -3051,7 +3053,8 @@
     white-space: nowrap;
   }
   .rail-manage {
-    margin-top: 6px;
+    width: 100%;
+    margin-top: var(--space-2);
     color: var(--muted);
   }
 }
