@@ -4301,3 +4301,91 @@
 .cook-split-btn {
   width: auto;
 }
+
+/* ---- Other units for an amount (#1061) ----
+   A row that is tappable as a whole puts its action on .row-hit, an overlay
+   button, so the amount can be its own button beside it (never inside it). */
+.ing-tap,
+.opt-row,
+.cook-ing {
+  position: relative;
+}
+.row-hit {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  padding: 0;
+  border-radius: inherit;
+  background: transparent;
+}
+.row-hit:focus-visible {
+  outline-offset: -2px;
+}
+/* Above the overlay. 44px tall from padding and negative margins, so the row
+   keeps its height (#1035). The dotted line says it opens something. */
+.amt-tap {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+  margin: -10px -8px;
+  padding: 0 8px;
+  font-weight: inherit;
+  text-align: inherit;
+  text-decoration: underline dotted;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+}
+/* In Cook Mode the button is the amount's own column: same width and weight
+   as a plain amount, so names line up. */
+.cook-amt.amt-tap {
+  margin: -10px 0;
+  padding: 0;
+  font-weight: 700;
+}
+.amt-pop {
+  position: fixed;
+  z-index: 70;
+  width: max-content;
+  max-width: min(300px, calc(100vw - 32px));
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  font-size: 0.95rem;
+  font-weight: 400;
+  text-align: left;
+}
+.amt-pop-head {
+  margin: 0 0 var(--space-2);
+  font-weight: 700;
+}
+.amt-pop-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.amt-pop-list li {
+  padding: var(--space-1) 10px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-soft);
+  font-weight: 600;
+}
+.amt-pop-note {
+  margin: var(--space-2) 0 0;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+.amt-pop-note a {
+  color: inherit;
+}
+/* A grocery list row's other unit, after its own (#1061). */
+.qty-alt {
+  color: var(--muted);
+  font-weight: 500;
+}

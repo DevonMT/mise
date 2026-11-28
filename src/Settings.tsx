@@ -6,6 +6,8 @@ import { downloadBackup, importAll } from './backup'
 import { Icon } from './Icon'
 import { EDITION, useAiEnabled } from './edition'
 import { readSetting } from './prefs'
+import { setUnits, useUnits } from './units'
+import { UNIT_SYSTEMS } from './measures'
 import { LearnedSizes } from './LearnedSizesSection'
 import {
   lastSyncedAt, setSyncEnabled, sync, syncAvailable, syncEnabled,
@@ -21,6 +23,7 @@ export function SettingsView() {
     useLiveQuery(async () => (await priceableKeys()).size, []) ?? 0
   // Read-only here: the store and area are picked in Refine, where their effect
   // shows. Settings only says what pricing will use.
+  const units = useUnits()
   const store = (readSetting('mise.store') ?? '').trim()
   const area = (readSetting('mise.area') ?? '').trim()
 
@@ -145,6 +148,27 @@ export function SettingsView() {
 
   return (
     <div className="view">
+
+      <section className="settings-group">
+        <h3 className="group-title">Units</h3>
+        <div className="seg-group" role="group" aria-label="Units">
+          {UNIT_SYSTEMS.map((u) => (
+            <button
+              key={u.id}
+              type="button"
+              className={units === u.id ? 'seg-btn on' : 'seg-btn'}
+              aria-pressed={units === u.id}
+              onClick={() => void setUnits(u.id)}
+            >
+              {u.label}
+            </button>
+          ))}
+        </div>
+        <p className="group-hint">
+          {UNIT_SYSTEMS.find((u) => u.id === units)?.hint} Saved recipes don’t change. Tap an underlined
+          amount in a recipe to see it in other units.
+        </p>
+      </section>
 
       <section className="settings-group">
         <h3 className="group-title">Your Data &amp; Backup</h3>

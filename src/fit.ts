@@ -17,8 +17,9 @@ interface UnitInfo {
   many: string
 }
 
-const FL_OZ_ML = 29.5735295625
-const OZ_G = 28.349523125
+/** Exact, by definition: 1 US fl oz in ml, 1 avoirdupois oz in g. */
+export const FL_OZ_ML = 29.5735295625
+export const OZ_G = 28.349523125
 
 const unit = (family: Family, factor: number, one: string, many = one): UnitInfo => ({
   family, factor, one, many,
@@ -63,6 +64,19 @@ const UNITS: Record<string, UnitInfo> = {
 /** A unit's family and size in that family's base (fl oz, oz, one), or null. Used by buy.ts. */
 export function unitInfo(raw: string | null | undefined): { family: Family; factor: number } | null {
   return lookup(raw)
+}
+
+/**
+ * A volume or weight unit for showing equivalents (#1061, measures.ts): its
+ * family, size in the family's base and short name ("cup", "tbsp", "g"). Counts
+ * (can, clove, package, a bare number) are null: those never convert.
+ */
+export function measureUnit(
+  raw: string | null | undefined,
+): { family: 'volume' | 'weight'; factor: number; name: string } | null {
+  const u = lookup(raw)
+  if (!u || u.family === 'count') return null
+  return { family: u.family, factor: u.factor, name: u.one }
 }
 
 /**

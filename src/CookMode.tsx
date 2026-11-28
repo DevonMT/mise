@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { db, type Recipe } from './db'
 import { kitchenNumber } from './recipeText'
-import { recipeAmount } from './buy'
+import { AmountTap } from './AmountTap'
+import { useUnits } from './units'
 import { Icon } from './Icon'
 import { useDialog } from './ds/useDialog'
 import { useBackLayer } from './back'
@@ -130,6 +131,7 @@ export function CookMode({
 }) {
   // Ask (#1003): open across steps, its question and answer per step.
   const aiOn = useAiEnabled()
+  const units = useUnits()
   const [asking, setAsking] = useState(false)
   const closeAsk = useCallback(() => setAsking(false), [])
   // Escape closes Ask before Cook Mode. A stable handler too: useDialog moves
@@ -287,19 +289,33 @@ export function CookMode({
   const required = indexed.filter(({ ing }) => !ing.optional)
   const optional = indexed.filter(({ ing }) => ing.optional)
 
-  // The recipe's own words, range and all: "2 to 3 soup cans" (#811).
-  const amount = (q?: number, unit?: string, quantityMax?: number) =>
-    q == null ? '' : recipeAmount({ quantity: q, quantityMax, unit }, factor)
+  // The amount as the Units setting shows it, tappable for other units (#1061)
+  // except inside a row that is itself a button (`plain`).
+  const amountCell = (ing: Recipe['ingredients'][number], plain = false) =>
+    ing.quantity == null ? (
+      <span className="cook-amt" />
+    ) : (
+      <AmountTap line={ing} factor={factor} units={units} estimated={ing.amountEstimated} className="cook-amt" plain={plain} />
+    )
 
   const ingredientCells = (ing: Recipe['ingredients'][number], ticked: boolean, box = true) => (
     <>
-      {box && <span className="opt-check">{ticked ? '✓' : ''}</span>}
-      <span className="cook-amt" title={ing.amountEstimated ? 'Estimated by Mise' : undefined}>
-        {ing.amountEstimated && amount(ing.quantity, ing.unit) ? '≈ ' : ''}
-        {amount(ing.quantity, ing.unit, ing.quantityMax)}
-      </span>
+      {box && (
+        <span className="opt-check" aria-hidden="true">
+          {ticked ? '✓' : ''}
+        </span>
+      )}
+      {amountCell(ing, !box)}
       <span className="cook-name">{ing.displayName}</span>
     </>
+  )
+
+  /** A gather row: ticking is an overlay button so the amount can be its own (#1061). */
+  const gatherRow = (ing: Recipe['ingredients'][number], i: number) => (
+    <div key={i} className={got.has(i) ? 'cook-ing on' : 'cook-ing'}>
+      <button className="row-hit" aria-label={ing.displayName} aria-pressed={got.has(i)} onClick={() => toggle(i)} />
+      {ingredientCells(ing, got.has(i))}
+    </div>
   )
 
   // What a timer is for, from its step's first words: "Step 3, Flip at 6 minutes"
@@ -447,11 +463,7 @@ export function CookMode({
               Get these out.{factor !== 1 ? ` Amounts are for ${recipe.servings ? kitchenNumber(recipe.servings * factor) + ' servings' : `×${kitchenNumber(factor)}`}.` : ''}
             </p>
             <div className="cook-gather">
-              {required.map(({ ing, i }) => (
-                <button key={i} className={got.has(i) ? 'cook-ing on' : 'cook-ing'} onClick={() => toggle(i)}>
-                  {ingredientCells(ing, got.has(i))}
-                </button>
-              ))}
+              {required.map(({ ing, i }) => gatherRow(ing, i))}
             </div>
             {optional.length > 0 && (
               <section className="cook-optional" aria-labelledby="cook-opt-head">
@@ -484,9 +496,7 @@ export function CookMode({
                     return (
                       <div key={i} className="cook-wrap">
                         {on ? (
-                          <button className={got.has(i) ? 'cook-ing on' : 'cook-ing'} onClick={() => toggle(i)}>
-                            {ingredientCells(ing, got.has(i))}
-                          </button>
+                          gatherRow(ing, i)
                         ) : (
                           <button
                             className="cook-ing off"
@@ -586,10 +596,7 @@ export function CookMode({
                     const left = ing.optional && !includeOptional.has(i)
                     return (
                       <li key={i} className={left ? 'cook-step-line off' : 'cook-step-line'}>
-                        <span className="cook-amt">
-                          {ing.amountEstimated && amount(ing.quantity, ing.unit) ? '≈ ' : ''}
-                          {amount(ing.quantity, ing.unit, ing.quantityMax)}
-                        </span>
+                        {amountCell(ing)}
                         <span className="cook-name">{ing.displayName}</span>
                         {left && <span className="cook-left">Left Out</span>}
                       </li>

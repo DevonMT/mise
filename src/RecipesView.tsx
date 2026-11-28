@@ -3,7 +3,8 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { db, type Recipe } from './db'
 import { standardizeRecipe, type Skipped } from './recipes'
 import { formatBuy } from './list'
-import { recipeAmount } from './buy'
+import { AmountTap } from './AmountTap'
+import { useUnits } from './units'
 import { AddRecipeSheet } from './AddRecipeSheet'
 import { defaultGroceryListId } from './lists'
 import { recipePageUrl, shareRecipePayload } from './share'
@@ -153,6 +154,7 @@ function RecipeDetail({
   const base = recipe.servings || 0
   const [n, setN] = useState(base || 1)
   const factor = base ? n / base : n
+  const units = useUnits()
   const step = base ? 1 : 0.5
   const min = base ? 1 : 0.5
   // Which optional ingredients (by index into view.ingredients) to include.
@@ -261,17 +263,15 @@ ${url}`)
     })
   }
 
-  // The recipe's own words, range and all: "2 to 3 soup cans" (#811).
-  const qtyOf = (ing: Recipe['ingredients'][number]) => (ing.quantity != null ? recipeAmount(ing, factor) : '')
-  // The amount, then the pack to grab: "2 can · 15 oz can". "≈" marks what Mise
-  // filled in rather than the recipe (#774), with a note under the list.
+  // The recipe's own words, range and all: "2 to 3 soup cans" (#811), or the
+  // Units setting's version of them; tap one that converts for other units (#1061).
+  // Then the pack to grab: "2 can · 15 oz can". "≈" marks what Mise filled in
+  // rather than the recipe (#774), with a note under the list.
   const amountOf = (ing: Recipe['ingredients'][number]) => {
-    const qty = qtyOf(ing)
     const pack = formatBuy({ sizeAmount: ing.sizeAmount, sizeUnit: ing.sizeUnit, packaging: ing.packaging })
     return (
       <span className="ing-qty">
-        {/* copy-ok: unicode-deco the ≈ estimate mark (#774) is a symbol on amounts */}
-        {qty && (ing.amountEstimated ? <span title="Estimated by Mise">≈ {qty}</span> : qty)}
+        <AmountTap line={ing} factor={factor} units={units} estimated={ing.amountEstimated} />
         {pack && (
           <span className="ing-pack" title={ing.sizeEstimated ? 'Standard size, estimated by Mise' : undefined}>
             {ing.sizeEstimated ? `≈ ${pack}` : pack}
@@ -378,15 +378,16 @@ ${url}`)
 
       <div className="ing-list">
         {required.map(({ ing, i }) => (
-          <button
-            key={i}
-            className="ing-row ing-tap"
-            aria-label={`${ing.displayName}: add to a grocery list or the pantry`}
-            onClick={() => setPicked(i)}
-          >
+          <div key={i} className="ing-row ing-tap">
+            {/* The row's tap is an overlay so the amount can be its own button. */}
+            <button
+              className="row-hit"
+              aria-label={`${ing.displayName}: add to a grocery list or the pantry`}
+              onClick={() => setPicked(i)}
+            />
             <span className="ing-name">{ing.displayName}</span>
             {amountOf(ing)}
-          </button>
+          </div>
         ))}
       </div>
 
@@ -398,11 +399,19 @@ ${url}`)
               const on = optSel.has(i)
               return (
                 <div key={i} className="opt-wrap">
-                  <button className={on ? 'opt-row on' : 'opt-row'} onClick={() => toggleOpt(i)}>
-                    <span className="opt-check">{on ? '✓' : ''}</span>
+                  <div className={on ? 'opt-row on' : 'opt-row'}>
+                    <button
+                      className="row-hit"
+                      aria-label={`Include ${ing.displayName}`}
+                      aria-pressed={on}
+                      onClick={() => toggleOpt(i)}
+                    />
+                    <span className="opt-check" aria-hidden="true">
+                      {on ? '✓' : ''}
+                    </span>
                     <span className="ing-name">{ing.displayName}</span>
                     {amountOf(ing)}
-                  </button>
+                  </div>
                   <button
                     className="opt-more"
                     aria-label={`${ing.displayName}: add to a grocery list or the pantry`}
