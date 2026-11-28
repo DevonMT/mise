@@ -117,6 +117,7 @@ export function CookMode({
   // The steps as they were when Split Steps opened: the sheet works from this
   // copy, so a sync landing mid-review never swaps the cuts under the cook.
   const [splitting, setSplitting] = useState<string | null>(null)
+  const behind = splitting !== null
   // Splitting renumbers the steps, so it is offered only with no timer at all:
   // a running one is keyed to the step it started on, and a finished one's
   // banner still names its step until it is dismissed.
@@ -193,7 +194,9 @@ export function CookMode({
       tabIndex={-1}
       className="fullview cook-mode"
     >
-      <div className="fullview-head">
+      {/* While Split Steps is open, everything behind it is inert, so Tab can't
+          leave the sheet for a control under the scrim (#1002). */}
+      <div className="fullview-head" inert={behind}>
         <button className="icon-back" onClick={onClose} aria-label="Leave cook mode">
           <Icon name="x" size={22} />
         </button>
@@ -247,7 +250,7 @@ export function CookMode({
         )
       })()}
 
-      <div className={askOpen ? 'fullview-body cook-body asking' : 'fullview-body cook-body'}>
+      <div className={askOpen ? 'fullview-body cook-body asking' : 'fullview-body cook-body'} inert={behind}>
         {/* A box of its own only in landscape Ask (index.css); otherwise display: contents. */}
         <div className="cook-main">
         {picking ? (
@@ -378,7 +381,7 @@ export function CookMode({
         )}
       </div>
 
-      <div className="fullview-foot cook-foot">
+      <div className="fullview-foot cook-foot" inert={behind}>
         <button
           className="ghost"
           onClick={() => (at === 0 ? setPicking(true) : setAt((a) => a - 1))}

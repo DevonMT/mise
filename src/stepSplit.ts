@@ -20,8 +20,10 @@ import { findDurations } from './cookTimer'
 
 /** A step label at the start of a line: "1. ", "2) ". Never "1.5 cups". */
 const LINE_LABEL = /^\s*(\d{1,2})[.)](?!\d)\s*/
-/** A label-shaped "N. " inside a paragraph, before a capital letter. */
-const INLINE_LABEL = /(^|\s)(\d{1,2})[.)]\s+(?=["'“(]?\p{Lu})/gu
+/** A label-shaped "N. " inside a paragraph, before any text ("2. add",
+ *  "2. 2 eggs"): Cook Mode always read those as steps. A doubtful one ("in 2.
+ *  Let it rest") is caught by `loose`, so it is never rewritten. */
+const INLINE_LABEL = /(^|\s)(\d{1,2})[.)]\s+(?=\S)/gu
 
 interface Parsed {
   steps: string[]
@@ -29,6 +31,10 @@ interface Parsed {
   labels: Array<string | null>
   /** A line that was only a label ("3."), dropped from the steps. */
   bare: boolean
+  /** One paragraph cut at a "label" that may be the recipe's own number: a
+   *  step before the last that doesn't end like a sentence ("…divide it in"
+   *  before "2. Let it rest"). Shown as Cook Mode always did; never rewritten. */
+  loose: boolean
 }
 
 /**
@@ -40,7 +46,7 @@ interface Parsed {
  *   step with its 12, and "2. Divide into 12. 3. Roll" keeps the 12.
  */
 function parseSteps(text: string | undefined): Parsed {
-  if (!text?.trim()) return { steps: [], labels: [], bare: false }
+  if (!text?.trim()) return { steps: [], labels: [], bare: false, loose: false }
   const lines = text.split(/\n+/).filter((l) => l.trim())
   if (lines.length === 1) {
     const line = lines[0].trim()
@@ -54,7 +60,8 @@ function parseSteps(text: string | undefined): Parsed {
     if (cuts.length >= 2) {
       const parts = cuts.map((c, i) => ({ text: line.slice(c.end, cuts[i + 1]?.at ?? line.length).trim(), n: c.n }))
       const kept = parts.filter((p) => p.text)
-      return { steps: kept.map((p) => p.text), labels: kept.map((p) => p.n), bare: kept.length < parts.length }
+      const loose = kept.slice(0, -1).some((p) => !/[.!?:;)"'”’]$/.test(p.text))
+      return { steps: kept.map((p) => p.text), labels: kept.map((p) => p.n), bare: kept.length < parts.length, loose }
     }
   }
   const parts = lines.map((l) => {
@@ -62,7 +69,7 @@ function parseSteps(text: string | undefined): Parsed {
     return m ? { text: l.slice(m[0].length).trim(), n: m[1] as string | null } : { text: l.trim(), n: null }
   })
   const kept = parts.filter((p) => p.text)
-  return { steps: kept.map((p) => p.text), labels: kept.map((p) => p.n), bare: kept.length < parts.length }
+  return { steps: kept.map((p) => p.text), labels: kept.map((p) => p.n), bare: kept.length < parts.length, loose: false }
 }
 
 /** Steps as Cook Mode shows them. Captured instructions are one string,
@@ -99,8 +106,8 @@ const sameList = (a: string[], b: string[]) => a.length === b.length && a.every(
  * step or is one of those labels. Text that fails is never split or saved.
  */
 export function rewritable(text: string): boolean {
-  const { steps, labels, bare } = parseSteps(text)
-  if (bare) return false
+  const { steps, labels, bare, loose } = parseSteps(text)
+  if (bare || loose) return false
   const numbered = labels.filter((l): l is string => l !== null)
   if (numbered.length && (numbered.length !== labels.length || numbered.some((l, i) => +l !== i + 1))) return false
   return sameList(numbersIn(text), [...numbersIn(steps.join('\n')), ...numbered].sort())

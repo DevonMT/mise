@@ -121,6 +121,7 @@ export function RecipeEditor({ recipe, onClose }: { recipe: Recipe; onClose: () 
   const [saving, setSaving] = useState(false)
   // Which steps Split Steps is open on (#1002): the plain recipe's, or a method's id.
   const [splitting, setSplitting] = useState<{ method?: string } | null>(null)
+  const behind = splitting !== null
   useEffect(() => {
     escRef.current = splitting ? () => setSplitting(null) : onClose
   })
@@ -291,7 +292,9 @@ export function RecipeEditor({ recipe, onClose }: { recipe: Recipe; onClose: () 
       tabIndex={-1}
       className="fullview recipe-editor"
     >
-      <div className="fullview-head">
+      {/* While Split Steps is open, everything behind it is inert, so Tab can't
+          leave the sheet for a control under the scrim (#1002). */}
+      <div className="fullview-head" inert={behind}>
         <button className="icon-back" onClick={onClose} aria-label="Cancel editing">
           <Icon name="back" size={22} />
         </button>
@@ -300,7 +303,7 @@ export function RecipeEditor({ recipe, onClose }: { recipe: Recipe; onClose: () 
         </h2>
       </div>
 
-      <div className="fullview-body">
+      <div className="fullview-body" inert={behind}>
         <label className="form-label" htmlFor="ed-title">Name</label>
         <input id="ed-title" className="field name-field" value={title} onChange={(e) => setTitle(e.target.value)} />
         <label className="form-label" htmlFor="ed-servings">Servings (optional)</label>
@@ -407,7 +410,7 @@ export function RecipeEditor({ recipe, onClose }: { recipe: Recipe; onClose: () 
         )}
       </div>
 
-      <div className="fullview-foot">
+      <div className="fullview-foot" inert={behind}>
         <button className="primary" onClick={save} disabled={!canSave || saving}>
           Save Changes
         </button>

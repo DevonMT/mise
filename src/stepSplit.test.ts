@@ -348,3 +348,30 @@ test('one letter keeps its case wherever it sits: "1 heaping T" is not "1 heapin
   // The same letters in another Unicode form are the same words.
   assert.ok(keepsEverything('Sauté 5 minutes; meanwhile chop.', ['Sauté 5 minutes.', 'Meanwhile, chop.']))
 })
+
+/* ---------- Architect round 3 ---------- */
+
+test('a paragraph whose "label" may be its own number is shown as before but never rewritten (architect r3.1)', () => {
+  const text = '1. Mix the dough and divide it in 2. Let it rest 30 minutes, then shape the loaves.'
+  // Displayed as Cook Mode always read it.
+  assert.deepEqual(splitSteps(text), ['Mix the dough and divide it in', 'Let it rest 30 minutes, then shape the loaves.'])
+  assert.equal(rewritable(text), false)
+  // An accepted split never saves the loss of "in 2".
+  assert.equal(applyChanges(text, plainPlan(splitSteps(text)).changes), text)
+  // A clean inline paragraph is still rewritable.
+  assert.ok(rewritable('1. Brown the beef. 2. Simmer 20 minutes; meanwhile chop the onions. 3. Serve.'))
+})
+
+test('inline labels need no capital after them (architect r3.2)', () => {
+  assert.deepEqual(splitSteps('1. brown the beef. 2. add beans and simmer 5 minutes. 3. serve.'), [
+    'brown the beef.',
+    'add beans and simmer 5 minutes.',
+    'serve.',
+  ])
+  assert.deepEqual(splitSteps('1. Heat oven to 350. 2. 2 eggs go in with the sugar. 3. Bake.'), [
+    'Heat oven to 350.',
+    '2 eggs go in with the sugar.',
+    'Bake.',
+  ])
+  assert.ok(rewritable('1. Heat oven to 350. 2. 2 eggs go in with the sugar. 3. Bake.'))
+})
