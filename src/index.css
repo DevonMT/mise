@@ -3659,7 +3659,10 @@
   margin: 0;
   font-size: 1.2rem;
   line-height: 1.45;
-  text-wrap: pretty;
+  /* A numbered list, when asked for steps, keeps its lines. The wrap style is
+     set on its own: text-wrap and white-space both set the wrap mode. */
+  white-space: pre-line;
+  text-wrap-style: pretty;
 }
 .cook-ask-read {
   display: inline-flex;
