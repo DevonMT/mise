@@ -33,7 +33,7 @@ export interface MoveResult {
   undo: () => Promise<void>
 }
 
-type Fields = Pick<Item, 'quantity' | 'buyCount' | 'checked'>
+type Fields = Pick<Item, 'quantity' | 'buyCount' | 'checked' | 'backlog'>
 
 export async function moveItems(ids: number[], dest: MoveDest): Promise<MoveResult> {
   const movedBack: Array<{ id: number; listId: number; backlog: boolean; checked: boolean }> = []
@@ -63,7 +63,7 @@ export async function moveItems(ids: number[], dest: MoveDest): Promise<MoveResu
         mergedBack.push({
           row,
           targetId: existing.id,
-          before: { quantity: existing.quantity, buyCount: existing.buyCount, checked: existing.checked },
+          before: { quantity: existing.quantity, buyCount: existing.buyCount, checked: existing.checked, backlog: existing.backlog },
         })
         await mergeInto(existing, row)
         await db.items.delete(row.id)
