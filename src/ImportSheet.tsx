@@ -97,12 +97,13 @@ export function ImportSheet({
   const [busy, setBusy] = useState(false)
 
   if (payload.t === 'recipe') {
+    const linkMethods = sharedMethods(payload.methods, newMethodId)
     const save = async () => {
       setBusy(true)
       const ingredients = payload.ingredients.map(sharedToLine)
       // Methods ride along when the link has them (#1029); settled, so the
       // text copy in `instructions` is this build's, not the link's.
-      const methods = sharedMethods(payload.methods, newMethodId)
+      const methods = linkMethods
       const recipe: Omit<Recipe, 'id'> = {
         title: payload.title,
         servings: payload.servings,
@@ -123,9 +124,8 @@ export function ImportSheet({
         <h3 className="sheet-title">{payload.title}</h3>
         <p className="review-hint">
           {payload.servings ? `Serves ${payload.servings} · ` : ''}
-          {payload.ingredients.length} ingredients
-          {payload.instructions ? ' · includes steps' : ''}
-          {Array.isArray(payload.methods) && payload.methods.length >= 2 ? ` · ${payload.methods.length} methods` : ''}
+          {payload.ingredients.length + (linkMethods?.reduce((n, m) => n + m.ingredients.length, 0) ?? 0)} ingredients
+          {linkMethods ? ` · ${linkMethods.length} methods` : payload.instructions ? ' · includes steps' : ''}
         </p>
         <div className="ing-list">
           {payload.ingredients.map((i, idx) => (

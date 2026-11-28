@@ -124,6 +124,9 @@ addEventListener('hashchange', () => location.reload())
   if (hasMethods) {
     $('ing-head').textContent = 'Ingredients for Every Method'
     const box = $('methods')
+    // Shared tips go above the methods, or they read as the last method's.
+    box.before($('tips-block'))
+    $('tips-block').querySelector('h2').textContent = 'Tips for Every Method'
     const el = (tag, text) => {
       const e = document.createElement(tag)
       if (text != null) e.textContent = text

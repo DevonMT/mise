@@ -43,3 +43,14 @@ button, .btn {
 }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 :where(a, button):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Methods (#1029): each one a titled block, its parts under it. */
+.method { margin-top: 30px; padding-top: 6px; border-top: 2px solid var(--line); }
+.method h2 {
+  font-size: 1.25rem; text-transform: none; letter-spacing: -0.01em;
+  color: var(--ink); margin: 14px 0 4px;
+}
+.method p { margin: 0 0 2px; color: var(--muted); }
+.method h3 {
+  font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.08em;
+  color: var(--muted); margin: 16px 0 8px;
+}
