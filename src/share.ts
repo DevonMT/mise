@@ -1,4 +1,4 @@
-import { db, type Item, type ListKind, type Recipe, type RecipeIngredient, type RecipeMethod, type Section } from './db'
+import { canonicalize, db, type Item, type ListKind, type Recipe, type RecipeIngredient, type RecipeMethod, type Section } from './db'
 import { methodsOf, methodsText } from './methods'
 
 /**
@@ -262,12 +262,13 @@ export function sharedToLine(i: SharedItem): RecipeIngredient {
 
 const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v : undefined)
 
-/** A link's lines: only entries with a name and a key. */
+/** A link's lines: entries with a name; a missing key comes from the name. */
 export function sharedLines(raw: unknown): RecipeIngredient[] {
   if (!Array.isArray(raw)) return []
   return raw
-    .filter((i): i is SharedItem => !!i && typeof i === 'object' && typeof i.n === 'string' && typeof i.k === 'string')
-    .map(sharedToLine)
+    .filter((i): i is SharedItem => !!i && typeof i === 'object' && typeof i.n === 'string' && !!i.n.trim())
+    // A line with no key is still a line (/r shows it): key it by its name.
+    .map((i) => sharedToLine(typeof i.k === 'string' && i.k ? i : { ...i, k: canonicalize(i.n) }))
 }
 
 /** A link's tips: strings only, or nothing. */

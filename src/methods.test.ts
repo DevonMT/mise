@@ -341,13 +341,61 @@ test('Split Into Methods then save with method 2 left blank stores no empty meth
     ],
   })
   assert.deepEqual(s.methods?.map((x) => x.name), ['Boiled', 'Steamed'])
-  // Two methods, one blank: folds to a plain recipe with the real one's steps.
+  // Two methods, one blank, the other with only steps: nothing to lose, so it
+  // folds to a plain recipe with those steps.
   const one = m.settleMethods({
     ingredients: [line('Eggs')],
-    methods: [{ id: 'a', name: 'Boiled', ingredients: [], instructions: 'Boil.' }, { id: 'b', name: '', ingredients: [] }],
+    methods: [{ id: 'a', name: '', ingredients: [], instructions: 'Boil.' }, { id: 'b', name: '', ingredients: [] }],
   })
   assert.equal(one.methods, undefined)
   assert.equal(one.instructions, 'Boil.')
+})
+
+test('round 2 repro: a named method beside a blank one is kept, not folded away', () => {
+  // Split Into Methods, fill in method 1's name, pros and cons, leave method 2
+  // blank, Save. The editor's one-method note counted 2, so a fold here would
+  // have dropped the name, pros and cons with no warning.
+  const s = m.settleMethods({
+    ingredients: [line('Eggs')],
+    methods: [
+      { id: 'a', name: 'Boiled', pros: 'No gear', cons: 'Harder to peel', ingredients: [], instructions: 'Boil.' },
+      { id: 'b', name: '', ingredients: [] },
+    ],
+  })
+  assert.deepEqual(s.methods?.map((x) => [x.name, x.pros, x.cons]), [
+    ['Boiled', 'No gear', 'Harder to peel'],
+    ['Method 2', undefined, undefined],
+  ])
+  // Pros alone count as something to keep too.
+  const pros = m.settleMethods({
+    ingredients: [],
+    methods: [{ id: 'a', name: '', pros: 'Quick', ingredients: [] }, { id: 'b', name: '', ingredients: [] }],
+  })
+  assert.equal(pros.methods?.length, 2)
+})
+
+test('two stored methods sharing an id read as two ids, and a write lands in one', () => {
+  const r = bacon()
+  r.methods![2] = { ...r.methods![2], id: 'best' } // a duplicate of method 2's id
+  const ms = m.methodsOf(r)
+  assert.deepEqual(ms.map((x) => x.id), ['fast', 'best', 'best-2'])
+  assert.deepEqual(m.methodsOf(r).map((x) => x.id), ms.map((x) => x.id), 'every read agrees')
+  const v = m.recipeView(r, 'best-2')
+  assert.equal(v.method?.name, 'Easiest: Liners')
+  const back = m.withViewLines(r, 'best-2', v.ingredients.map((i) => ({ ...i, unit: 'x' })))!
+  assert.equal(back.methods![1].ingredients[0].unit, undefined, 'the first "best" is untouched')
+  assert.equal(back.methods![2].ingredients[0].unit, 'x')
+  assert.deepEqual(back.methods!.map((x) => x.id), ['fast', 'best', 'best-2'], 'the mended id is stored')
+  const all = m.withAllLines(r, m.allLines(r))!
+  assert.deepEqual(all.methods!.map((x) => x.id), ['fast', 'best', 'best-2'])
+})
+
+test('a link line with no key keeps its line, keyed by its name', async () => {
+  const { sharedLines } = await import('./share')
+  const got = sharedLines([{ n: 'Green onions', s: 'produce' }, { n: '  ' }])
+  assert.equal(got.length, 1)
+  assert.equal(got[0].displayName, 'Green onions')
+  assert.ok(got[0].canonicalKey.length > 0)
 })
 
 test('a line write-back redoes the text copy; a link builds it from the methods as they are', async () => {

@@ -16,14 +16,14 @@ import { kitchenNumber } from './recipeText'
 /** One stored entry as a method, or null when it can't be one (no id or no
  *  line list). Text fields of the wrong type are dropped, a missing name gets
  *  a number, so no screen ever meets a non-string where it expects text. */
-function asMethod(m: unknown, n: number): RecipeMethod | null {
+function asMethod(m: unknown, n: number, id?: string): RecipeMethod | null {
   if (!m || typeof m !== 'object') return null
   const x = m as Partial<Record<keyof RecipeMethod, unknown>>
   if (typeof x.id !== 'string' || !Array.isArray(x.ingredients)) return null
   const text = (v: unknown) => (typeof v === 'string' ? v : undefined)
   const tips = Array.isArray(x.tips) ? x.tips.filter((t): t is string => typeof t === 'string') : undefined
   return {
-    id: x.id,
+    id: id ?? x.id,
     name: text(x.name)?.trim() || `Method ${n + 1}`,
     ...(text(x.pros) ? { pros: text(x.pros) } : {}),
     ...(text(x.cons) ? { cons: text(x.cons) } : {}),
@@ -38,7 +38,27 @@ function asMethod(m: unknown, n: number): RecipeMethod | null {
  *  back to the stored entries by `id`, never by object identity. */
 export function methodsOf(r: Pick<Recipe, 'methods'>): RecipeMethod[] {
   if (!Array.isArray(r.methods)) return []
-  return r.methods.map(asMethod).filter((m): m is RecipeMethod => m !== null)
+  const ids = methodIds(r.methods)
+  return r.methods.map((m, n) => asMethod(m, n, ids[n] ?? undefined)).filter((m): m is RecipeMethod => m !== null)
+}
+
+/**
+ * The id each stored entry answers to, by position: its own, or, for a second
+ * entry with an id already taken, that id plus its position. Never random, so
+ * every read agrees, and the write-backs store it, so a duplicate (two devices
+ * that minted the same id, a hand edit) is mended on the next line write
+ * instead of one edit landing in both methods. Null for an entry that is not a
+ * method.
+ */
+function methodIds(raw: unknown[]): Array<string | null> {
+  const seen = new Set<string>()
+  return raw.map((m, n) => {
+    if (!asMethod(m, n)) return null
+    let id = (m as RecipeMethod).id
+    for (let k = n; seen.has(id); k++) id = `${(m as RecipeMethod).id}-${k}`
+    seen.add(id)
+    return id
+  })
 }
 
 /** A line write-back's fields, with the text copy for older builds redone
@@ -103,11 +123,12 @@ export function withAllLines(
   }
   if (!Array.isArray(r.methods)) return out
   // Untouched entries (anything methodsOf skipped) are kept as they were.
+  const ids = methodIds(r.methods)
   out.methods = r.methods.map((m, n) => {
-    if (!asMethod(m, n)) return m
+    if (ids[n] == null) return m
     const own = lines.slice(at, at + m.ingredients.length)
     at += m.ingredients.length
-    return { ...m, ingredients: own }
+    return { ...m, id: ids[n]!, ingredients: own }
   })
   return withText(out)
 }
@@ -124,9 +145,12 @@ export function withViewLines(
   const shared = r.ingredients.length
   if (lines.length !== shared + (m?.ingredients.length ?? 0)) return null
   if (!m) return { ingredients: lines }
+  const ids = methodIds(r.methods!)
   return withText({
     ingredients: lines.slice(0, shared),
-    methods: r.methods!.map((x) => (x?.id === m.id ? { ...x, ingredients: lines.slice(shared) } : x)),
+    methods: r.methods!.map((x, n) =>
+      ids[n] === m.id ? { ...x, id: m.id, ingredients: lines.slice(shared) } : ids[n] != null ? { ...x, id: ids[n]! } : x,
+    ),
   })
 }
 
@@ -184,10 +208,17 @@ export function settleMethods(d: MethodsDraft): Pick<Recipe, 'ingredients' | 'in
   }
   // A method with nothing in it (a blank second one left after Split Into
   // Methods) is not kept as an empty "Method 2".
-  const kept = d.methods.filter(
-    (m) => m.name.trim() || m.pros?.trim() || m.cons?.trim() || m.ingredients.length ||
-      m.instructions?.trim() || (m.tips ?? []).some((t) => t.trim()),
-  )
+  const blank = (m: RecipeMethod) =>
+    !(m.name.trim() || m.pros?.trim() || m.cons?.trim() || m.ingredients.length ||
+      m.instructions?.trim() || (m.tips ?? []).some((t) => t.trim()))
+  // ...but never so that dropping it folds a method that has a name, pros or
+  // cons: the editor's one-method note counts the draft, so that fold would
+  // lose them with no warning. Kept as typed then (a blank one is "Method N").
+  const dropped = d.methods.filter((m) => !blank(m))
+  const lone = dropped.length === 1 ? dropped[0] : null
+  const wouldFold = dropped.length < 2 && d.methods.length >= 2 &&
+    !!lone && !!(lone.name.trim() || lone.pros?.trim() || lone.cons?.trim())
+  const kept = wouldFold ? d.methods : dropped
   const methods = kept.map((m, n) => ({
     id: m.id,
     name: m.name.trim() || `Method ${n + 1}`,
