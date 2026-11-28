@@ -37,36 +37,70 @@ import { AskPanel } from './AskPanel'
 
 /** A step's first words, for a peek ahead: "Flip at 6 minutes." whole, longer ones cut. */
 const lead = (s: string, n = 9) => {
-  const w = s.split(/s+/)
+  const w = s.split(/\s+/)
   return w.length > n ? `${w.slice(0, n).join(' ')}…` : s
 }
 
 /** "2", "2 and 4", "2, 4 and 5". */
 const listOf = (ns: number[]) => (ns.length < 2 ? ns.join('') : `${ns.slice(0, -1).join(', ')} and ${ns[ns.length - 1]}`)
 
-type Wake = { release: () => Promise<void> }
+type Wake = { release: () => Promise<void>; addEventListener?: (t: 'release', f: () => void) => void }
 
-function useWakeLock() {
+/** An hour with no tap and no timer running: the cook has walked away (#1034). */
+const IDLE_MS = 60 * 60_000
+
+function useWakeLock(running: boolean) {
+  const runningRef = useRef(running)
+  runningRef.current = running
   useEffect(() => {
     const nav = navigator as Navigator & { wakeLock?: { request: (t: 'screen') => Promise<Wake> } }
     if (!nav.wakeLock) return
     let lock: Wake | null = null
     let alive = true
+    let lastTouch = Date.now()
     const take = () => {
+      if (lock) return
       nav.wakeLock!.request('screen').then(
-        (l) => (alive ? (lock = l) : void l.release()),
+        (l) => {
+          if (!alive || lock) return void l.release()
+          lock = l
+          // The browser releases it when the page hides; forget it then.
+          l.addEventListener?.('release', () => lock === l && (lock = null))
+        },
         () => {},
       )
     }
+    const drop = () => {
+      const l = lock
+      lock = null
+      void l?.release().catch(() => {})
+    }
     // The browser drops the lock whenever the page is hidden, so take it again
     // on the way back — otherwise a glance at a text ends cook mode's point.
-    const onVisible = () => document.visibilityState === 'visible' && take()
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible') return
+      lastTouch = Date.now()
+      take()
+    }
+    // A phone left on the counter shouldn't stay lit until the battery dies:
+    // after an idle hour with nothing timing, let it sleep; any tap wakes the
+    // lock again.
+    const onTouch = () => {
+      lastTouch = Date.now()
+      take()
+    }
+    const idle = setInterval(() => {
+      if (lock && !runningRef.current && Date.now() - lastTouch > IDLE_MS) drop()
+    }, 60_000)
     take()
     document.addEventListener('visibilitychange', onVisible)
+    document.addEventListener('pointerdown', onTouch)
     return () => {
       alive = false
+      clearInterval(idle)
       document.removeEventListener('visibilitychange', onVisible)
-      void lock?.release().catch(() => {})
+      document.removeEventListener('pointerdown', onTouch)
+      drop()
     }
   }, [])
 }
@@ -104,7 +138,6 @@ export function CookMode({
   const escRef = useRef<() => void>(onClose)
   const onEscape = useCallback(() => escRef.current(), [])
   const dialogRef = useDialog(onEscape)
-  useWakeLock()
 
   // With methods, the first question is which one (#1029); then only that
   // method's lines and steps.
@@ -139,6 +172,7 @@ export function CookMode({
   // The step list, to jump anywhere (#1034).
   const [jumping, setJumping] = useState(false)
   const running = timers.filter((t) => !t.done).length
+  useWakeLock(running > 0)
   const leave = () => (running ? setLeaving(true) : onClose())
   const behind = splitting !== null || leaving || jumping
   useEffect(() => {
@@ -271,7 +305,7 @@ export function CookMode({
   // What a timer is for, from its step's first words: "Step 3, Flip at 6 minutes"
   // means something three steps later; "Step 3" alone doesn't (#1034).
   const about = (step: number) => {
-    const w = (steps[step - 1] ?? '').split(/s+/).filter(Boolean)
+    const w = (steps[step - 1] ?? '').split(/\s+/).filter(Boolean)
     const head = w.slice(0, 4).join(' ').replace(/[.,;:!?]+$/, '')
     return head + (w.length > 4 ? '…' : '')
   }
