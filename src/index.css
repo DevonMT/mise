@@ -3361,12 +3361,52 @@
 .fullview.cook-mode {
   z-index: 60;
 }
-.cook-count {
-  margin-left: auto;
-  flex: 0 0 auto;
-  font-size: 0.85rem;
-  font-weight: 600;
+/* The close button at arm's length (#1034): 48px, not the 38px detail back. */
+.cook-mode .fullview-head .icon-back {
+  width: 48px;
+  height: 48px;
+}
+/* Where the cook is, out of the crowded head; opens the step list (#1034). */
+.cook-where {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  margin: 0 0 8px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+.cook-next {
+  margin: 16px 0 0;
   color: var(--muted);
+}
+.cook-jump-row {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  width: 100%;
+  min-height: 48px;
+  padding: 12px;
+  border-radius: 12px;
+  text-align: left;
+  color: var(--ink);
+}
+.cook-jump-row.on {
+  background: var(--accent-soft);
+}
+.cook-jump-n {
+  flex: 0 0 1.5em;
+  font-weight: 800;
+}
+.cook-jump-text {
+  flex: 1;
+  min-width: 0;
 }
 .cook-body {
   padding-top: 20px;
@@ -3490,8 +3530,16 @@
   min-height: 48px;
   display: flex;
   align-items: center;
+  justify-content: space-between;
   font-weight: 700;
   cursor: pointer;
+  list-style: none;
+}
+.cook-tips summary::-webkit-details-marker {
+  display: none;
+}
+.cook-tips[open] summary svg {
+  transform: rotate(180deg);
 }
 .cook-tips ul {
   margin: 0 0 12px;

@@ -35,6 +35,12 @@ import { AskPanel } from './AskPanel'
  * because "do I have everything" is a question for before the pan is hot.
  */
 
+/** A step's first words, for a peek ahead: "Flip at 6 minutes." whole, longer ones cut. */
+const lead = (s: string, n = 9) => {
+  const w = s.split(/s+/)
+  return w.length > n ? `${w.slice(0, n).join(' ')}…` : s
+}
+
 /** "2", "2 and 4", "2, 4 and 5". */
 const listOf = (ns: number[]) => (ns.length < 2 ? ns.join('') : `${ns.slice(0, -1).join(', ')} and ${ns[ns.length - 1]}`)
 
@@ -130,9 +136,11 @@ export function CookMode({
   // "Leave Cook Mode?": asked only while a timer runs, since a closed Cook
   // Mode can't ring. Everything else is kept for next time.
   const [leaving, setLeaving] = useState(false)
+  // The step list, to jump anywhere (#1034).
+  const [jumping, setJumping] = useState(false)
   const running = timers.filter((t) => !t.done).length
   const leave = () => (running ? setLeaving(true) : onClose())
-  const behind = splitting !== null || leaving
+  const behind = splitting !== null || leaving || jumping
   useEffect(() => {
     // Split Steps (#1002) and the leave question sit on top, so they close first.
     escRef.current =
@@ -140,7 +148,9 @@ export function CookMode({
         ? () => setSplitting(null)
         : leaving
           ? () => setLeaving(false)
-          : askOpen
+          : jumping
+            ? () => setJumping(false)
+            : askOpen
             ? closeAsk
             : leave
   })
@@ -150,6 +160,7 @@ export function CookMode({
   const onBack = () => {
     if (splitting !== null) setSplitting(null)
     else if (leaving) setLeaving(false)
+    else if (jumping) setJumping(false)
     else if (running) setLeaving(true)
     else return onClose()
     setBackGen((g) => g + 1)
@@ -263,7 +274,10 @@ export function CookMode({
   const tipsBlock = (open: boolean) =>
     tips.length > 0 && (
       <details key={`tips-${at}`} className="cook-tips" open={open}>
-        <summary>Tips</summary>
+        <summary>
+          Tips
+          <Icon name="chevronDown" size={18} />
+        </summary>
         <ul>
           {tips.map((t, i) => (
             <li key={i}>{t}</li>
@@ -300,9 +314,6 @@ export function CookMode({
         <h2 className="detail-title" id="cook-title">
           {recipe.title}
         </h2>
-        <span className="cook-count">
-          {picking ? 'Method' : at === 0 ? 'Gather' : `Step ${at} of ${steps.length}`}
-        </span>
         {aiOn && !picking && (
           <button
             className={askOpen ? 'cook-ask-open on' : 'cook-ask-open'}
@@ -350,6 +361,12 @@ export function CookMode({
       <div className={askOpen ? 'fullview-body cook-body asking' : 'fullview-body cook-body'} inert={behind}>
         {/* A box of its own only in landscape Ask (index.css); otherwise display: contents. */}
         <div className="cook-main">
+        {!picking && steps.length > 0 && (
+          <button className="cook-where" onClick={() => setJumping(true)} aria-haspopup="dialog">
+            {at === 0 ? 'Gather' : `Step ${at} of ${steps.length}`}
+            <Icon name="chevronDown" size={18} />
+          </button>
+        )}
         {resumed && !picking && (
           <div className="cook-resume">
             <span>Picked up where you left off.</span>
@@ -519,6 +536,7 @@ export function CookMode({
             })}
             {/* Open on the last step: that's where "how do I know it's done" lives. */}
             {tipsBlock(at === steps.length)}
+            {at < steps.length && <p className="cook-next">Next: {lead(steps[at])}</p>}
           </>
         )}
         </div>
@@ -554,6 +572,25 @@ export function CookMode({
           </button>
         )}
       </div>
+      {jumping && (
+        <Sheet className="cook-jump" label="Steps" onClose={() => setJumping(false)}>
+          <h3 className="sheet-title">Steps</h3>
+          {['Gather', ...steps].map((s, i) => (
+            <button
+              key={i}
+              className={i === at ? 'cook-jump-row on' : 'cook-jump-row'}
+              aria-current={i === at ? 'step' : undefined}
+              onClick={() => {
+                setAt(i)
+                setJumping(false)
+              }}
+            >
+              <span className="cook-jump-n">{i === 0 ? '' : i}</span>
+              <span className="cook-jump-text">{i === 0 ? s : lead(s, 14)}</span>
+            </button>
+          ))}
+        </Sheet>
+      )}
       {leaving && (
         <Sheet className="cook-leave-sheet" label="Leave Cook Mode" onClose={() => setLeaving(false)}>
           <h3 className="sheet-title">Leave Cook Mode?</h3>
