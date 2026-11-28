@@ -3546,6 +3546,10 @@
 
 /* Ask (#1003): a question about the step on screen. The head button is on
    every step; the panel sits under the step, so the step stays in sight. */
+/* Only a box while Ask sits beside a step on a short landscape screen. */
+.cook-main {
+  display: contents;
+}
 .cook-ask-open {
   flex: 0 0 auto;
   display: inline-flex;
@@ -3754,6 +3758,35 @@
   .cook-ask {
     margin-top: 12px;
     padding: 8px 12px 10px;
+  }
+  /* Ask sits beside the step (or the gather list), each scrolling on its
+     own, so what the question is about stays in sight. */
+  .cook-body.asking {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    column-gap: 16px;
+    overflow: hidden;
+  }
+  .cook-body.asking > .cook-main,
+  .cook-body.asking > .cook-ask {
+    min-height: 0;
+    overflow-y: auto;
+  }
+  .cook-body.asking > .cook-main {
+    display: block;
+  }
+  .cook-body.asking .cook-gather {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .cook-body.asking .cook-gather > .cook-ing:nth-child(odd),
+  .cook-body.asking .cook-gather > .cook-wrap:nth-child(odd) {
+    border-right: none;
+  }
+  .cook-body.asking > .cook-ask {
+    margin-top: 0;
+    align-self: start;
+    max-height: 100%;
   }
   .cook-ask-mic,
   .cook-ask-actions .primary {

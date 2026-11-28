@@ -217,7 +217,9 @@ export function CookMode({
         )
       })()}
 
-      <div className="fullview-body cook-body">
+      <div className={aiOn && asking && !picking ? 'fullview-body cook-body asking' : 'fullview-body cook-body'}>
+        {/* A box of its own only in landscape Ask (index.css); otherwise display: contents. */}
+        <div className="cook-main">
         {picking ? (
           <>
             <p className="cook-lead">Which method?</p>
@@ -322,6 +324,7 @@ export function CookMode({
             })}
           </>
         )}
+        </div>
         {aiOn && asking && !picking && (
           <AskPanel
             key={`${method?.id ?? ''}:${at}`}
