@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { canonicalize, db, type Recipe, type RecipeIngredient, type Section } from './db'
 import { methodsOf, newMethodId, settleMethods } from './methods'
 import { SECTIONS } from './sections'
@@ -93,7 +93,12 @@ const fromRows = (rows: Row[]) => rows.map(fromRow).filter((i): i is RecipeIngre
 type RowsUpdate = (fn: (rs: Row[]) => Row[]) => void
 
 export function RecipeEditor({ recipe, onClose }: { recipe: Recipe; onClose: () => void }) {
-  const dialogRef = useDialog(onClose)
+  // Escape goes to Split Steps while it is open (#1002), never past it to the
+  // editor, which would close with the draft unsaved. A stable handler, since
+  // useDialog moves focus whenever its handler changes.
+  const escRef = useRef(onClose)
+  const onEscape = useCallback(() => escRef.current(), [])
+  const dialogRef = useDialog(onEscape)
   useBackLayer(true, onClose)
   const had = methodsOf(recipe)
   const [title, setTitle] = useState(recipe.title)
@@ -116,6 +121,9 @@ export function RecipeEditor({ recipe, onClose }: { recipe: Recipe; onClose: () 
   const [saving, setSaving] = useState(false)
   // Which steps Split Steps is open on (#1002): the plain recipe's, or a method's id.
   const [splitting, setSplitting] = useState<{ method?: string } | null>(null)
+  useEffect(() => {
+    escRef.current = splitting ? () => setSplitting(null) : onClose
+  })
 
   const patchMethod = (id: string, p: Partial<MethodDraft>) =>
     setMethods((ms) => ms.map((m) => (m.id === id ? { ...m, ...p } : m)))

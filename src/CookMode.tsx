@@ -103,7 +103,8 @@ export function CookMode({
   // press meant for Cook Mode.
   const askOpen = aiOn && asking && !picking
   useEffect(() => {
-    escRef.current = askOpen ? closeAsk : onClose
+    // Split Steps (#1002) sits on top of both, so it closes first.
+    escRef.current = splitting !== null ? () => setSplitting(null) : askOpen ? closeAsk : onClose
   })
   useBackLayer(askOpen, closeAsk)
   const view = recipeView(recipe, methodId)
