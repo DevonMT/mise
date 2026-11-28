@@ -375,3 +375,30 @@ test('inline labels need no capital after them (architect r3.2)', () => {
   ])
   assert.ok(rewritable('1. Heat oven to 350. 2. 2 eggs go in with the sugar. 3. Bake.'))
 })
+
+test('doubtful inline labels never lose a number, whatever the paragraph (round 3 review)', () => {
+  // Refused outright: the text stays as written.
+  for (const text of [
+    '1. Boil for 2. 2. Drain.',
+    '1. Divide into 2. then 3. portions.',
+    '1. Add 2. 3. Stir.',
+    '1. Use 1. 2. Use 2. 3. Use 3.',
+    '1. Mix. 2. Bake for 3. serve warm',
+  ]) {
+    assert.equal(rewritable(text), false, text)
+    assert.equal(applyChanges(text, plainPlan(splitSteps(text)).changes), text, text)
+  }
+  // Rewritable: after a split, every number but the step labels is still there.
+  const labels = (s: string) => (isNumbered(s) ? splitSteps(s).length : 0)
+  for (const text of [
+    '1. Cut into 4. then bake 20 minutes. 2. Serve.',
+    '1. Boil 5. 30 min. 2. Serve.',
+    '1. Slice 1-2. 2. Fry.',
+    '1. Mix. 2. 3. serve.',
+    'Step 1. Mix. Step 2. Bake 20 minutes; meanwhile chop.',
+  ]) {
+    const out = applyChanges(text, plainPlan(splitSteps(text)).changes)
+    assert.equal(numbers(out).length - labels(out), numbers(text).length - labels(text), text)
+    assert.deepEqual(numbers(splitSteps(out).join(' ')), numbers(splitSteps(text).join(' ')), text)
+  }
+})

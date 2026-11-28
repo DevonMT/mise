@@ -224,7 +224,7 @@ export function CookMode({
         const shown = timers.filter((t) => t.done || t.step !== at)
         if (!shown.length) return null
         return (
-          <div className="cook-timers">
+          <div className="cook-timers" inert={behind}>
             {shown.map((t) =>
               t.done ? (
                 <div key={t.key} className="cook-alarm" role="alert">
