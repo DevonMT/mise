@@ -83,7 +83,8 @@ export function ListSwitcher({
             />
           )}
         </Field>
-        <p className="form-label">What kind? You can’t change it later.</p>
+        <p className="form-label">What kind?</p>
+        <p className="group-hint">You can’t change it later.</p>
         <div className="kind-picker">
           {NEW_KINDS.map((k) => (
             <button
@@ -168,11 +169,11 @@ export function ListSwitcher({
 const KIND_DESC: Record<ListKind, string> = {
   grocery: 'Sorted by aisle. Recipes add to it.',
   tasks: 'Due dates and notes. No quantities.',
-  pantry: 'What you keep on hand, so recipes skip what you have',
-  packing: 'A checklist you reset instead of deleting',
-  wishlist: 'Things to buy one day, with their prices',
+  pantry: 'What you keep on hand, so recipes skip what you have.',
+  packing: 'A checklist you reset instead of deleting.',
+  wishlist: 'Things to buy one day, with their prices.',
   mealplan: 'Meals by day. Shop the Week adds their ingredients to a grocery list.',
-  routine: 'Things you do weekly or every few days',
+  routine: 'Things you do weekly or every few days.',
 }
 
 /** Rename / merge / delete. Kept out of the switcher so the common path stays one tap. */
