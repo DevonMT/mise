@@ -1,0 +1,168 @@
+/**
+ * Retiring Next time / Someday (#821) is a repair on synced data, so it must
+ * behave like fold.ts: lose to every real edit, drop nothing, make one sub-list
+ * when two devices run it at once, and leave shared lists alone.
+ */
+import 'fake-indexeddb/auto'
+import { test, beforeEach } from 'node:test'
+import assert from 'node:assert/strict'
+
+const store = new Map<string, string>()
+Object.defineProperty(globalThis, 'localStorage', {
+  configurable: true,
+  value: {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => void store.set(k, v),
+    removeItem: (k: string) => void store.delete(k),
+  },
+})
+Object.defineProperty(globalThis, 'window', {
+  configurable: true,
+  value: { dispatchEvent: () => true, addEventListener: () => {}, removeEventListener: () => {},
+           matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) },
+})
+;(globalThis as unknown as { CustomEvent: unknown }).CustomEvent = class {}
+
+// The shares the platform reports: null = it could not be asked.
+let sharesAnswer: Array<{ list_uid: string }> | null = []
+let sharesAsked = 0
+globalThis.fetch = (async (url: string) => {
+  if (String(url).endsWith('/shares')) {
+    sharesAsked++
+    if (sharesAnswer == null) throw new Error('offline')
+    return new Response(JSON.stringify({ shares: sharesAnswer }), { status: 200 })
+  }
+  throw new Error(`unexpected fetch ${url}`)
+}) as typeof fetch
+
+const { db } = await import('./db')
+const { keepingStamps } = await import('./sync')
+const { addItem } = await import('./list')
+const { retireBacklog, retiredUid } = await import('./retire')
+
+let main = 0
+const syncOn = (account = 'acct-1') => {
+  store.set('mise.sync.enabled', '1')
+  store.set('mise.sync.account', account)
+}
+beforeEach(async () => {
+  store.clear()
+  sharesAnswer = []
+  sharesAsked = 0
+  await db.items.clear()
+  await db.lists.clear()
+  await db.tombstones.clear()
+  main = await db.lists.add({ name: 'My list', kind: 'grocery', createdAt: 1, uid: 'default:list', updatedAt: 0 })
+})
+
+const park = async (name: string, listId = main) => {
+  const id = await addItem({ listId, displayName: name, section: 'pantry', backlog: true })
+  return (await db.items.get(id))!
+}
+const subLists = async () => (await db.lists.toArray()).filter((l) => l.parentUid)
+
+test('every write is one past the version it changed, so any real edit wins', async () => {
+  const bread = await park('bread')
+  const r = await retireBacklog()
+  assert.equal(r.renamed, true)
+  const list = (await db.lists.get(main))!
+  assert.equal(list.name, 'Grocery Trip')
+  assert.equal(list.updatedAt, 1, 'rename stamped version + 1, not now')
+  const moved = (await db.items.get(bread.id!))!
+  assert.equal(moved.updatedAt, bread.updatedAt! + 1)
+  assert.equal(moved.uid, bread.uid)
+  assert.equal(moved.backlog, false)
+})
+
+test('an offline phone that edits and parks the row again wins, and the next run moves it on with the edit', async () => {
+  const bread = await park('bread')
+  await retireBacklog()
+  const next = (await subLists())[0]
+  // An older build, offline, changed the amount on the parked row before it
+  // heard about the move. Its stamp is its own clock: later than ours.
+  // Arrives through sync with that stamp (applyRemote keeps a record's own).
+  const theirs = bread.updatedAt! + 500
+  await keepingStamps([db.items], () => db.items.put({ ...bread, quantity: 2, updatedAt: theirs }))
+  await retireBacklog()
+  const row = (await db.items.get(bread.id!))!
+  assert.equal(row.listId, next.id)
+  assert.equal(row.quantity, 2, 'the edit is kept')
+  assert.equal(row.updatedAt, theirs + 1)
+})
+
+test('nothing is merged or dropped, even when the sub-list already has that line', async () => {
+  await retireBacklog()
+  await park('milk')
+  await retireBacklog()
+  const next = (await subLists())[0]
+  await addItem({ listId: next.id!, displayName: 'eggs', section: 'dairy' })
+  await park('eggs')
+  const before = await db.items.count()
+  await retireBacklog()
+  assert.equal(await db.items.count(), before)
+  assert.equal(await db.tombstones.count(), 0)
+  assert.equal((await db.items.where('listId').equals(next.id!).toArray()).filter((i) => i.displayName === 'eggs').length, 2)
+})
+
+test('with sync on, two devices make the same sub-list uid; another account gets another', async () => {
+  syncOn('acct-1')
+  await park('bread')
+  await retireBacklog()
+  const [next] = await subLists()
+  assert.equal(next.uid, await retiredUid('acct-1', 'default:list', 'Next Time'))
+  assert.notEqual(next.uid, await retiredUid('acct-2', 'default:list', 'Next Time'))
+  assert.ok(next.uid!.length <= 64, 'the platform takes uids up to 64 characters')
+  assert.ok(!next.uid!.startsWith('default:'), 'not a singleton: it can be deleted')
+})
+
+test('a derived sub-list renamed since gets left alone; the rows go to a new one', async () => {
+  syncOn()
+  await park('bread')
+  await retireBacklog()
+  const [first] = await subLists()
+  await db.lists.update(first.id!, { name: 'Costco' })
+  await park('jam')
+  await retireBacklog()
+  const subs = await subLists()
+  assert.equal(subs.length, 2)
+  const fresh = subs.find((l) => l.name === 'Next Time')!
+  assert.notEqual(fresh.uid, first.uid)
+  assert.deepEqual((await db.items.where('listId').equals(fresh.id!).toArray()).map((i) => i.displayName), ['jam'])
+})
+
+test('rows parked on a shared list stay put; nothing moves while the shares cannot be asked', async () => {
+  syncOn()
+  const shared = await db.lists.add({ name: 'House', kind: 'grocery', createdAt: 2, uid: 'shared-1' })
+  await park('soap', shared)
+  sharesAnswer = [{ list_uid: 'shared-1' }]
+  assert.equal((await retireBacklog()).moved, 0)
+  assert.equal((await subLists()).length, 0)
+  await park('bread')
+  sharesAnswer = null
+  assert.equal((await retireBacklog()).moved, 0, 'offline: wait for a later sync')
+  sharesAnswer = [{ list_uid: 'shared-1' }]
+  assert.equal((await retireBacklog()).moved, 1, 'the private list moves, the shared one does not')
+})
+
+test('the shares are only asked when something is parked', async () => {
+  syncOn()
+  await retireBacklog()
+  await retireBacklog()
+  assert.equal(sharesAsked, 0)
+})
+
+test('the rename happens once per device: "My list" chosen again stays', async () => {
+  await retireBacklog()
+  await db.lists.update(main, { name: 'My list' })
+  await retireBacklog()
+  assert.equal((await db.lists.get(main))!.name, 'My list')
+})
+
+test('a parked row on a sub-list goes to the Next Time under its parent', async () => {
+  const costco = await db.lists.add({ name: 'Costco', kind: 'grocery', createdAt: 3, uid: 'costco', parentUid: 'default:list' })
+  await park('paper towels', costco)
+  await retireBacklog()
+  const next = (await subLists()).find((l) => l.name === 'Next Time')!
+  assert.equal(next.parentUid, 'default:list')
+  assert.equal((await db.items.where('listId').equals(next.id!).count()), 1)
+})

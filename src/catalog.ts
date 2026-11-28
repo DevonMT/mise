@@ -148,15 +148,15 @@ export async function setPrice(
   }
 }
 
-/** Distinct canonical keys of items on a grocery list right now (active, not
- *  backlog). This — NOT the whole historical catalog — is what pricing targets,
+/** Distinct canonical keys of items on a grocery list right now (every row
+ *  shows since #821, parked ones included). This — NOT the whole historical catalog — is what pricing targets,
  *  so we never pay to price things you've since removed. */
 export async function priceableKeys(): Promise<Set<string>> {
   const lists = await liveLists()
   const groceryIds = new Set(lists.filter((l) => l.kind === 'grocery').map((l) => l.id))
   const items = await db.items.toArray()
   return new Set(
-    items.filter((i) => groceryIds.has(i.listId) && !i.backlog).map((i) => i.canonicalKey),
+    items.filter((i) => groceryIds.has(i.listId)).map((i) => i.canonicalKey),
   )
 }
 

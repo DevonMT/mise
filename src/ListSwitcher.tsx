@@ -36,7 +36,8 @@ export function ListSwitcher({
     const items = await db.items.toArray()
     const m = new Map<number, number>()
     for (const i of items) {
-      if (i.backlog || i.checked) continue
+      // Every row shows since Next time / Someday went (#821), so every row counts.
+      if (i.checked) continue
       m.set(i.listId, (m.get(i.listId) ?? 0) + 1)
     }
     return m

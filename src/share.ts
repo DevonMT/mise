@@ -204,8 +204,8 @@ export async function shareListPayload(
   name: string,
   kind: ListKind,
 ): Promise<SharePayload> {
-  // Only the live list travels — the backlog is your private "maybe" pile.
-  const items = await db.items.filter((i) => i.listId === listId && !i.backlog).toArray()
+  // The list as it shows: every row, parked ones included since #821.
+  const items = await db.items.where('listId').equals(listId).toArray()
   return { t: 'list', v: 1, name, kind, items: items.map(toShared) }
 }
 

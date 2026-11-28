@@ -16,6 +16,7 @@ import { RecipeEditor } from './RecipeEditor'
 import { CookMode } from './CookMode'
 import { IngredientSheet } from './IngredientSheet'
 import { MatchNames } from './MatchNamesSheet'
+import { whenInStep } from './sync'
 import { allLines, methodsOf, recipeView, rememberMethod, rememberedMethod } from './methods'
 
 /** Title or any ingredient, case- and accent-insensitive: "jack" finds the
@@ -274,8 +275,16 @@ ${url}`)
   // Standard sizes fill in by themselves from the pack table (#821, was the
   // Standardize button): no model call, and a write only when a line changes.
   // A line the table can't size is Refine's, in the Add sheet.
+  // With sync on it waits for the first good sync, so a stale copy is never
+  // the one written (whenInStep).
   useEffect(() => {
-    void standardizeRecipe(recipe, false)
+    let live = true
+    void whenInStep().then(() => {
+      if (live) void standardizeRecipe(recipe, false)
+    })
+    return () => {
+      live = false
+    }
   }, [recipe])
 
   return (

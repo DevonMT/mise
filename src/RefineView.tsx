@@ -51,9 +51,8 @@ export function RefineSheet({ listId, onClose }: { listId: number; onClose: () =
     let cancelled = false
     setStage('loading')
     ;(async () => {
-      const active = (await db.items.toArray()).filter(
-        (i) => i.listId === listId && !i.backlog,
-      )
+      // Every row on the list, parked ones included: the list shows them all (#821).
+      const active = (await db.items.toArray()).filter((i) => i.listId === listId)
       if (cancelled) return
       if (active.length === 0) {
         setStage('empty')

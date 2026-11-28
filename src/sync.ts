@@ -807,12 +807,33 @@ async function syncOnce(): Promise<SyncResult> {
   // path in front of them has to be told.
   await hydrateSettings().catch(() => [])
   localStorage.setItem(LAST_KEY, String(Date.now()))
+  markInStep()
   return {
     ok: true, ...counts, sent: payload.records.length, editionChanged,
     // The resulting tier, so a caller announcing the change describes what it
     // became rather than what some captured variable said it used to be.
     edition: grantedEdition(),
   }
+}
+
+/**
+ * Resolves once this device holds the agreed state: at once with sync off,
+ * else after the first good sync of this page's life (#821). For writes the
+ * app makes by itself, unasked (filling standard sizes on a recipe as it
+ * opens): made on the stale copy a phone wakes up with, they would carry
+ * today's stamp and beat a newer edit made on another device.
+ */
+export function whenInStep(): Promise<void> {
+  if (!syncEnabled() || inStep) return Promise.resolve()
+  return new Promise((resolve) => inStepWaiters.push(resolve))
+}
+let inStep = false
+let inStepWaiters: Array<() => void> = []
+function markInStep(): void {
+  inStep = true
+  const ws = inStepWaiters
+  inStepWaiters = []
+  for (const w of ws) w()
 }
 
 const mismatch = (account: string): SyncResult => ({
