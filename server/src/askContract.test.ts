@@ -216,6 +216,20 @@ test('the answer is tidied: markdown, dashes, chat openers and closers', () => {
     ['Use butter. Let me know if you need anything else.', 'Use butter.'],
     ['Use butter. Feel free to add thyme. Cook 5 minutes.', 'Use butter. Feel free to add thyme. Cook 5 minutes.'],
     ['Rest it 15 minutes.\nEnjoy your meal!', 'Rest it 15 minutes.'],
+    // Ranges with units read "to"; plain numbers and hyphens are left alone.
+    ['Bake 350°F - 375°F until golden.', 'Bake 350°F to 375°F until golden.'],
+    ['Chill it 5 °C – 10 °C.', 'Chill it 5 °C to 10 °C.'],
+    ['Heat to 350F — 375F.', 'Heat to 350F to 375F.'],
+    ['Bake at 350-375°F, about 1/2 hour.', 'Bake at 350-375°F, about 1/2 hour.'],
+    ['Freeze below -18°C.', 'Freeze below -18°C.'],
+    // Advice that starts like a closer stays.
+    ['Bake at 350°F. Feel free to skip the salt.', 'Bake at 350°F. Feel free to skip the salt.'],
+    ['Cook it. Enjoy the crust that forms on top.', 'Cook it. Enjoy the crust that forms on top.'],
+    ['Cook it. Feel free to ask if the sauce splits.', 'Cook it.'],
+    ['Cook it. Enjoy!', 'Cook it.'],
+    // An opener before "but" stays, or the rest is a fragment.
+    ['Sure, but not below 165°F.', 'Sure, but not below 165°F.'],
+    ['Okay, however the thighs need 165°F.', 'Okay, however the thighs need 165°F.'],
     // Never empties an answer that is only filler.
     ['Sure.', 'Sure.'],
     ['Hope this helps!', 'Hope this helps!'],

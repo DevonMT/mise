@@ -232,11 +232,19 @@ export function askReply(data: unknown): { answer: string } | null {
 const OPENER_SENTENCE = /^(?:great|good|excellent|nice) question\b[^.!?\n]*[.!?]+\s*|^(?:happy|glad) to help\b[^.!?\n]*[.!?]+\s*|^(?:i'd|i would) be (?:happy|glad) to help\b[^.!?\n]*[.!?]+\s*/i
 /** A first sentence that is only a yes-word ("Certainly!"): it still means yes. */
 const YES_SENTENCE = /^(?:sure|certainly|absolutely|of course|definitely)\s*[.!]+\s*/i
-/** "Sure, use butter": the warm-up goes, the answer stays. */
-const OPENER_PREFIX = /^(?:sure|certainly|absolutely|of course|okay|ok|alright|great|good news)\s*[,:]\s*/i
-/** The last sentence, when it only closes the chat. Nothing after it, so a sentence of real advice later on is never lost. */
+/** "Sure, use butter": the warm-up goes, the answer stays. Not before "but"
+ *  ("Sure, but not below 165°F"), where what is left would be a fragment. */
+const OPENER_PREFIX = /^(?:sure|certainly|absolutely|of course|okay|ok|alright|great|good news)\s*[,:](?!\s*(?:but|however|though|although|yet)\b)\s*/i
+/**
+ * The last sentence, when it only closes the chat. Nothing after it, so a
+ * sentence of real advice later on is never lost; and only the chat phrases
+ * themselves: "Feel free to skip the salt" and "Enjoy the crust that forms"
+ * are advice and stay.
+ */
 const CLOSER_SENTENCE =
-  /(?:(?<=[.!?])[ \t]+|\n+)(?:i )?(?:hope (?:this|that) helps|let me know if|feel free to|enjoy\b|happy cooking|good luck|bon app[ée]tit)[^.!?\n]*[.!?]*\s*$/i
+  /(?:(?<=[.!?])[ \t]+|\n+)(?:i )?(?:(?:hope (?:this|that) helps|let me know if|feel free to (?:ask|reach out|let me know))[^.!?\n]*|enjoy(?: (?:your|the) (?:meal|dinner|food|dish|cooking))?|happy cooking|good luck|bon app[ée]tit)[.!?]*\s*$/i
+/** A number, with a unit or degree sign after it, that a range dash follows: "350°F - 375°F", "5 °C – 10 °C". */
+const RANGE_START = String.raw`(\d(?:\s?°\s?[FC]?|\s?[FC](?![a-z]))?)`
 
 /**
  * The third layer of the voice guide (Section 8): what the model sent, made to
@@ -253,7 +261,9 @@ export function tidyAnswer(raw: string): string {
   s = s.replace(/(^|[\s(])\*(\S(?:[^*\n]*\S)?)\*(?=[\s.,!?;:)]|$)/g, '$1$2')
   // Dashes: a range between numbers reads "to"; any other dash used as
   // punctuation becomes a comma.
-  s = s.replace(/(\d)\s*[\u2013\u2014]\s*(\d)/g, '$1 to $2').replace(/(\d)[ \t]+-{1,2}[ \t]+(\d)/g, '$1 to $2')
+  s = s
+    .replace(new RegExp(String.raw`${RANGE_START}\s*[\u2013\u2014]\s*(\d)`, 'g'), '$1 to $2')
+    .replace(new RegExp(String.raw`${RANGE_START}[ \t]+-{1,2}[ \t]+(\d)`, 'g'), '$1 to $2')
   s = s.replace(/\s*[\u2013\u2014]+\s*/g, ', ').replace(/[ \t]+-{1,2}[ \t]+/g, ', ')
   s = s.replace(/,\s*([,.!?;:])/g, '$1').replace(/^,\s*/gm, '')
   // Openers, then closers. Never drop the only sentence there is.
