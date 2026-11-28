@@ -10,7 +10,7 @@ import { findDurations, formatLeft } from './cookTimer'
 import { timerKey, useStepTimers } from './useStepTimers'
 import { methodsOf, recipeView, stepsOf, withSteps } from './methods'
 import { plainPlan, rewritable, splitSteps } from './stepSplit'
-import { hasOwnAmount, linesInStep } from './stepLines'
+import { hasOwnAmount, heatFirst, linesInStep } from './stepLines'
 import { clearCook, cookSig, loadCook, saveCook } from './cookSession'
 import { Sheet } from './Sheet'
 
@@ -108,6 +108,8 @@ export function CookMode({
   const method = view.method
   const steps = splitSteps(view.instructions)
   const total = steps.length + 1 // step 0 is gathering
+  // The oven or air fryer heat a later step needs, named before the pan is hot.
+  const heat = useMemo(() => heatFirst(splitSteps(view.instructions)), [view.instructions])
 
   // Where this cook was left on this device, if it still fits (#1034).
   const uid = recipe.uid ?? (recipe.id != null ? `id${recipe.id}` : null)
@@ -377,6 +379,11 @@ export function CookMode({
         ) : at === 0 ? (
           <>
             {method && <p className="cook-method-on">{method.name}</p>}
+            {heat && (
+              <p className="cook-heat">
+                Step {heat.step} uses the {heat.appliance} at {heat.temp}. Heat it now.
+              </p>
+            )}
             <p className="cook-lead">
               Get these out.{factor !== 1 ? ` Amounts are for ${recipe.servings ? kitchenNumber(recipe.servings * factor) + ' servings' : `×${kitchenNumber(factor)}`}.` : ''}
             </p>

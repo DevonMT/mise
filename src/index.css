@@ -3470,6 +3470,14 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+/* The heat a later step needs, on Gather (#1034). */
+.cook-heat {
+  margin: 0 0 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--accent-soft);
+  font-weight: 600;
+}
 /* The recipe's tips inside Cook Mode (#1034). */
 .cook-tips {
   margin: 16px 0 0;

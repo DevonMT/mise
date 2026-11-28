@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { hasOwnAmount, linesInStep, stepWords } from './stepLines'
+import { hasOwnAmount, heatFirst, linesInStep, stepWords } from './stepLines'
 
 // Devon's taco bowls, as stored.
 const taco = [
@@ -83,4 +83,17 @@ test("an amount in the step's own words, never a time, temperature or pan", () =
   assert.equal(hasOwnAmount('Grease a 9x13 dish and a 10-inch skillet.'), false)
   assert.equal(hasOwnAmount('Start checking at 10 minutes; done by 13.'), false)
   assert.equal(hasOwnAmount('Repeat step 2.'), false)
+})
+
+test('names the first oven or air fryer heat, unless step 1 already says it', () => {
+  const air = ['Line the drip pan with foil.', 'Lay the bacon on the air fry tray. Air Fry at 400°F.', 'Flip at 6 minutes.']
+  assert.deepEqual(heatFirst(air), { step: 2, appliance: 'air fryer', temp: '400°F' })
+  const dorito = ['In a large skillet, heat 2 tsp olive oil over medium heat.', 'Add taco seasoning.', 'Preheat oven to 400°F. Layer the Doritos.']
+  assert.deepEqual(heatFirst(dorito), { step: 3, appliance: 'oven', temp: '400°F' })
+  assert.deepEqual(heatFirst(['Mix.', 'Bake at 425 degrees for 7 minutes.']), { step: 2, appliance: 'oven', temp: '425°F' })
+  assert.deepEqual(heatFirst(['Mix.', 'Roast at 200°C.']), { step: 2, appliance: 'oven', temp: '200°C' })
+  assert.equal(heatFirst(['Preheat the oven to 375°F.', 'Bake 20 minutes.']), null)
+  // Frying oil and a thermometer reading are not an oven.
+  assert.equal(heatFirst(['Mix.', 'Heat the oil to 350°F.', 'Cook until it reads 165°F.']), null)
+  assert.equal(heatFirst([]), null)
 })

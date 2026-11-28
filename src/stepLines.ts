@@ -103,3 +103,27 @@ export function hasOwnAmount(step: string): boolean {
   for (const re of FIXED) s = s.replace(re, ' ')
   return /\d|[¼½¾⅓⅔⅛]/.test(s)
 }
+
+const TEMP = /(\d{3})\s*(?:°|º|degrees?\b)\s*([fc])?\b/i
+const AIR = /\bair[ -]?fr(?:y|yer|ied|ies)\b/i
+const OVEN = /\b(?:oven|bake[sd]?|baking|roast(?:s|ed|ing)?|broil(?:s|ed|ing)?)\b/i
+
+/**
+ * "Step 3 uses the oven at 400°F": the first step that cooks in an oven or an
+ * air fryer at a stated heat, named on the Gather screen so the heat is on
+ * before the pan is ready (#1034). Nothing when that is step 1 (it's the
+ * first thing the cook reads anyway) or when no oven or air fryer is named.
+ */
+export function heatFirst(steps: string[]): { step: number; appliance: 'oven' | 'air fryer'; temp: string } | null {
+  for (let i = 0; i < steps.length; i++) {
+    const m = TEMP.exec(steps[i])
+    if (!m) continue
+    const n = +m[1]
+    if (n < 150 || n > 550) continue
+    const appliance = AIR.test(steps[i]) ? 'air fryer' : OVEN.test(steps[i]) ? 'oven' : null
+    if (!appliance) continue
+    if (i === 0) return null
+    return { step: i + 1, appliance, temp: `${m[1]}°${(m[2] ?? 'F').toUpperCase()}` }
+  }
+  return null
+}
