@@ -127,6 +127,17 @@ export function RecipeEditor({ recipe, onClose }: { recipe: Recipe; onClose: () 
       ;[next[i], next[j]] = [next[j], next[i]]
       return next
     })
+  // The last method removed goes back into the plain recipe, as a save would
+  // fold it (settleMethods), so its steps and lines are not lost.
+  const removeMethod = (id: string) => {
+    const last = methods.length === 1 ? methods[0] : null
+    if (last?.id === id) {
+      setRows((rs) => [...rs, ...last.rows])
+      setInstructions(last.instructions)
+      setTips((t) => [t, last.tips].filter((x) => x.trim()).join('\n'))
+      setMethods([])
+    } else setMethods((ms) => ms.filter((x) => x.id !== id))
+  }
   // Splitting a plain recipe: its steps become the first method's, and a
   // second, blank one is there to fill in.
   const split = () => {
@@ -316,7 +327,7 @@ export function RecipeEditor({ recipe, onClose }: { recipe: Recipe; onClose: () 
                   </button>
                   <button
                     className="ed-method-btn danger"
-                    onClick={() => setMethods((ms) => ms.filter((x) => x.id !== m.id))}
+                    onClick={() => removeMethod(m.id)}
                   >
                     Remove
                   </button>

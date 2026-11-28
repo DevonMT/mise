@@ -38,6 +38,16 @@ export function RecipeForm({ onClose }: { onClose: () => void }) {
       ;[next[i], next[j]] = [next[j], next[i]]
       return next
     })
+  // The last method removed goes back into the plain form, as a save would
+  // fold it, so its steps and lines are not lost.
+  const removeMethod = (id: string) => {
+    const last = methods.length === 1 ? methods[0] : null
+    if (last?.id === id) {
+      setIngredients((t) => [t, last.ingredients].filter((x) => x.trim()).join('\n'))
+      setInstructions(last.instructions)
+      setMethods([])
+    } else setMethods((ms) => ms.filter((x) => x.id !== id))
+  }
   // The steps typed so far become the first method's.
   const split = () => {
     setMethods([blank(instructions), blank()])
@@ -137,7 +147,7 @@ export function RecipeForm({ onClose }: { onClose: () => void }) {
                 </button>
                 <button
                   className="ed-method-btn danger"
-                  onClick={() => setMethods((ms) => ms.filter((x) => x.id !== m.id))}
+                  onClick={() => removeMethod(m.id)}
                 >
                   Remove
                 </button>

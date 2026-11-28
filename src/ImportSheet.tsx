@@ -10,6 +10,7 @@ import { Icon } from './Icon'
 import { Sheet } from './Sheet'
 import { Field } from './Field'
 import { recipeAmount } from './buy'
+import { recipeToReplace } from './recipes'
 
 /** A shared line as addItem takes it, pack and brand included. */
 function toNewItem(s: SharedItem, listId: number): NewItem {
@@ -112,8 +113,9 @@ export function ImportSheet({
           : { ingredients, instructions: payload.instructions, tips: payload.tips, methods: undefined }),
         createdAt: Date.now(),
       }
-      const existing = await db.recipes.where('title').equals(recipe.title).first()
-      if (existing?.id != null) await db.recipes.update(existing.id, recipe)
+      // A recipe with methods is never replaced by title (#1029).
+      const replace = await recipeToReplace(recipe.title)
+      if (replace != null) await db.recipes.update(replace, recipe)
       else await db.recipes.add(recipe as Recipe)
       onDone(`Saved “${payload.title}” to your recipes`)
     }

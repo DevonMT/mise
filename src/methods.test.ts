@@ -215,17 +215,20 @@ test('old build: re-saving a parse or a link over the same title keeps them (mix
   assert.equal((await db.recipes.get(id))!.methods?.length, 3)
 })
 
-test('this build re-saving a parse over the same title replaces the methods', async () => {
+test('this build never replaces a recipe with methods by title: a parse lands beside it', async () => {
   // Its own title: the earlier tests left other bacon rows behind.
   const id = await db.recipes.add({ ...bacon(), title: 'Reparsed Bacon' })
   const { saveRecipeFromParse } = await import('./recipes')
-  await saveRecipeFromParse({
+  const parse = {
     sourceType: 'recipe', recipeTitle: 'Reparsed Bacon', servings: 4, instructions: 'Bake.', tips: [],
     items: [{ displayName: 'Bacon', canonicalKey: 'bacon', quantity: 1, unit: 'lb', section: 'meat' }],
-  } as never)
-  const row = (await db.recipes.get(id))!
-  assert.equal(row.methods, undefined)
-  assert.equal(row.instructions, 'Bake.')
+  } as never
+  const added = await saveRecipeFromParse(parse)
+  assert.notEqual(added, id)
+  assert.equal((await db.recipes.get(id))!.methods?.length, 3, 'the methods recipe is untouched')
+  // A plain recipe of that title is the one a re-parse replaces, as before.
+  assert.equal(await saveRecipeFromParse(parse), added)
+  assert.equal((await db.recipes.get(added!))!.instructions, 'Bake.')
 })
 
 test('a row from the server carrying methods lands whole, and an old row does not strip it', async () => {

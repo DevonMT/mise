@@ -467,7 +467,16 @@ ${url}`)
           }}
         />
       )}
-      {editing && <RecipeEditor recipe={recipe} onClose={() => setEditing(false)} />}
+      {editing && (
+        <RecipeEditor
+          recipe={recipe}
+          onClose={() => {
+            setEditing(false)
+            // Lines may have moved, so the picks may point at other lines.
+            setOptSel(new Set())
+          }}
+        />
+      )}
       {cooking && (
         <CookMode
           recipe={recipe}

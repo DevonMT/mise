@@ -5,7 +5,7 @@ import { getInStockKeys } from './lists'
 import { getStapleKeys, isStaple, standardizeLines, type ParseResult } from './parse'
 import { changedCount, fillFromTable, filledCount, listAmount, mergeEstimate, openGaps } from './packSizes'
 import { learnSizes, refreshLearnedSizes } from './learnedSizes'
-import { allLines, recipeView, rememberedMethod, withAllLines } from './methods'
+import { allLines, methodsOf, recipeView, rememberedMethod, withAllLines } from './methods'
 
 const KNOWN_UNITS = new Set([
   'cup', 'cups', 'tbsp', 'tsp', 'oz', 'lb', 'lbs', 'g', 'kg', 'ml', 'l',
@@ -47,6 +47,16 @@ export function parseManualIngredients(text: string): Recipe['ingredients'] {
 }
 
 /**
+ * The saved recipe a new one of this title replaces, by id, or null to add it
+ * beside. A recipe with methods is never replaced by title (#1029): a parse or
+ * a link saved over it would silently drop the methods it holds.
+ */
+export async function recipeToReplace(title: string): Promise<number | null> {
+  const same = await db.recipes.where('title').equals(title).toArray()
+  return same.find((r) => r.id != null && methodsOf(r).length < 2)?.id ?? null
+}
+
+/**
  * Save (or update) a recipe from a parse result, if it looks like a recipe.
  * Dedupes by title. Returns the recipe id, or null if it wasn't a recipe.
  */
@@ -79,17 +89,16 @@ export async function saveRecipeFromParse(result: ParseResult): Promise<number |
     tips: tips.length ? tips : undefined,
     source: undefined,
     createdAt: Date.now(),
-    // A parse is one method. Saving over a recipe of the same title replaces
-    // it whole, so methods it had must go too, or its old methods would sit
-    // beside the new shared lines (#1029). update() deletes an undefined key.
+    // A parse is one method. Saving over a plain recipe of the same title
+    // replaces it whole; update() deletes this undefined key (#1029).
     methods: undefined,
   }
 
-  const existing = await db.recipes.where('title').equals(recipe.title).first()
+  const replace = await recipeToReplace(recipe.title)
   let id: number
-  if (existing?.id != null) {
-    await db.recipes.update(existing.id, recipe)
-    id = existing.id
+  if (replace != null) {
+    await db.recipes.update(replace, recipe)
+    id = replace
   } else id = await db.recipes.add(recipe as Recipe)
   // The sizes the model estimated for products Mise didn't know (#814).
   await learnSizes(recipe.ingredients)
