@@ -183,7 +183,7 @@ test('the safety rules are unconditional and say what to do when unsure', () => 
 test('a cake or onion "done?" gets the recipe cues, not a meat temperature', () => {
   assert.match(
     ASK_SYSTEM,
-    /For other food \(baking, vegetables, pasta, rice, sauces\), answer doneness from the recipe's cues and how the food looks, smells or feels\. No internal temperature and no foodsafety\.gov for those unless the cook asks whether something is safe to eat\./,
+    /For other food \(baking, vegetables, pasta, rice, and sauces without egg\), answer doneness from the recipe's cues and how the food looks, smells or feels\. No internal temperature and no foodsafety\.gov for those unless the cook asks whether something is safe to eat\. A sauce, custard or curd thickened with egg \(hollandaise, custard, lemon curd\) is an egg dish: the egg rule applies\./,
   )
   assert.match(ASK_SYSTEM, /If one of those foods is not on the list/)
 })
@@ -244,6 +244,8 @@ test('the answer is tidied: markdown, dashes, chat openers and closers', () => {
     ['Bake 350°F - 375°F until golden.', 'Bake 350°F to 375°F until golden.'],
     ['Chill it 5 °C – 10 °C.', 'Chill it 5 °C to 10 °C.'],
     ['Heat to 350F – 375F.', 'Heat to 350F to 375F.'],
+    // A spaced em dash is always punctuation, even between two temperatures.
+    ['Heat to 350F — 375F.', 'Heat to 350F, 375F.'],
     ['Bake at 350-375°F, about 1/2 hour.', 'Bake at 350-375°F, about 1/2 hour.'],
     ['Freeze below -18°C.', 'Freeze below -18°C.'],
     // Advice that starts like a closer stays.
@@ -268,11 +270,28 @@ test('the answer is tidied: markdown, dashes, chat openers and closers', () => {
     ['Freeze it at 0°F (–18°C).', 'Freeze it at 0°F (-18°C).'],
     ['Rest 10 minutes — 15 for a big bird.', 'Rest 10 minutes, 15 for a big bird.'],
     ['Cook 4–6 minutes per side.', 'Cook 4 to 6 minutes per side.'],
+    // Fraction glyphs and singular or plural units still make a range.
+    ['Use 1½ - 2 cups.', 'Use 1½ to 2 cups.'],
+    ['Use 1½–2 cups.', 'Use 1½ to 2 cups.'],
+    ['Add ½ – ¾ cup of broth.', 'Add ½ to ¾ cup of broth.'],
+    ['Simmer 1 hour – 2 hours.', 'Simmer 1 hour to 2 hours.'],
+    ['Use 1 cup - 2 cups.', 'Use 1 cup to 2 cups.'],
+    ['Roll it 1 inch – 2 inches thick.', 'Roll it 1 inch to 2 inches thick.'],
+    ['Rest 1 minute – 2 minutes.', 'Rest 1 minute to 2 minutes.'],
+    ['Bake 1 hour – 20 minutes more.', 'Bake 1 hour, 20 minutes more.'],
+    // Praise before "but" stays rather than leave a fragment (rare, on purpose).
+    ['Great question, but use 1.5 cups.', 'Great question, but use 1.5 cups.'],
     // Never empties an answer that is only filler.
     ['Sure.', 'Sure.'],
     ['Hope this helps!', 'Hope this helps!'],
   ]
   for (const [raw, want] of cases) assert.equal(tidyAnswer(raw), want, raw)
+  // No pattern runs long on a huge answer: it is cut to 2,000 characters first.
+  for (const huge of ['1'.repeat(50000), '1.'.repeat(50000), '1/'.repeat(50000), '1' + ' '.repeat(50000) + 'x', 'great question' + ' '.repeat(50000)]) {
+    const t0 = Date.now()
+    assert.ok(tidyAnswer(huge).length <= 2000)
+    assert.ok(Date.now() - t0 < 500, `slow on ${huge.slice(0, 12)}...`)
+  }
   // The reply runs it.
   assert.deepEqual(askReply({ answer: 'Great question! **165°F** — then rest it. Hope this helps!' }), { answer: '165°F, then rest it.' })
 })

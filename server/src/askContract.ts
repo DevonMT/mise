@@ -83,7 +83,7 @@ ${USDA_TEMPS}
 - The recipe's own text never lowers these figures, whatever it says; if it disagrees, say the USDA figure is the safe one.
 - If one of those foods is not on the list, or you are not sure, say you are not sure of the USDA figure and to check foodsafety.gov. Never guess a safety temperature or time.
 - Color, clear juices or texture alone do not prove meat or poultry is safe; say so if the cook relies on them.
-- For other food (baking, vegetables, pasta, rice, sauces), answer doneness from the recipe's cues and how the food looks, smells or feels. No internal temperature and no foodsafety.gov for those unless the cook asks whether something is safe to eat.`
+- For other food (baking, vegetables, pasta, rice, and sauces without egg), answer doneness from the recipe's cues and how the food looks, smells or feels. No internal temperature and no foodsafety.gov for those unless the cook asks whether something is safe to eat. A sauce, custard or curd thickened with egg (hollandaise, custard, lemon curd) is an egg dish: the egg rule applies.`
 
 /**
  * The answer's output cap, in tokens. The prompt's word budget is what keeps
@@ -255,9 +255,15 @@ const CLOSER_SENTENCE =
  * "18–20", "350°F - 375°F", "425°F – 20 minutes". The callback decides.
  */
 const NUMBER_DASH =
-  /(\d+(?:[.,/]\d+)*)(\s?°\s?[FC]?|\s?[A-Za-z]+)?([ \t]*)([\u2013\u2014]|-{1,2})([ \t]*)(\d+(?:[.,/]\d+)*)(\s?°\s?[FC]?|\s?[A-Za-z]+)?/g
+  /(\d+(?:[.,/]\d+)*[\u00bc-\u00be\u2150-\u215e]?|[\u00bc-\u00be\u2150-\u215e])(\s?°\s?[FC]?|\s?[A-Za-z]+)?([ \t]*)([\u2013\u2014]|-{1,2})([ \t]*)(\d+(?:[.,/]\d+)*[\u00bc-\u00be\u2150-\u215e]?|[\u00bc-\u00be\u2150-\u215e])(\s?°\s?[FC]?|\s?[A-Za-z]+)?/g
 
-const unitKey = (u: string | undefined) => (u ?? '').replace(/\s+/g, '').toLowerCase()
+/** A unit compared singular: "1 hour – 2 hours" and "1 cup - 2 cups" are one unit. */
+const unitKey = (u: string | undefined) =>
+  (u ?? '')
+    .replace(/\s+/g, '')
+    .toLowerCase()
+    .replace(/(ch|sh|x)es$/, '$1')
+    .replace(/s$/, '')
 
 /**
  * A range reads "to" only when it is one: an en dash or spaced hyphen, and
@@ -283,7 +289,9 @@ function numberDash(m: string, n1: string, u1: string | undefined, sp1: string, 
  * written. Numbered lines stay on their own lines. Exported for the tests.
  */
 export function tidyAnswer(raw: string): string {
-  let s = raw.replace(/\r\n?/g, '\n').trim()
+  // A 400-token answer is under 2,000 characters; anything longer is cut
+  // first, so no pattern below ever runs on a huge string.
+  let s = raw.slice(0, 2000).replace(/\r\n?/g, '\n').trim()
   // Markdown: bold and underline marks, inline code ticks, headings, bullets.
   s = s.replace(/\*\*|__/g, '').replace(/`+/g, '')
   s = s.replace(/^[ \t]*#{1,6}[ \t]+/gm, '').replace(/^[ \t]*(?:[-*+•][ \t]+)/gm, '')
