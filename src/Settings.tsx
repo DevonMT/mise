@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { readAllWithTimeout } from './db'
 import { estimateStorePrices, priceableKeys } from './catalog'
-import { downloadBackup, importAll } from './backup'
+import { downloadBackup, importAll, restoredText } from './backup'
 import { Icon } from './Icon'
 import { EDITION, useAiEnabled } from './edition'
 import { readSetting } from './prefs'
@@ -116,8 +116,8 @@ export function SettingsView() {
     const file = e.target.files?.[0]
     if (!file) return
     try {
-      const n = await importAll(await file.text())
-      setDataMsg(`Restored ${n.items} items, ${n.recipes} recipes, and ${n.lists} lists.`)
+      setDataMsg('Restoring…')
+      setDataMsg(restoredText(await importAll(await file.text())))
       await loadCounts()
     } catch (err) {
       setDataMsg(err instanceof Error ? err.message : String(err))
