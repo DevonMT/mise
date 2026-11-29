@@ -413,3 +413,59 @@ test('#724: a tab that never lets go of the lock stops this tab’s sync for a m
     Object.defineProperty(globalThis, 'navigator', { configurable: true, value: nav })
   }
 })
+
+test('Fable 5: the silent bind forgets the last account’s list keys', async () => {
+  await reset()
+  await lists.ensureSeed()
+  store.set('mise.sync.account', 'alice')
+  store.set('mise.aisleOrder', 'alice’s aisles')
+  store.set('mise.sync.folded', '{"x":"default:list"}')
+  store.set('mise.store', 'Alice’s Kroger')
+  signedIn = 'bob'
+  assert.equal((await sync.sync()).ok, true)
+  assert.equal(account.boundAccount(), 'bob')
+  for (const k of ['mise.aisleOrder', 'mise.sync.folded', 'mise.store']) assert.equal(store.get(k), undefined, k)
+})
+
+test('Fable 5: an answer that comes back after another tab rebound the device is dropped', async () => {
+  await reset()
+  signedIn = 'alice'
+  const id = await lists.ensureSeed()
+  await addItem(id, 'milk')
+  assert.equal((await sync.sync()).ok, true)
+  // Alice's account gains tea elsewhere; meanwhile another tab keeps this device as Bob's.
+  acct('alice').records.set('item|a-tea', { kind: 'item', uid: 'a-tea', updatedAt: Date.now(),
+    body: { listUid: 'default:list', displayName: 'tea', canonicalKey: 'tea', section: 'other', checked: false, backlog: false, createdAt: 1 } })
+  const realFetch = globalThis.fetch
+  ;(globalThis as unknown as { fetch: unknown }).fetch = async (url: string, init?: RequestInit) => {
+    const res = await realFetch(url, init)
+    if (String(url).endsWith('/state')) store.set('mise.sync.account', 'bob')
+    return res
+  }
+  try {
+    const r = await sync.sync()
+    assert.equal(r.ok, false)
+    assert.ok(!(await localNames()).includes('tea'), 'nothing of Alice’s merged into Bob’s device')
+    assert.equal(account.boundAccount(), 'bob')
+  } finally {
+    ;(globalThis as unknown as { fetch: unknown }).fetch = realFetch
+  }
+})
+
+test('Fable 5: a first sync never overwrites a binding another tab made meanwhile', async () => {
+  await reset()
+  signedIn = 'alice'
+  await lists.ensureSeed()
+  const realFetch = globalThis.fetch
+  ;(globalThis as unknown as { fetch: unknown }).fetch = async (url: string, init?: RequestInit) => {
+    const res = await realFetch(url, init)
+    if (String(url).endsWith('/state')) store.set('mise.sync.account', 'bob')
+    return res
+  }
+  try {
+    assert.equal((await sync.sync()).ok, false)
+    assert.equal(account.boundAccount(), 'bob')
+  } finally {
+    ;(globalThis as unknown as { fetch: unknown }).fetch = realFetch
+  }
+})

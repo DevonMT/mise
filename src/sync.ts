@@ -42,7 +42,7 @@ import { hydrateSettings } from './prefs'
 import { filePending } from './list'
 import { asForwarding, foldLegacyLists, rememberFolded } from './fold'
 import { foldTwinSubLists, retireBacklog } from './retire'
-import { bindAccount, boundAccount } from './account'
+import { bindAccount, boundAccount, forgetListKeys } from './account'
 import { mergeDuplicates, mergeSameRow, sameRow } from './catalogMerge'
 
 /**
@@ -1002,6 +1002,9 @@ async function exchange(signal: AbortSignal, retried = false): Promise<SyncResul
     if (typeof body?.account === 'string' && body.account) {
       // Nothing here to ask about: take the signed-in account's lists.
       if (!retried && (await nothingToLose())) {
+        // The last account's aisle order, folded lists, store and area go
+        // with it (Fable, #1062).
+        forgetListKeys()
         bindAccount(body.account)
         refused = null
         return exchange(signal, true)
@@ -1035,8 +1038,16 @@ async function exchange(signal: AbortSignal, retried = false): Promise<SyncResul
     // The push has landed by now; at least this device takes nothing back.
     if (bound && state.account !== bound) return mismatch(state.account, bound)
     // The first sync that learns the account binds to it: a device that only
-    // ever ran signed out, or one that synced before this shipped.
-    if (!bound) bindAccount(state.account)
+    // ever ran signed out, or one that synced before this shipped. Read again:
+    // another tab may have bound it while this request was out.
+    if (!bound && !boundAccount()) bindAccount(state.account)
+  }
+  // Another tab cleared or kept since this request went out (a tab can wait
+  // out the lock, acrossTabs): this answer is for a binding that is gone, and
+  // merging it would put the last account's rows back (Fable, #1062).
+  const expected = bound ?? (typeof state.account === 'string' && state.account ? state.account : null)
+  if (boundAccount() !== expected) {
+    return { ok: false, reason: 'error', message: 'Sync didn’t go through. Try again.' }
   }
 
   // The tier rides home on every sync, so a change made in admin applies here

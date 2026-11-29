@@ -56,6 +56,22 @@ const DATA_KEYS = [
 ]
 
 /**
+ * Drop the per-device keys that describe the last account's lists (DATA_KEYS):
+ * for clearThisDevice, and for sync's silent bind of a device with nothing on
+ * it (#724), which would otherwise keep that account's aisle order, folded
+ * lists and store.
+ */
+export function forgetListKeys(): void {
+  for (const k of DATA_KEYS) {
+    try {
+      localStorage.removeItem(k)
+    } catch {
+      /* storage blocked: nothing there to clear */
+    }
+  }
+}
+
+/**
  * Forget every list, item, recipe and setting on this device, then bind it to
  * `account`. Nothing goes to any server: the rows are cleared without
  * tombstones (keepingStamps), because a tombstone here would delete them from
@@ -69,13 +85,7 @@ export function clearThisDevice(account: string): Promise<void> {
     await keepingStamps(tables, async () => {
       for (const t of tables) await t.clear()
     })
-    for (const k of DATA_KEYS) {
-      try {
-        localStorage.removeItem(k)
-      } catch {
-        /* storage blocked: nothing there to clear */
-      }
-    }
+    forgetListKeys()
     bindAccount(account)
   })
 }
