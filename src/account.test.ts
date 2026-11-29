@@ -280,11 +280,13 @@ test('#724: while refused, sync asks /health instead of sending the other accoun
   await aliceThenBob()
   assert.equal(!(await sync.sync()).ok, true)
   const posts = statePosts
+  const asked = healthAsked
   for (let i = 0; i < 3; i++) {
     const r = await sync.sync()
     assert.equal(!r.ok && r.reason, 'account')
   }
   assert.equal(statePosts, posts, 'nothing posted while Bob is still signed in')
+  assert.equal(healthAsked, asked + 3, 'asked who is signed in instead')
   signedIn = 'alice' // Alice signs back in: the lists go again
   assert.equal((await sync.sync()).ok, true)
   assert.equal(statePosts, posts + 1)
