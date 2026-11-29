@@ -108,3 +108,23 @@ test('deleting a row again after an Undo raises its tombstone, and sends it', as
   assert.ok(lastSent().includes(row.uid!), 'and it goes, though the older one was held')
   assert.ok(!server.records.has(`item|${row.uid}`), 'gone on the server too')
 })
+
+test('an Undo of a delete on a row stamped ahead beats its own delete, here and on the server (Fable 1)', async () => {
+  const listId = await lists.ensureSeed()
+  const ahead = Date.now() + 30_000 // another device's clock runs 30s fast
+  const id = await sync.keepingStamps([db.items], () => db.items.add({
+    uid: 'ahead-milk', listId, displayName: 'milk', canonicalKey: 'milk', section: 'dairy',
+    checked: false, backlog: false, createdAt: 1, updatedAt: ahead,
+  }))
+  assert.equal((await sync.sync()).ok, true)
+  const snapshot = (await db.items.get(id))!
+  await db.items.delete(id)
+  await settle()
+  await db.items.bulkAdd([snapshot]) // Undo: the row as it was, same id and stamp
+  const tomb = (await db.tombstones.where('[kind+uid]').equals(['item', 'ahead-milk']).first())!
+  const back = (await db.items.get(id))!
+  assert.ok(back.updatedAt! > tomb.deletedAt, 'newer than its own delete')
+  assert.equal((await sync.sync()).ok, true)
+  assert.ok(await db.items.get(id), 'still here after the sync')
+  assert.ok(server.records.has('item|ahead-milk'), 'and on the server')
+})

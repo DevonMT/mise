@@ -197,6 +197,16 @@ function touched(): void {
 // Stamping
 // ---------------------------------------------------------------------------
 
+/**
+ * Each row this page deleted, `kind|uid` -> the delete's stamp. An Undo puts
+ * the row back with the stamp it had, and the delete was stamped one past
+ * that (stampAfter), so on a row stamped ahead of this clock the put-back row
+ * came out equal to its own delete, which wins a tie on the server and in
+ * applyRemote: the item vanished again (Fable, #1062). The creating hook
+ * stamps past this too. In memory: an Undo happens on the page that deleted.
+ */
+const deletedHere = new Map<string, number>()
+
 for (const { kind, table } of TABLES) {
   table.hook('creating', (_pk, obj, tx) => {
     if (fromRemote(tx)) return
@@ -214,8 +224,9 @@ for (const { kind, table } of TABLES) {
     }
     if (!obj.uid) obj.uid = newUid()
     // A row put back with its old stamp (an Undo, a restore) still counts as
-    // newer than the version it carries.
-    obj.updatedAt = stampAfter(obj.updatedAt)
+    // newer than the version it carries, and than its own delete.
+    const gone = deletedHere.get(`${kind}|${obj.uid}`) ?? 0
+    obj.updatedAt = stampAfter(Math.max(Number(obj.updatedAt) || 0, gone))
     touched()
   })
 
@@ -239,6 +250,7 @@ for (const { kind, table } of TABLES) {
     if (typeof uid !== 'string' || !uid) return
     // Taken now, from the row as it was: a delete must beat the row it deletes.
     const deletedAt = stampAfter((obj as AnyRow).updatedAt)
+    deletedHere.set(`${kind}|${uid}`, Math.max(deletedHere.get(`${kind}|${uid}`) ?? 0, deletedAt))
     // Only once the delete has actually committed. Writing the tombstone here
     // rather than immediately means an aborted transaction cannot leave behind
     // a record of a deletion that did not happen — which would delete the row
