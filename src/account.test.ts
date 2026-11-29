@@ -41,11 +41,14 @@ const key = (x: { kind: string; uid: string }) => `${x.kind}|${x.uid}`
 let signedIn: string | null = 'alice'
 /** Whether the platform knows about #278 (names the account, refuses). */
 let platformNamesAccount = true
+let statePosts = 0
+let healthAsked = 0
 
 ;(globalThis as unknown as { fetch: unknown }).fetch = async (url: string, init?: RequestInit) => {
   const u = String(url)
   if (!signedIn) return new Response('{}', { status: 401 })
   if (u.endsWith('/state')) {
+    statePosts++
     const body = JSON.parse(String(init!.body)) as { records: Rec[]; tombstones: Tomb[]; account?: string }
     if (platformNamesAccount && body.account != null && body.account !== signedIn) {
       return new Response(JSON.stringify({ error: 'account mismatch', account: signedIn }), { status: 409 })
@@ -77,7 +80,10 @@ let platformNamesAccount = true
     }))
   }
   if (u.endsWith('/shares')) return new Response(JSON.stringify({ shares: [] }))
-  if (u.endsWith('/health')) return new Response(JSON.stringify({ variant: null }))
+  if (u.endsWith('/health')) {
+    healthAsked++
+    return new Response(JSON.stringify({ variant: null, ...(platformNamesAccount ? { account: signedIn } : {}) }))
+  }
   return new Response('{}', { status: 404 })
 }
 
@@ -222,10 +228,14 @@ test('#278: clearing waits out a sync in flight, so none of its rows survive the
   assert.equal((await running).ok, true)
   await clearing
   assert.equal(account.boundAccount(), 'bob')
+  // The clear left nothing behind, so the push that follows had nothing of
+  // Alice's to carry into Bob's account. Alice is the one signed in, and an
+  // empty device has nothing to ask about (#724): it takes her lists.
   const r = await asked
-  assert.equal(!r.ok && r.reason, 'account', 'Alice is signed in, the device is now Bob’s: asked again')
-  assert.deepEqual(await localNames(), [], 'nothing of Alice’s left to push')
-  assert.deepEqual(names('bob'), ['beer'])
+  assert.equal(r.ok, true)
+  assert.equal(account.boundAccount(), 'alice')
+  assert.deepEqual(names('bob'), ['beer'], 'Bob’s account untouched')
+  assert.deepEqual(await localNames(), ['milk', 'tampons'], 'Alice’s own lists, from her account')
 })
 
 test('#278: clearing also drops the old theme pick, so it never becomes a row in the new account', async () => {
@@ -264,4 +274,83 @@ test('#278: clearing drops every synced key, the area too', async () => {
   for (const k of ['mise.store', 'mise.area', 'mise.aisles', 'mise.refineAsked', 'mise.retire.named']) store.set(k, 'alice’s')
   await account.clearThisDevice('bob')
   for (const k of ['mise.store', 'mise.area', 'mise.aisles', 'mise.refineAsked', 'mise.retire.named']) assert.equal(store.get(k), undefined, k)
+})
+
+test('#724: while refused, sync asks /health instead of sending the other account’s lists again', async () => {
+  await aliceThenBob()
+  assert.equal(!(await sync.sync()).ok, true)
+  const posts = statePosts
+  for (let i = 0; i < 3; i++) {
+    const r = await sync.sync()
+    assert.equal(!r.ok && r.reason, 'account')
+  }
+  assert.equal(statePosts, posts, 'nothing posted while Bob is still signed in')
+  signedIn = 'alice' // Alice signs back in: the lists go again
+  assert.equal((await sync.sync()).ok, true)
+  assert.equal(statePosts, posts + 1)
+})
+
+test('#724: after a refusal, Keep still sends the lists', async () => {
+  await aliceThenBob()
+  assert.equal(!(await sync.sync()).ok, true)
+  assert.equal((await sync.keepForAccount('bob')).ok, true)
+  assert.ok(names('bob').includes('milk'))
+})
+
+test('#724: a device holding nothing but the untouched default lists binds without asking', async () => {
+  await reset()
+  await lists.ensureSeed()
+  store.set('mise.sync.account', 'alice') // bound to Alice, who had nothing here
+  signedIn = 'bob'
+  const r = await sync.sync()
+  assert.equal(r.ok, true)
+  assert.equal(account.boundAccount(), 'bob')
+  assert.deepEqual(await localNames(), ['beer'])
+})
+
+test('#724: a device with anything of its own is still asked', async () => {
+  await reset()
+  const id = await lists.ensureSeed()
+  await addItem(id, 'milk')
+  store.set('mise.sync.account', 'alice')
+  signedIn = 'bob'
+  const r = await sync.sync()
+  assert.equal(!r.ok && r.reason, 'account')
+  assert.equal(account.boundAccount(), 'alice')
+})
+
+test('#724: a sync waits for another tab holding the sync lock', async () => {
+  await aliceThenBob()
+  signedIn = 'alice'
+  // One lock manager for the browser: a clear in another tab holds it.
+  let release!: () => void
+  const held = new Promise<void>((r) => (release = r))
+  const queue: Array<() => Promise<unknown>> = []
+  let busy = false
+  const pump = async () => {
+    if (busy) return
+    busy = true
+    while (queue.length) await queue.shift()!()
+    busy = false
+  }
+  const locks = {
+    request: (_name: string, fn: () => Promise<unknown>) => new Promise((resolve, reject) => {
+      queue.push(() => fn().then(resolve, reject))
+      void pump()
+    }),
+  }
+  const nav = globalThis.navigator
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { onLine: true, locks } })
+  try {
+    void locks.request('mise.sync', () => held) // the other tab
+    const posts = statePosts
+    const r = sync.sync()
+    await new Promise((res) => setTimeout(res, 20))
+    assert.equal(statePosts, posts, 'nothing sent while the other tab holds the lock')
+    release()
+    assert.equal((await r).ok, true)
+    assert.equal(statePosts, posts + 1)
+  } finally {
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: nav })
+  }
 })

@@ -784,10 +784,25 @@ export function sync(): Promise<SyncResult> {
     })
     return queued
   }
-  inflight = syncOnce().finally(() => {
+  inflight = acrossTabs(syncOnce).finally(() => {
     inflight = null
   })
   return inflight
+}
+
+/**
+ * One sync or clear at a time across every tab of this browser (#724). The
+ * single flight above is per page, but tabs share one IndexedDB and one
+ * binding: a sync in one tab that read the rows before another tab cleared
+ * them, and the binding after, would push the last account's lists into the
+ * new one. A Web Lock spans the tabs; where there is none (an old browser, the
+ * tests) each tab is on its own, as before.
+ */
+const SYNC_LOCK = 'mise.sync'
+function acrossTabs<T>(fn: () => Promise<T>): Promise<T> {
+  const locks = (globalThis.navigator as { locks?: LockManager } | undefined)?.locks
+  if (typeof locks?.request !== 'function') return fn()
+  return locks.request(SYNC_LOCK, () => fn()) as Promise<T>
 }
 
 /**
@@ -799,7 +814,7 @@ export function withoutSync<T>(fn: () => Promise<T>): Promise<T> {
   const run = (async () => {
     // Not `queued`: it waits for this, and would wait forever.
     await inflight?.catch(() => undefined)
-    return fn()
+    return acrossTabs(fn)
   })()
   holding = run
   return run.finally(() => {
@@ -825,13 +840,60 @@ async function syncOnce(): Promise<SyncResult> {
   }
 }
 
-async function exchange(signal: AbortSignal): Promise<SyncResult> {
+/**
+ * The last refusal (#724): who was signed in, and what this device was bound
+ * to then. While both still hold, the lists would only be refused again, so
+ * sync asks /health who is signed in instead of sending the whole store (the
+ * other account's lists) to be refused every 20 seconds. Cleared by any good
+ * sync; a new binding (Keep, Clear) no longer matches it.
+ */
+let refused: { by: string; bound: string | null } | null = null
+
+/** Who /health says is signed in: an account id, null when it doesn't say
+ *  (a platform from before #278), or a failed SyncResult. */
+async function signedInAs(signal?: AbortSignal): Promise<string | null | SyncResult> {
+  let res: Response
+  try {
+    res = await fetch(`${ENDPOINT}/health`, { credentials: 'include', signal })
+  } catch {
+    return { ok: false, reason: 'offline', message: 'Mise couldn’t connect. Check your connection and try again.' }
+  }
+  if (res.status === 401) {
+    return { ok: false, reason: 'signin', message: 'Signed out. Sign in from the bar at the top, then sync again.' }
+  }
+  if (res.status === 403) {
+    return { ok: false, reason: 'forbidden', message: 'This account doesn’t have access to Mise. Request it on devondoes.dev.' }
+  }
+  if (!res.ok) return { ok: false, reason: 'error', message: `Sync didn’t go through (error ${res.status}). Try again.` }
+  const body = (await res.json().catch(() => null)) as { account?: unknown } | null
+  return typeof body?.account === 'string' && body.account ? body.account : null
+}
+
+/**
+ * True when this device holds nothing anyone could lose (#724): no rows but
+ * the seeded default lists, untouched, and no deletes to send. A refusal for
+ * such a device has nothing to ask about, so it binds to whoever is signed in.
+ * The seeded lists are stamped 0, and 1 after the "Grocery Trip" rename.
+ */
+async function nothingToLose(): Promise<boolean> {
+  for (const t of [db.items, db.recipes, db.staples, db.catalog, db.settings, db.tombstones] as unknown as Dexie.Table[]) {
+    if (await t.count()) return false
+  }
+  return (await db.lists.toArray()).every((l) => !!l.uid?.startsWith('default:') && (l.updatedAt ?? 0) <= 1)
+}
+
+async function exchange(signal: AbortSignal, retried = false): Promise<SyncResult> {
   if (!syncEnabled()) return { ok: false, reason: 'off', message: 'Sync is off.' }
   if (!navigator.onLine) {
     return { ok: false, reason: 'offline', message: 'No connection. Your lists are saved on this device.' }
   }
 
   const bound = boundAccount()
+  if (refused && refused.bound === bound) {
+    const who = await signedInAs(signal)
+    if (who !== null && typeof who !== 'string') return who
+    if (who === refused.by) return mismatch(who, bound)
+  }
   let payload: State
   try {
     payload = await localState()
@@ -856,7 +918,15 @@ async function exchange(signal: AbortSignal): Promise<SyncResult> {
 
   if (res.status === 409) {
     const body = (await res.json().catch(() => null)) as { account?: unknown } | null
-    if (typeof body?.account === 'string' && body.account) return mismatch(body.account)
+    if (typeof body?.account === 'string' && body.account) {
+      // Nothing here to ask about: take the signed-in account's lists.
+      if (!retried && (await nothingToLose())) {
+        bindAccount(body.account)
+        refused = null
+        return exchange(signal, true)
+      }
+      return mismatch(body.account, bound)
+    }
     return { ok: false, reason: 'error', message: 'Sync didn’t go through. Try again.' }
   }
 
@@ -882,7 +952,7 @@ async function exchange(signal: AbortSignal): Promise<SyncResult> {
   if (typeof state.account === 'string' && state.account) {
     // Belt and braces: a platform that names the account but did not refuse.
     // The push has landed by now; at least this device takes nothing back.
-    if (bound && state.account !== bound) return mismatch(state.account)
+    if (bound && state.account !== bound) return mismatch(state.account, bound)
     // The first sync that learns the account binds to it: a device that only
     // ever ran signed out, or one that synced before this shipped.
     if (!bound) bindAccount(state.account)
@@ -916,6 +986,7 @@ async function exchange(signal: AbortSignal): Promise<SyncResult> {
   // path in front of them has to be told.
   await hydrateSettings().catch(() => [])
   localStorage.setItem(LAST_KEY, String(Date.now()))
+  refused = null
   markInStep()
   return {
     ok: true, ...counts, sent: payload.records.length, editionChanged,
@@ -945,10 +1016,13 @@ function markInStep(): void {
   for (const w of ws) w()
 }
 
-const mismatch = (account: string): SyncResult => ({
-  ok: false, reason: 'account', account,
-  message: 'These lists belong to a different account from the one signed in, so this device isn’t syncing.',
-})
+function mismatch(account: string, bound: string | null): SyncResult {
+  refused = { by: account, bound }
+  return {
+    ok: false, reason: 'account', account,
+    message: 'These lists belong to a different account from the one signed in, so this device isn’t syncing.',
+  }
+}
 
 /**
  * "Keep them as this account's": the one way lists cross accounts, and only
