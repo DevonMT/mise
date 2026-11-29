@@ -336,7 +336,8 @@ test('#724: a sync waits for another tab holding the sync lock', async () => {
     busy = false
   }
   const locks = {
-    request: (_name: string, fn: () => Promise<unknown>) => new Promise((resolve, reject) => {
+    request: (_name: string, a: unknown, b?: () => Promise<unknown>) => new Promise((resolve, reject) => {
+      const fn = (b ?? a) as () => Promise<unknown>
       queue.push(() => fn().then(resolve, reject))
       void pump()
     }),
@@ -385,4 +386,30 @@ test('#725: the inbox shows only when the signed-in account is the one these lis
   assert.equal(await sync.inboxIsMine(), true, 'an unbound device binds to whoever syncs next')
   signedIn = null
   assert.equal(await sync.inboxIsMine(), false)
+})
+
+test('#724: a tab that never lets go of the lock stops this tab’s sync for a minute, not for good', async (t) => {
+  await aliceThenBob()
+  signedIn = 'alice'
+  // The other tab was suspended holding the lock: its request never settles.
+  const locks = {
+    request: (_name: string, opts: { signal?: AbortSignal }) => new Promise((_resolve, reject) => {
+      opts.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))
+    }),
+  }
+  const nav = globalThis.navigator
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { onLine: true, locks } })
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  try {
+    const posts = statePosts
+    const r = sync.sync()
+    await new Promise((res) => setImmediate(res))
+    assert.equal(statePosts, posts, 'waiting for the lock')
+    t.mock.timers.tick(60_000)
+    assert.equal((await r).ok, true, 'then synced on its own')
+    assert.equal(statePosts, posts + 1)
+  } finally {
+    t.mock.timers.reset()
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: nav })
+  }
 })

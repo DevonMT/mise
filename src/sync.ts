@@ -818,10 +818,32 @@ export function sync(): Promise<SyncResult> {
  * tests) each tab is on its own, as before.
  */
 const SYNC_LOCK = 'mise.sync'
-function acrossTabs<T>(fn: () => Promise<T>): Promise<T> {
+/**
+ * How long a tab waits for the lock. A tab that holds it gives up its request
+ * after SYNC_TIMEOUT_MS, but a page the browser suspends mid-sync (a phone
+ * backgrounding a second tab) keeps holding it, and this tab would then never
+ * sync again. Past this wait it runs on its own, as every tab did before.
+ */
+const LOCK_WAIT_MS = 60_000
+async function acrossTabs<T>(fn: () => Promise<T>): Promise<T> {
   const locks = (globalThis.navigator as { locks?: LockManager } | undefined)?.locks
   if (typeof locks?.request !== 'function') return fn()
-  return locks.request(SYNC_LOCK, () => fn()) as Promise<T>
+  const wait = new AbortController()
+  // A plain timer, like SYNC_TIMEOUT_MS, so the tests' mock clock drives it.
+  const timer = setTimeout(() => wait.abort(), LOCK_WAIT_MS)
+  let ran = false
+  try {
+    return (await locks.request(SYNC_LOCK, { signal: wait.signal }, () => {
+      clearTimeout(timer)
+      ran = true
+      return fn()
+    })) as T
+  } catch (err) {
+    if (ran) throw err
+    return fn()
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
 /**
