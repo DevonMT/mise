@@ -31,8 +31,10 @@ type Rec = { kind: string; uid: string; updatedAt: number; body: Record<string, 
 type Tomb = { kind: string; uid: string; deletedAt: number }
 const server = { records: new Map<string, Rec>(), tombs: new Map<string, Tomb>() }
 const key = (x: { kind: string; uid: string }) => `${x.kind}|${x.uid}`
-/** /shares: list uids shared with this account by someone else; null = unreachable. */
-let theirLists: string[] | null = []
+/** /shares: list uids shared with this account by someone else; null = unreachable, 401 = signed out. */
+let theirLists: string[] | null | 401 = []
+/** Who /health says is signed in. */
+let signedIn = 'acct-1'
 ;(globalThis as unknown as { fetch: unknown }).fetch = async (url: string, init?: RequestInit) => {
   const u = String(url)
   if (u.endsWith('/state')) {
@@ -52,9 +54,10 @@ let theirLists: string[] | null = []
   }
   if (u.endsWith('/shares')) {
     if (theirLists === null) throw new Error('offline')
+    if (theirLists === 401) return new Response('{}', { status: 401 })
     return new Response(JSON.stringify({ shares: theirLists.map((list_uid) => ({ list_uid, mine: false })) }))
   }
-  if (u.endsWith('/health')) return new Response(JSON.stringify({ variant: null, account: 'acct-1' }))
+  if (u.endsWith('/health')) return new Response(JSON.stringify({ variant: null, account: signedIn }))
   return new Response('{}', { status: 404 })
 }
 
@@ -66,6 +69,7 @@ async function reset() {
   server.records.clear()
   server.tombs.clear()
   theirLists = []
+  signedIn = 'acct-1'
   store.delete('mise.sync.account')
   store.delete('mise.sync.enabled')
   await keepingStamps([db.lists, db.items, db.recipes, db.catalog, db.tombstones], async () => {
@@ -234,15 +238,34 @@ test('a restore leaves out lists someone else shares with you, and their items (
   assert.equal(await db.items.where('uid').equals('bo-chips').count(), 0)
 })
 
-test('a device with an account refuses a restore when it can’t ask which lists are shared', async () => {
+test('with sync on, a restore refuses when it can’t ask which lists are shared', async () => {
   await reset()
   store.set('mise.sync.account', 'acct-1')
+  store.set('mise.sync.enabled', '1')
   theirLists = null
   await assert.rejects(
     importAll(file({ lists: [{ id: 4, uid: 'x-1', name: 'Party', kind: 'grocery', createdAt: 1, updatedAt: 1 }] })),
     /check which lists are shared/,
   )
   assert.equal(await db.lists.count(), 0)
+})
+
+test('with sync off and the session expired, a bound device still restores (Fable round 2)', async () => {
+  await reset()
+  store.set('mise.sync.account', 'acct-1')
+  theirLists = 401
+  const n = await importAll(file({ lists: [{ id: 4, uid: 'x-2', name: 'Party', kind: 'grocery', createdAt: 1, updatedAt: 1 }] }))
+  assert.equal(n.lists, 1)
+})
+
+test('with sync off and someone else signed in, their shares leave nothing out', async () => {
+  await reset()
+  store.set('mise.sync.account', 'acct-1')
+  signedIn = 'acct-2' // /shares would answer for acct-2, naming acct-1's own list as theirs
+  theirLists = ['x-3']
+  const n = await importAll(file({ lists: [{ id: 4, uid: 'x-3', name: 'Party', kind: 'grocery', createdAt: 1, updatedAt: 1 }] }))
+  assert.equal(n.lists, 1)
+  assert.equal(n.skipped, 0)
 })
 
 test('the Settings line names what came back', () => {

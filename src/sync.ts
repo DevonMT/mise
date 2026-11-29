@@ -936,6 +936,15 @@ async function signedInAs(signal?: AbortSignal): Promise<string | null | SyncRes
   return typeof body?.account === 'string' && body.account ? body.account : null
 }
 
+/** Whether /health says the account signed in now is the one this device is
+ *  bound to. False when unbound, signed out, offline, or someone else. */
+export async function signedInAsBound(): Promise<boolean> {
+  if (EDITION !== 'personal') return false
+  const bound = boundAccount()
+  if (!bound) return false
+  return (await signedInAs(AbortSignal.timeout(5_000))) === bound
+}
+
 /**
  * Whether the inbox (Handoffs) is this device's to show (#725): only when the
  * signed-in account is the one these lists are bound to, or the device is

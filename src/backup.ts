@@ -1,6 +1,6 @@
 import type Dexie from 'dexie'
 import { db, isLive, newUid, type List, type SyncKind } from './db'
-import { keepingStamps, serverDeletedAt, sync, syncEnabled, withoutSync } from './sync'
+import { keepingStamps, serverDeletedAt, signedInAsBound, sync, syncEnabled, withoutSync } from './sync'
 import { boundAccount } from './account'
 import { listsSharedWithMe } from './people'
 
@@ -71,7 +71,9 @@ export interface RestoreCounts {
  *   any). When sync goes on, last-write-wins decides: an edit made since the
  *   backup still wins (Fable, #1062).
  *
- * A device with an account asks /shares first, and refuses when it can't.
+ * Lists shared with you are known from /shares: with sync on it must answer
+ * (the restore refuses otherwise); with sync off it is asked only when the
+ * bound account is the one signed in, and a failure leaves nothing out.
  */
 export async function importAll(json: string): Promise<RestoreCounts> {
   let data: Partial<Backup>
@@ -89,10 +91,17 @@ export async function importAll(json: string): Promise<RestoreCounts> {
   }
   // A device that has never had an account holds no one else's lists.
   let theirs = new Set<string>()
-  if (boundAccount()) {
+  if (live) {
+    // Just synced as the bound account, so /shares answers for it.
     const got = await listsSharedWithMe()
     if (!got) throw new Error('Restore needs to check which lists are shared with you. Check your connection and try again.')
     theirs = got
+  } else if (boundAccount() && (await signedInAsBound())) {
+    // Sync off: /shares answers for whoever is signed in, so only when that
+    // is the bound account; and never a refusal (an expired session, ended
+    // access, offline). Rows restored with sync off keep the file's stamps,
+    // so nothing is left out then (Fable round 2).
+    theirs = (await listsSharedWithMe()) ?? new Set()
   }
   // No merge may land between reading what is here and adding what is not.
   return withoutSync(() => restoreRows(data, { live, theirs }))
