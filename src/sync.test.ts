@@ -217,6 +217,40 @@ test('deleting a row leaves a tombstone carrying its uid', async () => {
   assert.ok((tomb?.deletedAt ?? 0) > 0)
 })
 
+// #1060: another device's clock runs ahead, so the row this device holds is
+// stamped in this device's future. A local edit or delete stamped with this
+// clock would be older than the row it changes, and the merge (here and on the
+// server) would put the old row back.
+test('an edit to a row stamped ahead of this clock is still newer than it', async () => {
+  const ahead = Date.now() + 3_600_000
+  const id = await db.lists.add({ name: 'Ahead', kind: 'grocery', createdAt: 1 })
+  // Put it in the state a pull from the fast device leaves it in.
+  const { keepingStamps } = await import('./sync')
+  await keepingStamps([db.lists], () => db.lists.update(id, { updatedAt: ahead }))
+  await db.lists.update(id, { name: 'Edited here' })
+  const row = await db.lists.get(id)
+  assert.ok((row?.updatedAt ?? 0) > ahead, 'the edit beats the version it edits')
+})
+
+test('a row re-added with an old stamp from ahead is stamped past it', async () => {
+  const ahead = Date.now() + 3_600_000
+  const id = await db.lists.add({ name: 'Re-add', kind: 'grocery', createdAt: 1, updatedAt: ahead, uid: `re-${Math.random()}` })
+  const row = await db.lists.get(id)
+  assert.ok((row?.updatedAt ?? 0) > ahead)
+})
+
+test('a delete of a row stamped ahead of this clock leaves a tombstone past it', async () => {
+  const ahead = Date.now() + 3_600_000
+  const id = await db.lists.add({ name: 'Doomed ahead', kind: 'grocery', createdAt: 1 })
+  const { keepingStamps } = await import('./sync')
+  await keepingStamps([db.lists], () => db.lists.update(id, { updatedAt: ahead }))
+  const uid = (await db.lists.get(id))!.uid!
+  await db.lists.delete(id)
+  await new Promise((r) => setTimeout(r, 30))
+  const tomb = await db.tombstones.filter((t) => t.uid === uid).first()
+  assert.ok((tomb?.deletedAt ?? 0) > ahead, 'the delete beats the row it deletes')
+})
+
 test('a bulk write stamps every row', async () => {
   // bulkAdd is the path an import and a recipe-to-list both take, and it is
   // the one most likely to slip past a per-call-site scheme.

@@ -168,6 +168,19 @@ export function keepingStamps<T>(
 const stampsOwn = (tx: unknown) => inTx(ownStamps, tx)
 
 /**
+ * The stamp for a change to a row last stamped `prev`: now, or one past `prev`
+ * when that is later (#1060). Stamps are device clocks, and a row pulled from
+ * a device whose clock runs ahead carries a time in this device's future.
+ * Stamped with this clock, an edit or delete made here would be older than the
+ * row it changes, and every merge would put the old row back. Same rule as
+ * `later` in learnedSizes.ts.
+ */
+export function stampAfter(prev: unknown): number {
+  const now = Date.now()
+  return typeof prev === 'number' && Number.isFinite(prev) && prev >= now ? prev + 1 : now
+}
+
+/**
  * Set by startAutoSync while the app is running. The hooks call it on every
  * local write so a change is pushed within a couple of seconds rather than
  * waiting for the next time you open the app.
@@ -200,7 +213,9 @@ for (const { kind, table } of TABLES) {
       return
     }
     if (!obj.uid) obj.uid = newUid()
-    obj.updatedAt = Date.now()
+    // A row put back with its old stamp (an Undo, a restore) still counts as
+    // newer than the version it carries.
+    obj.updatedAt = stampAfter(obj.updatedAt)
     touched()
   })
 
@@ -210,7 +225,8 @@ for (const { kind, table } of TABLES) {
     if (stampsOwn(tx)) return
     // Returning a patch merges it into the update Dexie is already doing, so
     // this costs no extra write.
-    return obj.uid ? { updatedAt: Date.now() } : { uid: newUid(), updatedAt: Date.now() }
+    const updatedAt = stampAfter(obj.updatedAt)
+    return obj.uid ? { updatedAt } : { uid: newUid(), updatedAt }
   })
 
   table.hook('deleting', function (_pk, obj, tx) {
@@ -221,6 +237,8 @@ for (const { kind, table } of TABLES) {
     }
     const uid = (obj as AnyRow | undefined)?.uid
     if (typeof uid !== 'string' || !uid) return
+    // Taken now, from the row as it was: a delete must beat the row it deletes.
+    const deletedAt = stampAfter((obj as AnyRow).updatedAt)
     // Only once the delete has actually committed. Writing the tombstone here
     // rather than immediately means an aborted transaction cannot leave behind
     // a record of a deletion that did not happen — which would delete the row
@@ -230,7 +248,7 @@ for (const { kind, table } of TABLES) {
       // A new transaction, because the one being committed is scoped to this
       // table alone and cannot touch `tombstones`.
       void Dexie.ignoreTransaction(() =>
-        db.tombstones.put({ kind, uid, deletedAt: Date.now() }),
+        db.tombstones.put({ kind, uid, deletedAt }),
       ).catch(() => {
         /* The row is gone locally either way; worst case it returns on the
            next pull and is deleted again. Never break a delete over this. */
