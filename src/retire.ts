@@ -1,7 +1,7 @@
 import { db, isLive, newUid, type List } from './db'
-import { DEFAULT_LIST_NAME, DEFAULT_LIST_UID } from './lists'
+import { DEFAULT_LIST_NAME, DEFAULT_LIST_UID, readActiveId, writeActiveId } from './lists'
 import { subListRoot } from './move'
-import { knownShared, sharedNow } from './fold'
+import { knownShared, movedName, rememberFolded, sharedNow } from './fold'
 import { boundAccount } from './account'
 import { isApplyingRemote, keepingStamps, syncEnabled } from './sync'
 
@@ -191,4 +191,89 @@ export async function retireBacklog(): Promise<{ renamed: boolean; moved: number
     return n
   })
   return { renamed, moved }
+}
+
+/** The names retiring gives a sub-list, lower-cased. Only these fold as twins. */
+const RETIRED_NAMES = new Set([...Object.values(PARKED_NAME), FALLBACK_NAME].map((n) => lower(n!)))
+
+/**
+ * Two sub-lists of one retired name under one list (#1043): what rule 3 still
+ * allows when two devices race (a hand-made "Next Time" here not yet pushed
+ * while another device retires, or each picks a different free derived uid).
+ * Both show, and rows split between them.
+ *
+ * After a sync, on the agreed state, each such set folds into one: the list
+ * at the derived uid when it is one of them, else the smallest uid, the same
+ * choice rule 3 makes, so every device picks the same one. The others become
+ * forwarding addresses like a folded legacy list (fold.ts): marked
+ * `foldedInto`, renamed "... (moved)", hidden, never deleted, and their rows
+ * move across. A row an older build or an offline phone adds to one later is
+ * moved on by fold.ts's forwarding pass at the next sync. Every write is one
+ * past its own version (rule 1), so two devices folding the same set write
+ * the same rows, and a real edit made since still wins.
+ *
+ * Only on a device with an account and sync on (rule 4's reasons), and never
+ * when the parent or any of the set is shared.
+ */
+export async function foldTwinSubLists(): Promise<number> {
+  if (isApplyingRemote()) return 0
+  const account = boundAccount()
+  if (!account || !syncEnabled()) return 0
+
+  const twins = (all: List[]) => {
+    const groups = new Map<string, List[]>()
+    for (const l of all) {
+      if (!l.uid || !l.parentUid || l.id == null || !isLive(l) || !RETIRED_NAMES.has(lower(l.name))) continue
+      const parent = all.find((p) => p.uid === l.parentUid)
+      if (!parent || !isLive(parent) || parent.parentUid || parent.kind !== l.kind) continue
+      const k = `${l.parentUid}\n${lower(l.name)}`
+      groups.set(k, [...(groups.get(k) ?? []), l])
+    }
+    return [...groups.values()].filter((g) => g.length > 1)
+  }
+  const blocked = (g: List[], isShared: (uid: string) => boolean) =>
+    isShared(g[0].parentUid!) || g.some((l) => isShared(l.uid!))
+
+  // A cheap look first: almost every sync has none.
+  const found = twins(await db.lists.toArray())
+  if (!found.some((g) => !blocked(g, knownShared))) return 0
+  const shared = await sharedNow()
+  if (!shared) return 0
+  if (isApplyingRemote()) return 0
+
+  // The keeper of each set, worked out before the write (hashing awaits).
+  const keeperOf = new Map<string, string>()
+  for (const g of found) {
+    if (blocked(g, (u) => shared.has(u))) continue
+    const derived = await retiredUid(account, g[0].parentUid!, g[0].name)
+    const keeper = g.some((l) => l.uid === derived) ? derived : g.map((l) => l.uid!).sort()[0]
+    keeperOf.set(`${g[0].parentUid}\n${lower(g[0].name)}`, keeper)
+  }
+  if (!keeperOf.size) return 0
+
+  const moveActive: Array<[number, number]> = []
+  const folded = await keepingStamps([db.lists, db.items], async () => {
+    let n = 0
+    // Read again inside: a merge or a tap may have changed them since.
+    for (const g of twins(await db.lists.toArray())) {
+      const uid = keeperOf.get(`${g[0].parentUid}\n${lower(g[0].name)}`)
+      const keeper = g.find((l) => l.uid === uid)
+      if (!keeper || keeper.id == null) continue
+      for (const l of g) {
+        if (l === keeper || l.id == null) continue
+        await db.lists.put({ ...l, name: movedName(l.name), foldedInto: keeper.uid, updatedAt: (l.updatedAt ?? 0) + 1 })
+        rememberFolded([{ ...l, foldedInto: keeper.uid }])
+        for (const it of await db.items.where('listId').equals(l.id).toArray()) {
+          await db.items.put({ ...it, listId: keeper.id, updatedAt: (it.updatedAt ?? 0) + 1 })
+        }
+        moveActive.push([l.id, keeper.id])
+        n++
+      }
+    }
+    return n
+  })
+  // After the commit: the app must not open on a hidden list.
+  const active = readActiveId()
+  for (const [from, to] of moveActive) if (active === from) writeActiveId(to)
+  return folded
 }

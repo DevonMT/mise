@@ -147,3 +147,70 @@ test('two devices with the same parked row sync to one Next Time at the derived 
     assert.equal((await db.lists.toArray()).filter((l) => l.name === 'Next Time').length, 1)
   }
 })
+
+test('two Next Time sub-lists under one list fold into one, the same way on both devices (#1043)', async () => {
+  store.set('mise.sync.enabled', '1')
+  store.set('mise.sync.account', 'acct-1')
+  const derived = await retiredUid('acct-1', 'default:list', 'Next Time')
+  const main = (await db.lists.where('uid').equals('default:list').first())!
+  // The race: one device made "Next Time" by hand, another retired into the derived uid.
+  for (const [uid, item] of [['hand-made', 'rice'], [derived, 'beans']] as const) {
+    if (!(await db.lists.where('uid').equals(uid).count())) {
+      await db.lists.add({ uid, name: 'Next Time', kind: 'grocery', parentUid: 'default:list', createdAt: 1 })
+    }
+    const l = (await db.lists.where('uid').equals(uid).first())!
+    await db.items.add({ listId: l.id!, displayName: item, canonicalKey: item, section: 'pantry', checked: false, backlog: false, createdAt: 1 })
+  }
+  assert.ok(main)
+  const start = await snapshot()
+
+  assert.equal((await sync.sync()).ok, true)
+  const d1 = await snapshot()
+  await become(start)
+  assert.equal((await sync.sync()).ok, true)
+  const d2 = await snapshot()
+  await become(d1)
+  assert.equal((await sync.sync()).ok, true)
+
+  const hand = server.records.get('list|hand-made')!
+  assert.equal(hand.body.foldedInto, derived, 'kept as a forwarding address, not deleted')
+  assert.equal(hand.body.name, 'Next Time (moved)')
+  const onServer = (name: string) => [...server.records.values()].find((r) => r.kind === 'item' && r.body.displayName === name)
+  assert.equal(onServer('rice')?.body.listUid, derived)
+  assert.equal(onServer('beans')?.body.listUid, derived)
+  // The two devices wrote the same rows: nothing left to change on either.
+  for (const d of [d1, d2]) {
+    await become(d)
+    await sync.sync()
+    const live = (await db.lists.toArray()).filter((l) => l.name === 'Next Time' && !l.foldedInto)
+    assert.deepEqual(live.map((l) => l.uid), [derived])
+  }
+
+  // An older build that still shows the hand-made list adds to it later.
+  postState({
+    records: [{ kind: 'item', uid: 'late-1', updatedAt: Date.now(), body: {
+      listUid: 'hand-made', displayName: 'lentils', canonicalKey: 'lentil', section: 'pantry',
+      checked: false, backlog: false, createdAt: 1 } }],
+    tombstones: [],
+  })
+  await sync.sync()
+  await sync.sync()
+  assert.equal(onServer('lentils')?.body.listUid, derived, 'a late row is moved on')
+})
+
+test('twin sub-lists under a shared list stay as they are (#1043)', async () => {
+  store.set('mise.sync.enabled', '1')
+  store.set('mise.sync.account', 'acct-1')
+  await db.lists.add({ uid: 'costco', name: 'Costco', kind: 'grocery', createdAt: 1 })
+  await db.lists.add({ uid: 'nt-a', name: 'Next Time', kind: 'grocery', parentUid: 'costco', createdAt: 1 })
+  await db.lists.add({ uid: 'nt-b', name: 'Next Time', kind: 'grocery', parentUid: 'costco', createdAt: 1 })
+  shared = ['costco']
+  try {
+    assert.equal((await sync.sync()).ok, true)
+    const under = (await db.lists.toArray()).filter((l) => l.parentUid === 'costco')
+    assert.deepEqual(under.map((l) => [l.uid, l.foldedInto ?? null]).sort(), [['nt-a', null], ['nt-b', null]])
+  } finally {
+    shared = []
+    fold.forgetShares()
+  }
+})
