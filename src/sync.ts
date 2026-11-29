@@ -380,6 +380,7 @@ export async function applyRemote(
     // Tombstones first, so a row that was deleted elsewhere does not briefly
     // reappear and then vanish.
     const tombByKind = new Map<Kind, Map<string, number>>()
+    lastDeletes = new Map(state.tombstones.map((t) => [`${t.kind}|${t.uid}`, t.deletedAt]))
     for (const t of state.tombstones) {
       if (isSingleton(t.uid)) continue
       if (!tombByKind.has(t.kind)) tombByKind.set(t.kind, new Map())
@@ -540,6 +541,19 @@ export async function applyRemote(
   if (restored) touched()
 
   return { added, updated, removed, failed }
+}
+
+/** The deletes the server's last answer carried, `kind|uid` -> deletedAt. */
+let lastDeletes = new Map<string, number>()
+
+/**
+ * When the server last said `uid` was deleted, as of this page's last good
+ * sync. A device that never held a row keeps no tombstone for it, so a
+ * restore asks here too (backup.ts): a delete stamped by a device whose clock
+ * runs ahead would otherwise beat the row it brings back.
+ */
+export function serverDeletedAt(kind: Kind, uid: string): number | undefined {
+  return lastDeletes.get(`${kind}|${uid}`)
 }
 
 /**

@@ -28,7 +28,7 @@ Object.defineProperty(globalThis, 'navigator', { configurable: true, value: nav 
 
 const { db } = await import('./db')
 const { importAll, restoredText } = await import('./backup')
-const { keepingStamps } = await import('./sync')
+const { keepingStamps, applyRemote } = await import('./sync')
 
 async function reset() {
   await keepingStamps([db.lists, db.items, db.recipes, db.catalog, db.tombstones], async () => {
@@ -82,6 +82,21 @@ test('a row deleted since the backup comes back, stamped past its delete', async
   assert.equal(rice?.listId, listId)
   assert.ok((rice?.updatedAt ?? 0) > ahead, 'beats the delete on every device')
   assert.equal(await db.tombstones.where('[kind+uid]').equals(['item', 'gone-1']).count(), 0)
+})
+
+test('a row the server deleted with a clock ahead comes back past that delete', async () => {
+  await reset()
+  const ahead = Date.now() + 3_600_000
+  const listId = await db.lists.add({ uid: 'l-9', name: 'Costco', kind: 'grocery', createdAt: 1 })
+  // This device never held the row, so only the server's answer knows the delete.
+  await applyRemote({ records: [], tombstones: [{ kind: 'item', uid: 'srv-1', deletedAt: ahead }] })
+  await importAll(file({
+    lists: [{ id: 3, uid: 'l-9', name: 'Costco', kind: 'grocery', createdAt: 1, updatedAt: 1 }],
+    items: [{ id: 9, uid: 'srv-1', listId: 3, displayName: 'Oats', canonicalKey: 'oat', section: 'pantry', checked: false, backlog: false, createdAt: 1, updatedAt: 20 }],
+  }))
+  const oats = await db.items.where('uid').equals('srv-1').first()
+  assert.equal(oats?.listId, listId)
+  assert.ok((oats?.updatedAt ?? 0) > ahead)
 })
 
 test('a list missing here comes back with its items', async () => {

@@ -1,6 +1,6 @@
 import type Dexie from 'dexie'
 import { db, isLive, type List, type SyncKind } from './db'
-import { sync, syncEnabled, withoutSync } from './sync'
+import { serverDeletedAt, sync, syncEnabled, withoutSync } from './sync'
 
 /**
  * Local backup. Mise stores everything in on-device IndexedDB, so with sync
@@ -50,7 +50,8 @@ export interface RestoreCounts {
  * Rows are matched by uid, never by the local id the file carries: that id is
  * a counter on the device that made the backup, and on any other device it
  * names an unrelated row (the old bulkPut overwrote those). A row brought back
- * is stamped now, and past any delete this device knows of, so it stays back
+ * is stamped now, and past any delete this device or the server's last answer
+ * knows of, so it stays back
  * on every device. A row that is here keeps its own stamp, so an older copy in
  * the file never overwrites a newer edit: a backup from before recipe methods
  * used to replace each recipe with a fresh stamp and wipe its methods
@@ -98,7 +99,8 @@ async function restoreRows(data: Partial<Backup>): Promise<RestoreCounts> {
       const { id: _id, ...body } = row
       const uid = str(row.uid)
       const tomb = uid ? tombs.get(`${kind}|${uid}`) : undefined
-      const floor = Math.max(Number(row.updatedAt) || 0, tomb?.deletedAt ?? 0)
+      const theirs = uid ? serverDeletedAt(kind, uid) : undefined
+      const floor = Math.max(Number(row.updatedAt) || 0, tomb?.deletedAt ?? 0, theirs ?? 0)
       const id = await table.add({ ...body, ...extra, updatedAt: floor || undefined })
       // Back now, so the delete is no longer this device's to send.
       if (tomb?.id != null) await db.tombstones.delete(tomb.id)
