@@ -246,9 +246,11 @@ for (const { kind, table } of TABLES) {
     this.onsuccess = () => {
       touched()
       // A new transaction, because the one being committed is scoped to this
-      // table alone and cannot touch `tombstones`.
+      // table alone and cannot touch `tombstones`. Raised, not put: the uid
+      // is unique there, so a second delete of a row put back (an Undo) used
+      // to fail here and leave the older delete, which the row then beat.
       void Dexie.ignoreTransaction(() =>
-        db.tombstones.put({ kind, uid, deletedAt }),
+        db.transaction('rw', db.tombstones, () => retire(kind, uid, deletedAt)),
       ).catch(() => {
         /* The row is gone locally either way; worst case it returns on the
            next pull and is deleted again. Never break a delete over this. */
@@ -341,7 +343,9 @@ async function localState(): Promise<State> {
 
   const cutoff = Date.now() - TOMBSTONE_DAYS * 86_400_000
   const tombstones = (await db.tombstones.toArray())
-    .filter((t) => t.deletedAt >= cutoff && !isSingleton(t.uid))
+    // Not one the server already holds (#899): every sync used to re-send
+    // every delete of the last 90 days.
+    .filter((t) => t.deletedAt >= cutoff && !isSingleton(t.uid) && !t.held)
     .map((t) => ({ kind: t.kind, uid: t.uid, deletedAt: t.deletedAt }))
 
   return { records, tombstones }
@@ -512,6 +516,20 @@ export async function applyRemote(
     } catch (err) {
       console.warn('sync: old tombstones not pruned', err)
     }
+    // Which deletes this answer holds (#899). Each one is checked inside the
+    // write: a delete raised here since the answer was made still goes.
+    try {
+      const theirs = new Map<string, number>()
+      for (const t of state.tombstones) theirs.set(`${t.kind}|${t.uid}`, t.deletedAt)
+      await db.transaction('rw', db.tombstones, async () => {
+        for (const t of await db.tombstones.toArray()) {
+          const held = (theirs.get(`${t.kind}|${t.uid}`) ?? -1) >= t.deletedAt
+          if (t.id != null && !!t.held !== held) await db.tombstones.update(t.id, { held })
+        }
+      })
+    } catch (err) {
+      console.warn('sync: held deletes not noted', err)
+    }
   } finally {
     applyingRemote = false
   }
@@ -637,7 +655,8 @@ const retiredAt = (updatedAt: number) => Math.max(updatedAt, Date.now() - 30 * 8
 async function retire(kind: Kind, uid: string, deletedAt: number): Promise<void> {
   const have = await db.tombstones.where('[kind+uid]').equals([kind, uid]).first()
   if (have?.id != null) {
-    if (have.deletedAt < deletedAt) await db.tombstones.update(have.id, { deletedAt })
+    // A newer delete is news the server hasn't had yet (#899).
+    if (have.deletedAt < deletedAt) await db.tombstones.update(have.id, { deletedAt, held: false })
   } else {
     await db.tombstones.add({ kind, uid, deletedAt })
   }

@@ -434,6 +434,12 @@ export interface Tombstone {
   kind: SyncKind
   uid: string
   deletedAt: number
+  /**
+   * The server's last answer held this delete, as new or newer (#899), so the
+   * next push leaves it out. Recomputed from every answer: one the server has
+   * lost goes again on the sync after. Unindexed, so no schema change.
+   */
+  held?: boolean
 }
 
 /**
