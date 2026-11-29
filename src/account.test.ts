@@ -354,3 +354,33 @@ test('#724: a sync waits for another tab holding the sync lock', async () => {
     Object.defineProperty(globalThis, 'navigator', { configurable: true, value: nav })
   }
 })
+
+test('#725: a failed Keep puts the old binding back only if nothing rebound meanwhile', async () => {
+  await aliceThenBob()
+  signedIn = null // this Keep's push fails...
+  const realFetch = globalThis.fetch
+  ;(globalThis as unknown as { fetch: unknown }).fetch = async (url: string, init?: RequestInit) => {
+    // ...and another tab clears the device for Carol while it is out.
+    if (String(url).endsWith('/state')) store.set('mise.sync.account', 'carol')
+    return realFetch(url, init)
+  }
+  try {
+    const r = await sync.keepForAccount('bob')
+    assert.equal(r.ok, false)
+    assert.equal(account.boundAccount(), 'carol', 'the later choice stands')
+  } finally {
+    ;(globalThis as unknown as { fetch: unknown }).fetch = realFetch
+  }
+})
+
+test('#725: the inbox shows only when the signed-in account is the one these lists are bound to', async () => {
+  await aliceThenBob()
+  assert.equal(await sync.inboxIsMine(), false, 'Bob signed in over Alice’s lists')
+  signedIn = 'alice'
+  assert.equal(await sync.inboxIsMine(), true)
+  store.delete('mise.sync.account')
+  signedIn = 'bob'
+  assert.equal(await sync.inboxIsMine(), true, 'an unbound device binds to whoever syncs next')
+  signedIn = null
+  assert.equal(await sync.inboxIsMine(), false)
+})

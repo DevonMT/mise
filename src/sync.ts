@@ -870,6 +870,20 @@ async function signedInAs(signal?: AbortSignal): Promise<string | null | SyncRes
 }
 
 /**
+ * Whether the inbox (Handoffs) is this device's to show (#725): only when the
+ * signed-in account is the one these lists are bound to, or the device is
+ * bound to nobody yet. Otherwise a list sent to the person signed in now
+ * would be opened into somebody else's lists.
+ */
+export async function inboxIsMine(): Promise<boolean> {
+  if (EDITION !== 'personal') return false
+  const who = await signedInAs(AbortSignal.timeout(5_000))
+  if (typeof who !== 'string') return false
+  const bound = boundAccount()
+  return bound == null || bound === who
+}
+
+/**
  * True when this device holds nothing anyone could lose (#724): no rows but
  * the seeded default lists, untouched, and no deletes to send. A refusal for
  * such a device has nothing to ask about, so it binds to whoever is signed in.
@@ -1031,12 +1045,18 @@ function mismatch(account: string, bound: string | null): SyncResult {
 export async function keepForAccount(account: string): Promise<SyncResult> {
   const prev = boundAccount()
   bindAccount(account)
-  const r = await sync()
-  // Bound only once the lists have gone: otherwise a failed push (offline,
-  // signed out meanwhile) leaves the device claiming an account whose copy
-  // never got them, and the sheet is gone, so nobody is asked again.
-  if (!r.ok) bindAccount(prev)
-  return r
+  let r: SyncResult | undefined
+  try {
+    r = await sync()
+    return r
+  } finally {
+    // Bound only once the lists have gone: otherwise a failed push (offline,
+    // signed out meanwhile) leaves the device claiming an account whose copy
+    // never got them, and the sheet is gone, so nobody is asked again. Put
+    // back only while the binding is still this one (#725): a clear or another
+    // Keep in another tab meanwhile has decided since.
+    if (!r?.ok && boundAccount() === account) bindAccount(prev)
+  }
 }
 
 /**

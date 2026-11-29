@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Sheet } from './Sheet'
 import * as people from './people'
 import type { SharePayload } from './share'
+import { inboxIsMine } from './sync'
 
 /**
  * One person, one picture.
@@ -135,7 +136,16 @@ export function Handoffs({ onTake, onToast }: {
   const [waiting, setWaiting] = useState<people.Waiting[]>([])
 
   useEffect(() => {
-    void people.inbox().then(setWaiting)
+    let live = true
+    // Only the signed-in account's inbox over its own lists (#725).
+    void inboxIsMine().then(async (mine) => {
+      if (!mine) return
+      const got = await people.inbox()
+      if (live) setWaiting(got)
+    })
+    return () => {
+      live = false
+    }
   }, [])
 
   if (!waiting.length) return null

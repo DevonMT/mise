@@ -35,12 +35,14 @@ export function AccountSheet({ account, onClose, onKept }: {
 
   const keep = async () => {
     setBusy(true)
-    const r = await keepForAccount(account)
-    if (r.ok) onKept()
-    else {
+    try {
+      const r = await keepForAccount(account)
+      if (r.ok) return onKept()
       setErr(r.message)
-      setBusy(false)
+    } catch {
+      setErr('Mise couldn’t keep them. Try again.')
     }
+    setBusy(false)
   }
 
   return (
