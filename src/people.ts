@@ -89,6 +89,14 @@ export async function sharedListUids(): Promise<Set<string> | null> {
   return new Set(d.shares.map((x) => x.list_uid))
 }
 
+/** The lists somebody else owns and shares with you (`mine` false). Null when
+ *  the server could not be asked. A restore leaves these out (backup.ts). */
+export async function listsSharedWithMe(): Promise<Set<string> | null> {
+  const d = await get<{ shares: Array<{ list_uid: string; mine: boolean }> }>(`${ENDPOINT}/shares`, 5_000)
+  if (!d || !Array.isArray(d.shares)) return null
+  return new Set(d.shares.filter((x) => !x.mine).map((x) => x.list_uid))
+}
+
 export async function sendTo(to: string, label: string, payload: unknown) {
   return post<{ ok: boolean }>(`${ENDPOINT}/send`, { to, label, payload })
 }
