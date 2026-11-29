@@ -82,10 +82,12 @@ export function formatBuy(
 
 type Pack = Pick<Item, 'buyCount' | 'sizeAmount' | 'sizeUnit' | 'packaging'>
 
-/** A weight, a volume, or a count word a label prints ("12 ct", "1 dozen"); "2 pieces" is two of a piece. */
-function sizeUnit(word: string): boolean {
+/** A weight, a volume, or a count word a label prints ("12 ct", "1 dozen").
+ *  Another count word is a size only with a package after it ("1 whole head"):
+ *  "2 pieces" alone is two of a piece. */
+function sizeUnit(word: string, more: boolean): boolean {
   const info = unitInfo(word)
-  return !!info && (info.family !== 'count' || /^(ct|count|dozen|doz)$/i.test(word))
+  return !!info && (info.family !== 'count' || more || /^(ct|count|dozen|doz)$/i.test(word))
 }
 
 const TIMES = new RegExp(String.raw`^(${NUM})\s*[x×](?:\s+|(?=\d))(.+)$`, 'i')
@@ -114,7 +116,7 @@ export function parsePack(text: string): Pack {
   }
   const words = m[2].split(' ').filter(Boolean)
   // "fl oz" before "fl"; a bare number has no size unit.
-  const take = [2, 1].find((k) => words.length >= k && sizeUnit(words.slice(0, k).join(' ')))
+  const take = [2, 1].find((k) => words.length >= k && sizeUnit(words.slice(0, k).join(' '), words.length > k))
   if (take) {
     out.sizeAmount = n
     out.sizeUnit = words.slice(0, take).join(' ')
@@ -139,8 +141,9 @@ export function amountEdit(
   initial: Pick<Item, 'quantity' | 'unit'> | null,
   text: string,
 ): Pick<Item, 'quantity' | 'unit'> {
-  if (initial && text === amountField(initial)) return { quantity: initial.quantity, unit: initial.unit }
-  return parseAmount(text)
+  const keep = { quantity: initial?.quantity, unit: initial?.unit }
+  if (initial && text === amountField(initial)) return keep
+  return parseAmount(text) ?? keep
 }
 
 /** What the Amount field shows for an item: "2 lb", "1½ cups", or a bare unit. */

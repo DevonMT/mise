@@ -7,7 +7,7 @@ import 'fake-indexeddb/auto'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { parseAmount, parseEntry } from './plainPaste'
-import { amountField, formatBuy, itemAmounts, packEdit, parsePack } from './list'
+import { amountEdit, amountField, formatBuy, itemAmounts, packEdit, parsePack } from './list'
 import { singularUnit, unitWord } from './amount'
 import type { Item } from './db'
 
@@ -26,6 +26,17 @@ test('Amount reads a number and takes the rest as the unit', () => {
   assert.deepEqual(parseAmount('8 fl oz'), { quantity: 8, unit: 'fl oz' })
   assert.deepEqual(parseAmount('to taste'), { quantity: undefined, unit: 'to taste' })
   assert.deepEqual(parseAmount('  '), {})
+})
+
+test('a range buys for its top, and text Amount cannot read keeps what was there', () => {
+  assert.deepEqual(parseAmount('2-3 lb'), { quantity: 3, unit: 'lb' })
+  assert.deepEqual(parseAmount('2 to 3 cups'), { quantity: 3, unit: 'cup' })
+  assert.equal(parseAmount('2,5 lb'), null)
+  assert.equal(parseAmount('-3'), null)
+  assert.equal(parseAmount('1 (15 oz) can'), null)
+  const item = { quantity: 2, unit: 'lb' }
+  assert.deepEqual(amountEdit(item, '2,5 lb'), { quantity: 2, unit: 'lb' })
+  assert.deepEqual(amountEdit(null, '-3'), { quantity: undefined, unit: undefined })
 })
 
 test('every amount the app shows reads back to itself', () => {
@@ -69,6 +80,8 @@ test('What You Buy reads count, size and package', () => {
   assert.deepEqual(parsePack('2 cans'), { buyCount: 2, packaging: 'can' })
   assert.deepEqual(parsePack('3'), { buyCount: 3 })
   assert.deepEqual(parsePack('2 xl bags'), { buyCount: 2, packaging: 'xl bags' })
+  assert.deepEqual(parsePack('1 whole head'), { sizeAmount: 1, sizeUnit: 'whole', packaging: 'head' })
+  assert.deepEqual(parsePack('2 pieces'), { buyCount: 2, packaging: 'piece' })
   assert.deepEqual(parsePack(''), {})
 })
 
@@ -81,6 +94,7 @@ test('every pack the list shows reads back to itself', () => {
     { sizeAmount: 2, sizeUnit: 'lb' },
     { packaging: 'dozen' },
     { buyCount: 2, packaging: 'bunch' },
+    { sizeAmount: 1, sizeUnit: 'whole', packaging: 'head' },
   ]) {
     assert.deepEqual(parsePack(formatBuy(p)), p)
   }

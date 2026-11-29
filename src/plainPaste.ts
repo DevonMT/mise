@@ -56,20 +56,26 @@ export function readNumber(s: string): number | undefined {
 export const NUM =
   String.raw`\d+\s+\d+\/\d+|\d+\/\d+|\d+\s*` + VULGAR_CLASS + String.raw`|\d+(?:\.\d+)?|` + VULGAR_CLASS
 const LEAD = new RegExp(`^(${NUM})(\\s*)(.*)$`)
+const RANGE = new RegExp(String.raw`^(${NUM})\s*(?:-|–|to\b)\s*(${NUM})\s*(.*)$`, 'i')
 
 /**
  * The item sheet's Amount field (#1073): "2 lb", "1½ cups", "3", "to taste".
  * Same number reading as a pasted line, but everything after the number is
- * the unit, since nothing else goes in that field. Plurals fold back to the
- * word amount.ts pluralizes ("cups" → "cup"), then the paste's own short
- * forms ("lbs" → "lb"); a word neither knows is kept as typed.
+ * the unit, since nothing else goes in that field. A range ("2-3 lb") buys
+ * for its top, like the Add to List review. Plurals fold back to the word
+ * amount.ts pluralizes ("cups" → "cup"), then the paste's own short forms
+ * ("lbs" → "lb"); a word neither knows is kept as typed. Text it can't read
+ * ("2,5 lb", "-3") is null, so the sheet keeps what was there instead of
+ * saving the leftovers as a unit.
  */
-export function parseAmount(text: string): { quantity?: number; unit?: string } {
+export function parseAmount(text: string): { quantity?: number; unit?: string } | null {
   const t = text.replace(/\s+/g, ' ').trim()
   if (!t) return {}
-  const m = t.match(LEAD)
-  const quantity = m ? readNumber(m[1]) : undefined
-  const rest = (quantity != null && m ? m[3] : t).trim()
+  const range = t.match(RANGE)
+  const m = range ? null : t.match(LEAD)
+  const quantity = range ? readNumber(range[2]) : m ? readNumber(m[1]) : undefined
+  const rest = (range ? range[3] : quantity != null && m ? m[3] : t).trim()
+  if (rest && !/^\p{L}/u.test(rest)) return null
   return { quantity, unit: rest ? foldUnit(rest) : undefined }
 }
 
