@@ -1,4 +1,5 @@
 import { db, canonicalize, type Section } from './db'
+import { singularUnit } from './amount'
 
 /**
  * Paste a list with no model: split it, read an amount and unit off the front
@@ -23,7 +24,11 @@ const UNIT_FORMS: Record<string, string> = {
   pint: 'pint', pints: 'pint', gal: 'gal', gallon: 'gal', gallons: 'gal', loaf: 'loaf', loaves: 'loaf',
 }
 
-const VULGAR: Record<string, number> = { '½': 0.5, '¼': 0.25, '¾': 0.75, '⅓': 1 / 3, '⅔': 2 / 3 }
+const VULGAR: Record<string, number> = {
+  '½': 0.5, '¼': 0.25, '¾': 0.75, '⅓': 1 / 3, '⅔': 2 / 3,
+  '⅛': 1 / 8, '⅜': 3 / 8, '⅝': 5 / 8, '⅞': 7 / 8,
+}
+const VULGAR_CLASS = '[½¼¾⅓⅔⅛⅜⅝⅞]'
 
 export interface PlainLine {
   displayName: string
@@ -32,10 +37,13 @@ export interface PlainLine {
   unit?: string
 }
 
-/** "1 1/2", "3/4", "2.5", "½", "2" to a number, or undefined. */
-function readNumber(s: string): number | undefined {
+/** "1 1/2", "3/4", "2.5", "½", "1½", "2" to a number, or undefined. */
+export function readNumber(s: string): number | undefined {
   const t = s.trim()
   if (VULGAR[t] != null) return VULGAR[t]
+  // "1½" is how amount.ts writes a mixed number, so it has to read back.
+  const glyph = t.match(new RegExp(String.raw`^(\d+)\s*(` + VULGAR_CLASS + ')$'))
+  if (glyph) return Number(glyph[1]) + VULGAR[glyph[2]]
   const mixed = t.match(/^(\d+)\s+(\d+)\/(\d+)$/)
   if (mixed) return Number(mixed[3]) ? Number(mixed[1]) + Number(mixed[2]) / Number(mixed[3]) : undefined
   const frac = t.match(/^(\d+)\/(\d+)$/)
@@ -44,8 +52,34 @@ function readNumber(s: string): number | undefined {
   return t && Number.isFinite(n) ? n : undefined
 }
 
-const NUM = String.raw`\d+\s+\d+\/\d+|\d+\/\d+|\d+(?:\.\d+)?|[½¼¾⅓⅔]`
+/** A number as people type it ("1 1/2", "3/4", "1½", "2.5", "½"). list.ts reads packs with it. */
+export const NUM =
+  String.raw`\d+\s+\d+\/\d+|\d+\/\d+|\d+\s*` + VULGAR_CLASS + String.raw`|\d+(?:\.\d+)?|` + VULGAR_CLASS
 const LEAD = new RegExp(`^(${NUM})(\\s*)(.*)$`)
+
+/**
+ * The item sheet's Amount field (#1073): "2 lb", "1½ cups", "3", "to taste".
+ * Same number reading as a pasted line, but everything after the number is
+ * the unit, since nothing else goes in that field. Plurals fold back to the
+ * word amount.ts pluralizes ("cups" → "cup"), then the paste's own short
+ * forms ("lbs" → "lb"); a word neither knows is kept as typed.
+ */
+export function parseAmount(text: string): { quantity?: number; unit?: string } {
+  const t = text.replace(/\s+/g, ' ').trim()
+  if (!t) return {}
+  const m = t.match(LEAD)
+  const quantity = m ? readNumber(m[1]) : undefined
+  const rest = (quantity != null && m ? m[3] : t).trim()
+  return { quantity, unit: rest ? foldUnit(rest) : undefined }
+}
+
+function foldUnit(word: string): string {
+  const one = singularUnit(word)
+  if (one !== word) return one
+  // Only a plural short form folds ("lbs", "tbsps"): "package" stays "package", not "pkg".
+  const low = word.toLowerCase().replace(/\.$/, '')
+  return low.endsWith('s') && UNIT_FORMS[low] ? UNIT_FORMS[low] : word
+}
 
 /** Split pasted text into entries: one per line, and also at " / ", ";" and ",". A thousands comma (1,000) is dropped, not split. */
 export function splitEntries(text: string): string[] {

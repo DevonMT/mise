@@ -46,3 +46,14 @@ export function amountText(quantity: number, unit?: string | null): string {
   const u = unit && unit !== 'whole' ? unitWord(unit, quantity) : ''
   return u ? `${q} ${u}` : q
 }
+
+/** The other way: "cups" → "cup", "leaves" → "leaf", "heads" → "head". Only
+ *  the plurals `unitWord` makes are undone; anything else is left as typed. */
+export function singularUnit(unit: string): string {
+  const u = unit.trim()
+  const low = u.toLowerCase()
+  if (low === 'leaves' || low === 'loaves') return u.slice(0, -3) + 'f'
+  if (low.endsWith('es') && PLURAL_ES.has(low.slice(0, -2))) return u.slice(0, -2)
+  if (low.endsWith('s') && PLURAL_S.has(low.slice(0, -1))) return u.slice(0, -1)
+  return u
+}

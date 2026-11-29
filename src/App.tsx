@@ -4,6 +4,9 @@ import { db, liveLists, listTree, subListParent, type Item, type List, type Sect
 import { SECTIONS, SECTION_META } from './sections'
 import {
   addItem,
+  amountEdit,
+  amountField,
+  itemAmounts,
   buyMultiplier,
   describeSchedule,
   formatBuy,
@@ -61,7 +64,6 @@ import { MoveSheet, type MovePick } from './MoveSheet'
 import { Field } from './Field'
 import { createSubList, dropIfEmpty, moveItems } from './move'
 import { retireBacklog } from './retire'
-import { rescaleCount } from './buy'
 import { addSkipped, shopTheWeek, skippedMessage, type Skipped } from './recipes'
 
 type SheetState = null | 'new' | Item
@@ -1265,18 +1267,11 @@ function ItemSheet({
 }) {
   const kind = KINDS[kindKey]
   const [name, setName] = useState(initial?.displayName ?? '')
-  const [qty, setQty] = useState(initial?.quantity != null ? String(initial.quantity) : '')
-  const [unit, setUnit] = useState(initial?.unit ?? '')
-  // Buy layer — the specific purchase (count × size + packaging), kept separate
-  // from the recipe amount above so editing one never clobbers the other.
-  const [buyCount, setBuyCount] = useState(
-    initial?.buyCount != null ? String(initial.buyCount) : '',
-  )
-  const [sizeAmount, setSizeAmount] = useState(
-    initial?.sizeAmount != null ? String(initial.sizeAmount) : '',
-  )
-  const [sizeUnit, setSizeUnit] = useState(initial?.sizeUnit ?? '')
-  const [packaging, setPackaging] = useState(initial?.packaging ?? '')
+  // Two text fields (#1073): the amount you need ("1½ cups") and the pack you
+  // buy ("2 × 15 oz can"), kept apart so editing one never clobbers the other.
+  // Text left as shown saves the stored fields unchanged (amountEdit, packEdit).
+  const [amountStr, setAmountStr] = useState(initial ? amountField(initial) : '')
+  const [buyStr, setBuyStr] = useState(initial ? formatBuy(initial) : '')
   const [section, setSection] = useState<Section>(initial?.section ?? 'other')
   const [priceStr, setPriceStr] = useState(catalogPrice != null ? String(catalogPrice) : '')
   const [fav, setFav] = useState(Boolean(catalogFavorite))
@@ -1299,6 +1294,8 @@ function ItemSheet({
 
   const editing = initial != null
 
+  const need = kind.quantities ? amountEdit(initial, amountStr) : { quantity: undefined, unit: undefined }
+
   const toggleFav = async () => {
     if (!editing) return
     const next = !fav
@@ -1308,18 +1305,18 @@ function ItemSheet({
       name.trim() || initial!.displayName,
       section,
       next,
-      unit.trim() || undefined,
+      need.unit,
     )
   }
 
   const save = async () => {
     const trimmed = name.trim()
     if (!trimmed) return
-    const num = (s: string) => {
-      const n = s.trim() ? Number(s) : undefined
-      return Number.isFinite(n as number) ? n : undefined
-    }
-    const quantity = kind.quantities ? num(qty) : undefined
+    // Amount and pack (grocery, pantry, packing, wishlist). Empty text clears them.
+    const amounts = kind.quantities
+      ? itemAmounts(initial, trimmed, amountStr, buyStr)
+      : { quantity: undefined, unit: undefined, buyCount: undefined, sizeAmount: undefined, sizeUnit: undefined, packaging: undefined }
+    const { quantity, unit: newUnit, ...buy } = amounts
     const dueAt = kind.due ? fromDateInput(dueStr) : undefined
 
     // A cadence is anchored to today when it is first chosen, so "every other
@@ -1335,32 +1332,12 @@ function ItemSheet({
         initial?.schedule?.every === 'days' ? initial.schedule.from : startOfDay(Date.now())
       schedule = { every: 'days', interval: n, from }
     }
-    // Buy layer (grocery/pantry only). Empty inputs clear it.
-    const buy = kind.quantities
-      ? {
-          buyCount: num(buyCount),
-          sizeAmount: num(sizeAmount),
-          sizeUnit: sizeUnit.trim() || undefined,
-          packaging: packaging.trim() || undefined,
-        }
-      : { buyCount: undefined, sizeAmount: undefined, sizeUnit: undefined, packaging: undefined }
-    // The amount changed and the count was left alone: the count follows the
-    // need (#821, #816), so 1 cup → 5 cups of milk is two cartons, not one.
-    const newUnit = unit.trim() || undefined
-    if (
-      editing &&
-      buy.buyCount != null &&
-      buy.buyCount === initial!.buyCount &&
-      (quantity !== initial!.quantity || newUnit !== initial!.unit)
-    ) {
-      buy.buyCount = rescaleCount({ displayName: trimmed, quantity, unit: newUnit, ...buy }) ?? buy.buyCount
-    }
 
     if (editing) {
       await db.items.update(initial!.id!, {
         displayName: trimmed,
         quantity,
-        unit: kind.quantities ? unit.trim() || undefined : undefined,
+        unit: newUnit,
         section,
         dueAt,
         notes: kind.due || kind.schedule ? notes.trim() || undefined : undefined,
@@ -1376,7 +1353,7 @@ function ItemSheet({
           Number.isFinite(pp as number) ? pp : undefined,
         )
       }
-      await syncCatalogName(initial!.canonicalKey, trimmed, unit.trim() || undefined)
+      await syncCatalogName(initial!.canonicalKey, trimmed, newUnit)
       if (kindKey === 'pantry' && alwaysHave !== (initial!.alwaysHave === true)) {
         await setAlwaysHave(initial!.id!, alwaysHave)
       }
@@ -1385,7 +1362,7 @@ function ItemSheet({
         listId,
         displayName: trimmed,
         quantity,
-        unit: kind.quantities ? unit.trim() || undefined : undefined,
+        unit: newUnit,
         section,
         dueAt,
         notes: kind.due || kind.schedule ? notes.trim() || undefined : undefined,
@@ -1428,78 +1405,20 @@ function ItemSheet({
       )}
 
       {kind.quantities && (
-        <>
-          {/* The "Need" — how much the recipe/you call for (a measure). */}
-          <div className="qty-row">
-            <Field id="item-qty" label="Amount needed">
-              {(p) => (
-                <input
-                  {...p}
-                  className="field"
-                  inputMode="decimal"
-                  value={qty}
-                  onChange={(e) => setQty(e.target.value)}
-                />
-              )}
-            </Field>
-            <Field id="item-unit" label="Unit" hint="Example: cup, lb">
-              {(p) => (
-                <input {...p} className="field" value={unit} onChange={(e) => setUnit(e.target.value)} />
-              )}
-            </Field>
-          </div>
-          {/* The "Buy" — the specific package: count × size + packaging. Usually
-              set by Refine; editable here. Auto-opens when already populated. */}
-          <details className="buy-edit" open={initial != null && hasBuySpec(initial)}>
-            <summary>What You Buy</summary>
-            <div className="qty-row">
-              <Field id="item-count" label="Count">
-                {(p) => (
-                  <input
-                    {...p}
-                    className="field"
-                    inputMode="decimal"
-                    value={buyCount}
-                    onChange={(e) => setBuyCount(e.target.value)}
-                  />
-                )}
-              </Field>
-              <Field id="item-package" label="Package" hint="Example: jar, can, dozen">
-                {(p) => (
-                  <input
-                    {...p}
-                    className="field"
-                    value={packaging}
-                    onChange={(e) => setPackaging(e.target.value)}
-                  />
-                )}
-              </Field>
-            </div>
-            <div className="qty-row">
-              <Field id="item-size" label="Size">
-                {(p) => (
-                  <input
-                    {...p}
-                    className="field"
-                    inputMode="decimal"
-                    value={sizeAmount}
-                    onChange={(e) => setSizeAmount(e.target.value)}
-                  />
-                )}
-              </Field>
-              <Field id="item-size-unit" label="Size unit" hint="Example: oz, ct">
-                {(p) => (
-                  <input
-                    {...p}
-                    className="field"
-                    value={sizeUnit}
-                    onChange={(e) => setSizeUnit(e.target.value)}
-                  />
-                )}
-              </Field>
-            </div>
-          </details>
-        </>
+        <div className="qty-row even">
+          <Field id="item-amount" label="Amount" hint="Example: 2 lb">
+            {(p) => (
+              <input {...p} className="field" value={amountStr} onChange={(e) => setAmountStr(e.target.value)} />
+            )}
+          </Field>
+          {/* The pack to buy, usually set by Refine. The list row shows this
+              when there is one, the amount when there isn't. */}
+          <Field id="item-buy" label="What you buy" hint="Example: 2 × 15 oz can">
+            {(p) => (
+              <input {...p} className="field" value={buyStr} onChange={(e) => setBuyStr(e.target.value)} />
+            )}
+          </Field>
+        </div>
       )}
 
       {kind.schedule && (
@@ -1616,17 +1535,41 @@ function ItemSheet({
         </>
       )}
 
-      {kind.sections && (
-        <div className="chips">
-          {SECTIONS.map((s) => (
-            <button
-              key={s.key}
-              className={section === s.key ? 'chip on' : 'chip'}
-              onClick={() => setSection(s.key)}
-            >
-              {s.label}
-            </button>
-          ))}
+      {/* One aisle control in place of 14 chips (#1073), the same select the
+          recipe editor uses. */}
+      {(kind.sections || (editing && kind.prices)) && (
+        <div className="qty-row even">
+          {kind.sections && (
+            <Field id="item-aisle" label="Aisle">
+              {(p) => (
+                <select
+                  {...p}
+                  className="field"
+                  value={section}
+                  onChange={(e) => setSection(e.target.value as Section)}
+                >
+                  {SECTIONS.map((s) => (
+                    <option key={s.key} value={s.key}>
+                      {s.label}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </Field>
+          )}
+          {editing && kind.prices && (
+            <Field id="item-price" label="Price" hint="Example: 3.49, for one package">
+              {(p) => (
+                <input
+                  {...p}
+                  className="field"
+                  inputMode="decimal"
+                  value={priceStr}
+                  onChange={(e) => setPriceStr(e.target.value)}
+                />
+              )}
+            </Field>
+          )}
         </div>
       )}
 
@@ -1647,28 +1590,14 @@ function ItemSheet({
         </>
       )}
 
-      {editing && kind.prices && (
-        <div className="price-row">
-          <label className="price-label" htmlFor="item-price">
-            Price $
-          </label>
-          <input
-            id="item-price"
-            className="field"
-            inputMode="decimal"
-            value={priceStr}
-            onChange={(e) => setPriceStr(e.target.value)}
-          />
-        </div>
-      )}
-
       <button className="primary" onClick={save}>
         {editing ? 'Save' : addLabel}
       </button>
 
       {editing && (
         <>
-          {kind.kind !== 'tasks' && (
+          {/* Favorites feed Quick Add, which tasks and a meal plan don't have. */}
+          {kind.kind !== 'tasks' && !kind.fromRecipes && (
             <button
               className={fav ? 'ghost fav-btn on' : 'ghost fav-btn'}
               onClick={toggleFav}

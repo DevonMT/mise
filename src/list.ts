@@ -1,5 +1,6 @@
 import {db, canonicalize, type Item, type Section, type Schedule } from './db'
-import { amountText } from './amount'
+import { amountText, singularUnit } from './amount'
+import { NUM, parseAmount, readNumber } from './plainPaste'
 import { recordCatalog } from './catalog'
 import { KINDS } from './kinds'
 import { itemKeys, sameIngredient } from './match'
@@ -77,6 +78,120 @@ export function formatBuy(
   if (!unitLabel) return ''
   const n = item.buyCount
   return n != null && n > 1 ? `${fmtNum(n)} × ${unitLabel}` : unitLabel
+}
+
+type Pack = Pick<Item, 'buyCount' | 'sizeAmount' | 'sizeUnit' | 'packaging'>
+
+/** A weight, a volume, or a count word a label prints ("12 ct", "1 dozen"); "2 pieces" is two of a piece. */
+function sizeUnit(word: string): boolean {
+  const info = unitInfo(word)
+  return !!info && (info.family !== 'count' || /^(ct|count|dozen|doz)$/i.test(word))
+}
+
+const TIMES = new RegExp(String.raw`^(${NUM})\s*[x×](?:\s+|(?=\d))(.+)$`, 'i')
+const SIZE = new RegExp(String.raw`^(${NUM})\s*(.*)$`)
+
+/**
+ * `formatBuy` read back (#1073): "3 × 15 oz can", "16 oz jar", "2 lb",
+ * "dozen", and "2 cans" (two of a can). A number followed by a size unit
+ * (oz, fl oz, lb, ct, dozen...) is the size; anything after it is the
+ * package. Empty text clears the pack.
+ */
+export function parsePack(text: string): Pack {
+  let t = text.replace(/\s+/g, ' ').trim()
+  if (!t) return {}
+  const out: Pack = {}
+  const times = t.match(TIMES)
+  if (times) {
+    out.buyCount = readNumber(times[1])
+    t = times[2].trim()
+  }
+  const m = t.match(SIZE)
+  const n = m ? readNumber(m[1]) : undefined
+  if (!m || n == null) {
+    out.packaging = t
+    return out
+  }
+  const words = m[2].split(' ').filter(Boolean)
+  // "fl oz" before "fl"; a bare number has no size unit.
+  const take = [2, 1].find((k) => words.length >= k && sizeUnit(words.slice(0, k).join(' ')))
+  if (take) {
+    out.sizeAmount = n
+    out.sizeUnit = words.slice(0, take).join(' ')
+    const rest = words.slice(take).join(' ')
+    if (rest) out.packaging = rest
+  } else if (out.buyCount == null) {
+    // "2 cans", or a bare "2": a count of packages.
+    out.buyCount = n
+    if (words.length) out.packaging = singularUnit(words.join(' '))
+  } else {
+    out.packaging = t
+  }
+  return out
+}
+
+/**
+ * The Amount field on save (#1073). Text left as it was shown keeps the stored
+ * quantity and unit exactly (no rounding through "⅓", no unit respelled);
+ * changed text is read by `parseAmount`, the paste's own reader.
+ */
+export function amountEdit(
+  initial: Pick<Item, 'quantity' | 'unit'> | null,
+  text: string,
+): Pick<Item, 'quantity' | 'unit'> {
+  if (initial && text === amountField(initial)) return { quantity: initial.quantity, unit: initial.unit }
+  return parseAmount(text)
+}
+
+/** What the Amount field shows for an item: "2 lb", "1½ cups", or a bare unit. */
+export function amountField(item: Pick<Item, 'quantity' | 'unit'>): string {
+  return formatQty(item) || (item.unit ?? '')
+}
+
+/**
+ * The What You Buy field on save (#1073). Unchanged text keeps all four stored
+ * pack fields, including any the text can't show (a count with no size). A
+ * changed pack with no "N ×" keeps a count of one or less as it was, and a
+ * count the field showed and the person took out becomes one.
+ */
+export function packEdit(initial: Pack | null, text: string): Pack {
+  if (initial && text === formatBuy(initial)) {
+    return {
+      buyCount: initial.buyCount,
+      sizeAmount: initial.sizeAmount,
+      sizeUnit: initial.sizeUnit,
+      packaging: initial.packaging,
+    }
+  }
+  const pack = parsePack(text)
+  if (!text.trim() || pack.buyCount != null) return pack
+  const was = initial?.buyCount
+  return { ...pack, buyCount: was != null && was > 1 ? 1 : was }
+}
+
+/**
+ * Everything the item sheet saves from its two amount fields (#1073). An item
+ * whose fields were left as shown comes back exactly as stored. When the
+ * amount changed and the count was left alone, the count follows the need
+ * (#821, #816), so 1 cup → 5 cups of milk is two cartons, not one.
+ */
+export function itemAmounts(
+  initial: (Pick<Item, 'quantity' | 'unit'> & Pack) | null,
+  displayName: string,
+  needText: string,
+  packText: string,
+): Pick<Item, 'quantity' | 'unit'> & Pack {
+  const { quantity, unit } = amountEdit(initial, needText)
+  const buy = packEdit(initial, packText)
+  if (
+    initial &&
+    buy.buyCount != null &&
+    buy.buyCount === initial.buyCount &&
+    (quantity !== initial.quantity || unit !== initial.unit)
+  ) {
+    buy.buyCount = rescaleCount({ displayName, quantity, unit, ...buy }) ?? buy.buyCount
+  }
+  return { quantity, unit, ...buy }
 }
 
 export interface NewItem {

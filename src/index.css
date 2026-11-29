@@ -1093,35 +1093,9 @@
 .qty-row > .field-wrap:first-child {
   flex: 0 0 34%;
 }
-.buy-edit {
-  margin-top: 12px;
-}
-.buy-edit > summary {
-  cursor: pointer;
-  list-style: none;
-  display: flex;
-  align-items: center;
-  min-height: var(--tap);
-  gap: 6px;
-  padding: 6px 2px;
-  font-size: 0.85rem;
-  font-weight: 700;
-  color: var(--muted);
-  letter-spacing: 0.01em;
-}
-.buy-edit > summary::-webkit-details-marker {
-  display: none;
-}
-.buy-edit > summary::before {
-  content: '＋';
-  font-weight: 700;
-  color: var(--accent);
-}
-.buy-edit[open] > summary::before {
-  content: '−';
-}
-.buy-edit .qty-row:first-of-type {
-  margin-top: 6px;
+/* The item sheet's pairs (Amount and What You Buy, Aisle and Price) split evenly (#1073). */
+.qty-row.even > .field-wrap:first-child {
+  flex: 1 1 0;
 }
 .chips {
   display: flex;
@@ -2065,17 +2039,6 @@
 }
 .row.done .price {
   opacity: 0.6;
-}
-.price-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-top: 10px;
-}
-.price-label {
-  font-weight: 700;
-  color: var(--muted);
-  flex: 0 0 auto;
 }
 
 /* ---- Full-screen view (Refine) — no draggable sheet, taps reliably ---- */
