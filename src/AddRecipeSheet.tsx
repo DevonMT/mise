@@ -132,7 +132,10 @@ export function AddRecipeSheet({
     const ing = swapChoice(r.ing)
     const inPantry = !!keys && (isStaple(keys.stocked, ing) || isStaple(keys.staples, ing))
     if (open === r.i) setOpen(null)
-    patch(r.i, { ing, answered: true, chosen: undefined, inPantry, include: !inPantry })
+    // The tick stays as the person left it, unless the pantry decides: a pick
+    // already on hand starts unticked, and one replacing it starts ticked.
+    const include = inPantry ? false : r.inPantry ? true : r.include
+    patch(r.i, { ing, answered: true, chosen: undefined, inPantry, include })
   }
 
   /** What each row will put on the list right now. */

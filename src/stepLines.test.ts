@@ -126,3 +126,13 @@ test('an "or" line answers to either choice (#1086)', () => {
   const odd = [{ displayName: 'salt', canonicalKey: 'salt', or: { displayName: 7 } }]
   assert.deepEqual(names('Season with salt.', odd), ['salt'])
 })
+
+test('a word a swap shares with another line points at neither alone (#1086)', () => {
+  const lines = [
+    { displayName: 'ground beef', canonicalKey: 'ground beef', or: { displayName: 'ground turkey', canonicalKey: 'ground turkey' } },
+    { displayName: 'turkey bacon', canonicalKey: 'turkey bacon' },
+  ]
+  assert.deepEqual(names('Brown the turkey.', lines), [])
+  assert.deepEqual(names('Crisp the turkey bacon.', lines), ['turkey bacon'])
+  assert.deepEqual(names('Brown the ground turkey.', lines), ['ground beef'])
+})

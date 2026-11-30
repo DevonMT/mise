@@ -1808,7 +1808,7 @@
 .swap-pill::before {
   content: '';
   position: absolute;
-  inset: -9px -3px;
+  inset: -10px -3px;
 }
 .swap-pill .icon {
   flex: 0 0 auto;
