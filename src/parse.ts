@@ -51,6 +51,13 @@ export interface ParsedItem {
   optional?: boolean
   /** Top of a stated range; `quantity` is the low end (#811). Older servers omit it. */
   quantityMax?: number | null
+  /** The second choice of a swap line (#1085): "or 1½ tsp onion powder".
+   *  Recipes only; older servers omit them. Saved as `RecipeIngredient.or`. */
+  orName?: string | null
+  orCanonicalKey?: string | null
+  orQuantity?: number | null
+  orUnit?: string | null
+  orSection?: string | null
 }
 
 export interface ParseResult {

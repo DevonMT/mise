@@ -194,3 +194,15 @@ test('split-steps drops invisible characters from step text, as cleanPlace does 
   const req = splitRequest({ steps: [`Simmer\u200b 20 minutes${tag};\u202e meanwhile chop\u200d.`] })
   assert.equal(req?.steps[0].text, 'Simmer 20 minutes; meanwhile chop\u200d.')
 })
+
+test('parse returns a swap line\'s second choice as nullable flat fields (#1085)', () => {
+  const item = PARSE_SCHEMA.properties.items.items
+  const req = item.required as readonly string[]
+  const props = item.properties as Record<string, { type: unknown }>
+  for (const k of ['orName', 'orCanonicalKey', 'orQuantity', 'orUnit', 'orSection']) {
+    assert.ok(req.includes(k), k)
+    assert.ok(Array.isArray(props[k].type) && (props[k].type as string[]).includes('null'), k)
+  }
+  assert.match(SYSTEM_PROMPT, /the item is the FIRST choice/)
+  assert.match(SYSTEM_PROMPT, /"1 or 2 cans" is quantity 1, quantityMax 2/)
+})

@@ -1,4 +1,5 @@
-import type { RecipeChoice, RecipeIngredient } from './db'
+import { canonicalize, type RecipeChoice, type RecipeIngredient, type Section } from './db'
+import { SECTION_META } from './sections'
 import { kitchenNumber, unitWord } from './amount'
 
 /**
@@ -47,4 +48,31 @@ export function choiceText(c: RecipeChoice, factor = 1): string {
   const q = c.quantityMax != null ? `${lo} to ${kitchenNumber(c.quantityMax * factor)}` : lo
   const unit = c.unit && c.unit !== 'whole' ? ` ${unitWord(c.unit, (c.quantityMax ?? c.quantity) * factor)}` : ''
   return `${q}${unit} ${c.displayName}`
+}
+
+/** The parser's flat swap fields (#1085), as /api/parse sends them. */
+export interface ParsedSwap {
+  displayName: string
+  section: Section
+  orName?: string | null
+  orCanonicalKey?: string | null
+  orQuantity?: number | null
+  orUnit?: string | null
+  orSection?: string | null
+}
+
+/**
+ * A parsed line's second choice as a recipe line's `or`, or undefined when
+ * there is none. The reply is the model's, so it is read defensively: no name,
+ * or the same name as the line, is no swap; a bad amount is dropped; an aisle
+ * outside the list takes the line's own.
+ */
+export function parsedChoice(i: ParsedSwap): RecipeChoice | undefined {
+  const name = typeof i.orName === 'string' ? i.orName.trim() : ''
+  if (!name || name.toLowerCase() === i.displayName.trim().toLowerCase()) return undefined
+  const q = typeof i.orQuantity === 'number' && Number.isFinite(i.orQuantity) && i.orQuantity > 0 ? i.orQuantity : undefined
+  const unit = typeof i.orUnit === 'string' && i.orUnit.trim() ? i.orUnit.trim() : undefined
+  const key = typeof i.orCanonicalKey === 'string' && i.orCanonicalKey.trim() ? i.orCanonicalKey.trim() : canonicalize(name)
+  const section = typeof i.orSection === 'string' && Object.hasOwn(SECTION_META, i.orSection) ? (i.orSection as Section) : i.section
+  return { displayName: name, canonicalKey: key, ...(q != null ? { quantity: q } : {}), ...(unit ? { unit } : {}), section }
 }

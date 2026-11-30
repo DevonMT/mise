@@ -7,6 +7,7 @@ import { changedCount, fillFromTable, filledCount, listAmount, mergeEstimate, op
 import { learnSizes, refreshLearnedSizes } from './learnedSizes'
 import { allLines, methodsOf, recipeView, rememberedMethod, withAllLines } from './methods'
 import { keepingStamps } from './sync'
+import { parsedChoice } from './choice'
 
 const KNOWN_UNITS = new Set([
   'cup', 'cups', 'tbsp', 'tsp', 'oz', 'lb', 'lbs', 'g', 'kg', 'ml', 'l',
@@ -85,6 +86,8 @@ export async function saveRecipeFromParse(result: ParseResult): Promise<number |
       // A range keeps its top only when it is one (#811).
       quantityMax:
         i.quantityMax != null && i.quantity != null && i.quantityMax > i.quantity ? i.quantityMax : undefined,
+      // The other choice of a swap line (#1085); the first is the pick.
+      or: parsedChoice(i),
     })),
     instructions: result.instructions ?? undefined,
     tips: tips.length ? tips : undefined,

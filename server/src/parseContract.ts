@@ -50,6 +50,11 @@ export const PARSE_SCHEMA = {
           'section',
           'optional',
           'quantityMax',
+          'orName',
+          'orCanonicalKey',
+          'orQuantity',
+          'orUnit',
+          'orSection',
         ],
         properties: {
           displayName: { type: 'string' },
@@ -72,6 +77,14 @@ export const PARSE_SCHEMA = {
           amountEstimated: { type: 'boolean' },
           section: { type: 'string', enum: SECTIONS },
           optional: { type: 'boolean' },
+          // The second choice of a swap line ("1/2 cup onion or 1 1/2 tsp
+          // onion powder", #1085). Flat and nullable rather than a nested
+          // object: the item is the first choice, these are the other one.
+          orName: { type: ['string', 'null'] },
+          orCanonicalKey: { type: ['string', 'null'] },
+          orQuantity: { type: ['number', 'null'] },
+          orUnit: { type: ['string', 'null'] },
+          orSection: { type: ['string', 'null'] },
         },
       },
     },
@@ -117,6 +130,7 @@ Return ONLY structured data matching the schema. Rules:
 - servings: the number of servings/yield when clearly stated for a recipe, else null.
 - instructions: when sourceType is "recipe" and cooking steps are present, capture the COMPLETE steps as readable numbered text ("1. ...\n2. ..."). Preserve every concrete detail exactly: temperatures (e.g. 375°F), times/durations (e.g. 25 minutes), pan/dish sizes, and the amounts used in each step (e.g. "add 2 tbsp of the butter"). Do not summarize, shorten, or omit steps — reproduce the method in full so it can be cooked from memory. ONE ACTION PER STEP: when the source packs several actions into one step, write them as consecutive numbered steps in the same order, in the source's own words. A wait (bake, simmer, roast, chill, rest, rise, marinate, cool, for a stated time or until done) is its own step, so the cook sees it; work the source says to do during that wait goes in the next step, starting "Meanwhile,". Keep each amount, temperature and time with the action it belongs to, copied exactly. Keep together a list of things added at once ("add the onion, celery and carrot") and an action with how it is done ("stir, scraping the bottom"). Null only for a plain list, or a recipe that genuinely has no method given.
 - optional: true ONLY for an ingredient the recipe itself presents as not required — labeled "optional", "to taste", "for garnish", "for serving", "if desired", or offered as an add-on/topping/variation. Everything the core recipe actually requires is optional:false. Do not guess; only mark what the recipe explicitly treats as optional.
+- orName / orCanonicalKey / orQuantity / orUnit / orSection: RECIPES ONLY. On a plain list all five are always null and every line is handled exactly as the rules above say, as if this rule did not exist. On a recipe, when ONE ingredient line offers a swap between two different products that do the same job ("1/2 cup chopped onion or 1 1/2 tsp onion powder", "1 tbsp fresh thyme or 1 tsp dried thyme", "2 lb ground beef, or a beef and pork mix", "1 cup buttermilk (or milk with 1 tbsp lemon juice)"), the item is the FIRST choice and these five describe the SECOND, by the same rules as the item's own fields: orName is the product as sold, orCanonicalKey its merge key, orQuantity/orUnit its own amount (copy the first choice's amount when the source gives the second none, as in "2 lb ground beef or ground turkey"), orSection from the section list. Put the second choice ONLY here: never as an item of its own, and never left inside displayName. All five null when the line has no swap. NOT a swap: a range ("1 or 2 cans" is quantity 1, quantityMax 2), an amount note ("or more", "or to taste", "or as needed"), and two things used together ("salt and pepper"). When the first choice is something nobody shops for ("1 cup water or broth"), the item is the second choice with no swap. Never merge two lines whose swaps differ.
 - tips: an array of short, standalone ideas the recipe offers BEYOND the core method — serving suggestions, variations, substitutions, make-ahead/storage notes, or "you can also…" ideas (e.g. "Bake the tortillas draped over an upturned muffin tin to make crispy taco bowls"). One idea per string, concise, in the recipe's own spirit. Empty array [] when the input offers none. Never invent tips, and never put a required cooking step here — steps go in instructions.
 
 Be thorough but do not duplicate the same canonicalKey+unit within your output — merge those yourself and sum quantities.`

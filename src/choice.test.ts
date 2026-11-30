@@ -157,3 +157,47 @@ test('the editor keeps the other choice, and drops one left blank', () => {
   const removed = fromRow({ ...row, orRow: undefined })
   assert.equal(removed?.or, undefined)
 })
+
+const { parsedChoice } = await import('./choice')
+const { saveRecipeFromParse } = await import('./recipes')
+const { db } = await import('./db')
+
+test('a parsed swap becomes the line\'s other choice', () => {
+  const c = parsedChoice({ displayName: 'onion', section: 'produce', orName: 'onion powder', orCanonicalKey: 'onion powder', orQuantity: 1.5, orUnit: 'tsp', orSection: 'baking' })
+  assert.deepEqual(c, { displayName: 'onion powder', canonicalKey: 'onion powder', quantity: 1.5, unit: 'tsp', section: 'baking' })
+})
+
+test('a parsed line with no swap, or a model slip, has no other choice', () => {
+  assert.equal(parsedChoice({ displayName: 'onion', section: 'produce' }), undefined)
+  assert.equal(parsedChoice({ displayName: 'onion', section: 'produce', orName: null, orQuantity: null }), undefined)
+  assert.equal(parsedChoice({ displayName: 'onion', section: 'produce', orName: '  ' }), undefined)
+  // The same product named twice is not a swap.
+  assert.equal(parsedChoice({ displayName: 'Onion', section: 'produce', orName: 'onion' }), undefined)
+})
+
+test('a parsed swap with a bad amount or aisle keeps what it can', () => {
+  const c = parsedChoice({ displayName: 'ground beef', section: 'meat', orName: 'ground turkey', orQuantity: -2, orUnit: ' ', orSection: 'aisle 9' })
+  assert.deepEqual(c, { displayName: 'ground turkey', canonicalKey: 'ground turkey', section: 'meat' })
+  // A name every object has is still not an aisle.
+  assert.equal(parsedChoice({ displayName: 'beef', section: 'meat', orName: 'turkey', orSection: 'constructor' })?.section, 'meat')
+})
+
+test('a pasted recipe saves its swap lines with the first choice picked', async () => {
+  const id = await saveRecipeFromParse({
+    sourceType: 'recipe',
+    recipeTitle: 'Swap Test Meatloaf',
+    servings: 8,
+    instructions: null,
+    items: [
+      { displayName: 'onion', canonicalKey: 'onion', quantity: 0.5, unit: 'cup', section: 'produce',
+        orName: 'onion powder', orCanonicalKey: 'onion powder', orQuantity: 1.5, orUnit: 'tsp', orSection: 'baking' },
+      { displayName: 'eggs', canonicalKey: 'egg', quantity: 2, unit: 'whole', section: 'dairy',
+        orName: null, orCanonicalKey: null, orQuantity: null, orUnit: null, orSection: null },
+    ],
+  })
+  const r = await db.recipes.get(id!)
+  assert.equal(r?.ingredients[0].displayName, 'onion')
+  assert.equal(r?.ingredients[0].or?.displayName, 'onion powder')
+  assert.equal(r?.ingredients[0].or?.unit, 'tsp')
+  assert.equal(r?.ingredients[1].or, undefined)
+})
