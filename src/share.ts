@@ -1,4 +1,4 @@
-import { canonicalize, db, type Item, type ListKind, type Recipe, type RecipeIngredient, type RecipeMethod, type Section } from './db'
+import { canonicalize, db, type Item, type ListKind, type Recipe, type RecipeChoice, type RecipeIngredient, type RecipeMethod, type Section } from './db'
 import { methodsOf, methodsText } from './methods'
 
 /**
@@ -29,6 +29,9 @@ export interface SharedItem {
   p?: string // packaging
   t?: string // detail — the refined product/brand, list items only
   m?: number // quantityMax — the top of a range, recipe lines only (#811)
+  // The other choice of an "or" line (#1084), recipe lines only. The line
+  // itself is the pick, so a reader from before it shows the pick alone.
+  or?: SharedItem
 }
 
 export type SharePayload =
@@ -174,6 +177,7 @@ const toShared = (i: {
   packaging?: string
   detail?: string
   quantityMax?: number
+  or?: RecipeChoice
 }): SharedItem => ({
   n: i.displayName,
   k: i.canonicalKey,
@@ -189,6 +193,7 @@ const toShared = (i: {
   ...(i.packaging ? { p: i.packaging } : {}),
   ...(i.detail ? { t: i.detail } : {}),
   ...(i.quantityMax != null ? { m: i.quantityMax } : {}),
+  ...(i.or ? { or: toShared(i.or) } : {}),
 })
 
 /** The Buy layer of a shared line, in Item field names. */
@@ -245,6 +250,7 @@ export function sharedToLine(i: SharedItem): RecipeIngredient {
   const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
   const q = num(i.q)
   const m = num(i.m)
+  const choice = sharedChoice(i.or)
   return {
     displayName: i.n,
     canonicalKey: i.k,
@@ -257,7 +263,18 @@ export function sharedToLine(i: SharedItem): RecipeIngredient {
     section: str(i.s) ? i.s : 'other',
     optional: i.x === true || undefined,
     quantityMax: m != null && q != null && m > q ? m : undefined,
+    ...(choice ? { or: choice } : {}),
   }
+}
+
+/** A link's other choice (#1084): a line's fields without its own `or` or
+ *  `optional`, or nothing when it has no name. One level only. */
+function sharedChoice(raw: unknown): RecipeChoice | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const s = raw as SharedItem
+  if (typeof s.n !== 'string' || !s.n.trim()) return undefined
+  const { optional: _o, or: _r, ...c } = sharedToLine({ ...s, or: undefined, k: typeof s.k === 'string' && s.k ? s.k : canonicalize(s.n) })
+  return c
 }
 
 const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v : undefined)

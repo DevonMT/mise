@@ -1,5 +1,5 @@
 import type { Recipe, RecipeIngredient, RecipeMethod } from './db'
-import { kitchenNumber } from './recipeText'
+import { choiceText, otherChoice } from './choice'
 
 /**
  * Recipe methods (#1029): one dish, several ways to cook it.
@@ -155,11 +155,8 @@ export function withViewLines(
 }
 
 function lineText(i: RecipeIngredient): string {
-  if (i.quantity == null) return i.displayName
-  const lo = kitchenNumber(i.quantity)
-  const q = i.quantityMax != null ? `${lo} to ${kitchenNumber(i.quantityMax)}` : lo
-  const unit = i.unit && i.unit !== 'whole' ? ` ${i.unit}` : ''
-  return `${q}${unit} ${i.displayName}`
+  const alt = otherChoice(i)
+  return choiceText(i) + (alt ? `, or ${choiceText(alt)}` : '')
 }
 
 /**

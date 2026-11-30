@@ -1,6 +1,7 @@
 import type { Recipe, RecipeIngredient, RecipeMethod } from './db'
 import { formatBuy, packCount } from './list'
 import { kitchenNumber, unitWord } from './amount'
+import { choiceText, otherChoice } from './choice'
 
 export { kitchenNumber }
 
@@ -15,6 +16,12 @@ export { kitchenNumber }
 
 
 function line(ing: RecipeIngredient, factor: number): string {
+  // The other choice of an "or" line (#1084) rides at the end, scaled too.
+  const alt = otherChoice(ing)
+  return lineOnly(ing, factor) + (alt ? `, or ${choiceText(alt, factor)}` : '')
+}
+
+function lineOnly(ing: RecipeIngredient, factor: number): string {
   // "15 oz can" tells the person at the shelf which one; the count scales like
   // addRecipeToList's does, rounding up to whole packs.
   const pack = formatBuy({

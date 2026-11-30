@@ -18,7 +18,8 @@ import { splitSteps } from './stepSplit'
 import { IngredientSheet } from './IngredientSheet'
 import { MatchNames } from './MatchNamesSheet'
 import { whenInStep } from './sync'
-import { allLines, methodsOf, recipeView, rememberMethod, rememberedMethod } from './methods'
+import { allLines, methodsOf, recipeView, rememberMethod, rememberedMethod, withViewLines } from './methods'
+import { choiceText, otherChoice, swapChoice } from './choice'
 
 /** Title or any ingredient, case- and accent-insensitive: "jack" finds the
  *  enchiladas by their cheese. Exported for the tests. */
@@ -29,7 +30,9 @@ export function matchesRecipe(r: Pick<Recipe, 'title' | 'ingredients' | 'methods
   // A method's name and its own lines count too (#1029): "air fry" finds the bacon.
   const ms = methodsOf(r)
   const lines = [...r.ingredients, ...ms.flatMap((m) => m.ingredients)]
-  const hay = norm([r.title, ...ms.map((m) => m.name), ...lines.map((i) => i.displayName)].join(' '))
+  // The other choice of an "or" line counts as well (#1084).
+  const names = lines.flatMap((i) => [i.displayName, otherChoice(i)?.displayName ?? ''])
+  const hay = norm([r.title, ...ms.map((m) => m.name), ...names].join(' '))
   return words.every((w) => hay.includes(w))
 }
 
@@ -280,6 +283,41 @@ ${url}`)
   }
   const anyEstimate = view.ingredients.some((i) => i.sizeEstimated || i.amountEstimated)
 
+  // An "or" line (#1084): the other choice under the line, and a tap swaps
+  // them. Saved to the recipe, so the pick stays until switched back, on
+  // every device, and the list and Cook Mode use it. Written into the recipe
+  // as it is now, and only if that line is still the one tapped.
+  const switchChoice = async (i: number) => {
+    if (recipe.id == null) return
+    const id = recipe.id
+    const methodId = view.method?.id
+    const was = view.ingredients[i]
+    await db.transaction('rw', db.recipes, async () => {
+      const now = await db.recipes.get(id)
+      if (!now) return
+      const lines = recipeView(now, methodId).ingredients
+      const at = lines[i]
+      if (!at || at.displayName !== was?.displayName || otherChoice(at)?.displayName !== otherChoice(was)?.displayName) return
+      const patch = withViewLines(now, methodId, lines.map((l, j) => (j === i ? swapChoice(l) : l)))
+      if (patch) await db.recipes.update(id, patch)
+    })
+  }
+  const orPick = (ing: Recipe['ingredients'][number], i: number) => {
+    const alt = otherChoice(ing)
+    if (!alt) return null
+    const words = choiceText(alt, factor)
+    return (
+      <button
+        className="or-pick"
+        aria-label={`Use ${words} instead of ${choiceText(ing, factor)}`}
+        onClick={() => void switchChoice(i)}
+      >
+        <span className="or-words">or {words}</span>
+        <span className="or-act">Use Instead</span>
+      </button>
+    )
+  }
+
   // Standard sizes fill in by themselves from the pack table (#821, was the
   // Standardize button): no model call, and a write only when a line changes.
   // A line the table can't size is Refine's, in the Add sheet.
@@ -385,6 +423,7 @@ ${url}`)
             />
             <span className="ing-name">{ing.displayName}</span>
             {amountOf(ing)}
+            {orPick(ing, i)}
           </div>
         ))}
       </div>
@@ -397,7 +436,7 @@ ${url}`)
               const on = optSel.has(i)
               return (
                 <div key={i} className="opt-wrap">
-                  <div className={on ? 'opt-row on' : 'opt-row'}>
+                  <div className={`opt-row${on ? ' on' : ''}${otherChoice(ing) ? ' has-or' : ''}`}>
                     <button
                       className="row-hit"
                       aria-label={`Include ${ing.displayName}`}
@@ -409,6 +448,7 @@ ${url}`)
                     </span>
                     <span className="ing-name">{ing.displayName}</span>
                     {amountOf(ing)}
+                    {orPick(ing, i)}
                   </div>
                   <button
                     className="opt-more"

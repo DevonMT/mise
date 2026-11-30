@@ -257,7 +257,15 @@ export type RecipeIngredient = Pick<
    *  low end, which the recipe shows and cooks with; buying covers this one,
    *  because you can't un-buy at the stove (#811). */
   quantityMax?: number
+  /** The other choice for this line (#1084): "or 1½ tsp onion powder". The
+   *  line's own fields are always the PICKED choice, so everything that reads
+   *  a line (the list, Cook Mode, pantry skips, an older build) uses the pick
+   *  untouched; switching swaps the two (choice.ts). */
+  or?: RecipeChoice
 }
+
+/** One side of an "or" line: an ingredient without the line-level fields. */
+export type RecipeChoice = Omit<RecipeIngredient, 'optional' | 'or'>
 
 /** A saved recipe. */
 export interface Recipe {

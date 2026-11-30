@@ -68,6 +68,12 @@ addEventListener('hashchange', () => location.reload())
     return typeof i.b === 'number' && i.b > 1 ? kitchen(i.b) + ' × ' + label : label
   }
   const named = (i) => str(i.n) + (pack(i) ? ' (' + pack(i) + ')' : '')
+  // The other choice of an "or" line (#1084): "or 1½ tsp onion powder".
+  const orOf = (i) => (i.or && typeof i.or === 'object' && str(i.or.n).trim() ? i.or : null)
+  const orText = (i) => {
+    const o = orOf(i)
+    return o ? 'or ' + (amount(o) ? amount(o) + ' ' : '') + named(o) : ''
+  }
 
   const fill = (listId, items) => fillList($(listId), items)
   const fillList = (ul, items) => {
@@ -81,6 +87,12 @@ addEventListener('hashchange', () => location.reload())
         li.append(q)
       }
       li.append(document.createTextNode(named(i)))
+      if (orOf(i)) {
+        const o = document.createElement('span')
+        o.className = 'or'
+        o.textContent = orText(i)
+        li.append(o)
+      }
       ul.append(li)
     }
   }
@@ -183,7 +195,7 @@ addEventListener('hashchange', () => location.reload())
   $('import').href = '/#i=' + body
 
   const asText = () => {
-    const line = (i) => '• ' + (amount(i) ? amount(i) + ' ' : '') + named(i)
+    const line = (i) => '• ' + (amount(i) ? amount(i) + ' ' : '') + named(i) + (orOf(i) ? ', ' + orText(i) : '')
     const out = [title]
     if (recipe.servings) out.push('Serves ' + kitchen(Number(recipe.servings)))
     out.push('', 'INGREDIENTS', ...required.map(line))

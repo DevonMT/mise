@@ -1768,6 +1768,50 @@
   flex: 1;
 }
 
+/* An "or" line's other choice (#1084): its own row under the line, above the
+   row's tap overlay like .amt-tap, so it is a separate target. */
+.opt-row.has-or {
+  flex-wrap: wrap;
+}
+.or-pick {
+  position: relative;
+  z-index: 1;
+  flex: 1 0 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  min-height: var(--tap);
+  margin: -4px 0 -8px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.92rem;
+  text-align: left;
+  cursor: pointer;
+}
+.opt-row .or-pick {
+  flex-basis: calc(100% - 36px);
+  margin-left: 36px;
+}
+.or-words {
+  flex: 1 1 14ch;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.or-act {
+  flex: 0 0 auto;
+  font-weight: 700;
+  color: var(--accent);
+}
+.or-pick:hover .or-act,
+.or-pick:focus-visible .or-act {
+  text-decoration: underline;
+}
+
 /* ---- Tips & ideas (recipe detail) ---- */
 .tips {
   margin: 4px 0 16px;
@@ -3277,6 +3321,27 @@
  * one 343px line would make every one of them too small to hit. */
 .recipe-editor .form-label {
   margin-top: 18px;
+}
+.ed-line {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 6px;
+}
+.ed-line .ed-row {
+  border-bottom: none;
+}
+/* The other choice of an "or" line (#1084), set in under its line. */
+.ed-or {
+  margin-left: 12px;
+  padding: 6px 0 6px 10px;
+  border-left: 3px solid var(--accent-soft);
+}
+.ed-add-or {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--tap);
+  padding: 0 10px;
+  font-size: 0.88rem;
 }
 .ed-row {
   display: grid;

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { canonicalize, db, type Recipe, type RecipeIngredient, type Section } from './db'
+import { canonicalize, db, type Recipe, type RecipeChoice, type RecipeIngredient, type Section } from './db'
 import { methodsOf, newMethodId, settleMethods } from './methods'
 import { SECTIONS } from './sections'
 import { Icon } from './Icon'
@@ -20,13 +20,28 @@ import { SplitStepsSheet } from './SplitStepsSheet'
  * A full-screen view rather than a sheet, for the same reason Refine is one: a
  * tall bottom sheet in the installed app left its lower controls untappable.
  */
-type Row = RecipeIngredient & { key: number; qtyText: string; origName: string; origAmount: string }
+type Row = RecipeIngredient & {
+  key: number
+  qtyText: string
+  origName: string
+  origAmount: string
+  /** The other choice of an "or" line (#1084), edited like a line of its own. */
+  orRow?: Row
+}
 
 let nextKey = 1
 const amountText = (qtyText: string, unit?: string) => `${qtyText.trim()}|${(unit ?? '').trim()}`
 const toRow = (i: RecipeIngredient): Row => {
   const qtyText = i.quantity != null ? String(i.quantity) : ''
-  return { ...i, key: nextKey++, qtyText, origName: i.displayName, origAmount: amountText(qtyText, i.unit) }
+  const { or, ...line } = i
+  return {
+    ...line,
+    key: nextKey++,
+    qtyText,
+    origName: i.displayName,
+    origAmount: amountText(qtyText, i.unit),
+    ...(or ? { orRow: toRow(or) } : {}),
+  }
 }
 
 /** A row back into an ingredient. Exported for the tests.
@@ -37,7 +52,7 @@ const toRow = (i: RecipeIngredient): Row => {
  * ("chicken breast" for "boneless skinless chicken breasts") and is what lets
  * two recipes' chicken merge on one line. */
 export function fromRow(r: Row): RecipeIngredient | null {
-  const { key: _k, qtyText, origName, origAmount, ...rest } = r
+  const { key: _k, qtyText, origName, origAmount, orRow, ...rest } = r
   const name = rest.displayName.trim()
   if (!name) return null
   const q = qtyText.trim() === '' ? undefined : Number(qtyText.trim().replace(',', '.'))
@@ -61,7 +76,16 @@ export function fromRow(r: Row): RecipeIngredient | null {
     amountEstimated: rest.amountEstimated && !amountChanged ? true : undefined,
     // A renamed line is a new question for Standardize, as is a dropped pack.
     estimateAsked: rest.estimateAsked && name === origName.trim() && !('estimateAsked' in repack) ? true : undefined,
+    // The other choice saves by the same rules; one left blank is no choice.
+    or: orRow ? choiceFromRow(orRow) : undefined,
   }
+}
+
+function choiceFromRow(r: Row): RecipeChoice | undefined {
+  const line = fromRow({ ...r, orRow: undefined })
+  if (!line) return undefined
+  const { optional: _o, or: _r, ...choice } = line
+  return choice
 }
 
 export type { Row as EditorRow }
@@ -186,64 +210,95 @@ export function RecipeEditor({ recipe, onClose }: { recipe: Recipe; onClose: () 
     onClose()
   }
 
+  /** Amount, unit, name and aisle: a line's cells, and its other choice's. */
+  const cells = (r: Row, patch: (p: Partial<Row>) => void, nameCap: string) => (
+    <>
+      <label className="cell ed-qty">
+        <span className="cell-cap">Amount</span>
+        <input
+          className="field"
+          inputMode="decimal"
+          value={r.qtyText}
+          onChange={(e) => patch({ qtyText: e.target.value })}
+        />
+      </label>
+      <label className="cell ed-unit">
+        <span className="cell-cap">Unit</span>
+        <input
+          className="field"
+          value={r.unit ?? ''}
+          onChange={(e) => patch({ unit: e.target.value })}
+        />
+      </label>
+      <label className="cell ed-name">
+        <span className="cell-cap">{nameCap}</span>
+        <input
+          className="field"
+          value={r.displayName}
+          onChange={(e) => patch({ displayName: e.target.value })}
+        />
+      </label>
+      <select
+        className="field ed-section"
+        aria-label={nameCap === 'Ingredient' ? 'Aisle' : 'Aisle for the swap'}
+        value={r.section}
+        onChange={(e) => patch({ section: e.target.value as Section })}
+      >
+        {SECTIONS.map((s) => (
+          <option key={s.key} value={s.key}>
+            {s.label}
+          </option>
+        ))}
+      </select>
+    </>
+  )
+
   const rowEditor = (r: Row, update: RowsUpdate) => {
     const patch = (p: Partial<Row>) => update((rs) => rs.map((x) => (x.key === r.key ? { ...x, ...p } : x)))
+    // The other choice (#1084) edits in place under its line.
+    const patchOr = (p: Partial<Row>) =>
+      update((rs) => rs.map((x) => (x.key === r.key && x.orRow ? { ...x, orRow: { ...x.orRow, ...p } } : x)))
     return (
-      <div key={r.key} className="ed-row">
-        <label className="cell ed-qty">
-          <span className="cell-cap">Amount</span>
-          <input
-            className="field"
-            inputMode="decimal"
-            value={r.qtyText}
-            onChange={(e) => patch({ qtyText: e.target.value })}
-          />
-        </label>
-        <label className="cell ed-unit">
-          <span className="cell-cap">Unit</span>
-          <input
-            className="field"
-            value={r.unit ?? ''}
-            onChange={(e) => patch({ unit: e.target.value })}
-          />
-        </label>
-        <label className="cell ed-name">
-          <span className="cell-cap">Ingredient</span>
-          <input
-            className="field"
-            value={r.displayName}
-            onChange={(e) => patch({ displayName: e.target.value })}
-          />
-        </label>
-        <select
-          className="field ed-section"
-          aria-label="Aisle"
-          value={r.section}
-          onChange={(e) => patch({ section: e.target.value as Section })}
-        >
-          {SECTIONS.map((s) => (
-            <option key={s.key} value={s.key}>
-              {s.label}
-            </option>
-          ))}
-        </select>
-        {/* A checkbox that says what it is: the old toggle's label was its state
-            in lowercase ("main" / "optional") and read as a tag (#1034). */}
-        <label className="ed-opt">
-          <input
-            type="checkbox"
-            checked={!!r.optional}
-            onChange={(e) => patch({ optional: e.target.checked || undefined })}
-          />
-          Optional
-        </label>
-        <button
-          className="ed-del"
-          onClick={() => update((rs) => rs.filter((x) => x.key !== r.key))}
-          aria-label={`Remove ${r.displayName || 'ingredient'}`}
-        >
-          <Icon name="x" size={16} />
-        </button>
+      <div key={r.key} className="ed-line">
+        <div className="ed-row">
+          {cells(r, patch, 'Ingredient')}
+          {/* A checkbox that says what it is: the old toggle's label was its state
+              in lowercase ("main" / "optional") and read as a tag (#1034). */}
+          <label className="ed-opt">
+            <input
+              type="checkbox"
+              checked={!!r.optional}
+              onChange={(e) => patch({ optional: e.target.checked || undefined })}
+            />
+            Optional
+          </label>
+          <button
+            className="ed-del"
+            onClick={() => update((rs) => rs.filter((x) => x.key !== r.key))}
+            aria-label={`Remove ${r.displayName || 'ingredient'}`}
+          >
+            <Icon name="x" size={16} />
+          </button>
+        </div>
+        {r.orRow ? (
+          <div className="ed-row ed-or">
+            {cells(r.orRow, patchOr, 'Or use')}
+            <button
+              className="ed-del"
+              onClick={() => patch({ orRow: undefined })}
+              aria-label={`Remove the swap for ${r.displayName || 'this ingredient'}`}
+            >
+              <Icon name="x" size={16} />
+            </button>
+          </div>
+        ) : (
+          <button
+            className="ghost ed-add-or"
+            onClick={() => patch({ orRow: toRow({ displayName: '', canonicalKey: '', section: r.section }) })}
+          >
+            <Icon name="plus" size={14} /> Add a Swap
+          </button>
+        )}
       </div>
     )
   }
