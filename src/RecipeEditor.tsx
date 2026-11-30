@@ -129,6 +129,8 @@ export function RecipeEditor({ recipe, onClose }: { recipe: Recipe; onClose: () 
   const [title, setTitle] = useState(recipe.title)
   const [servings, setServings] = useState(recipe.servings ? String(recipe.servings) : '')
   const [rows, setRows] = useState<Row[]>(() => recipe.ingredients.map(toRow))
+  // The swap row just added by Add Swap (#1086), whose name takes the cursor.
+  const [focusSwap, setFocusSwap] = useState<number | null>(null)
   // With methods, `instructions` is only their text copy (methods.ts), not steps of its own.
   const [instructions, setInstructions] = useState(had.length ? '' : (recipe.instructions ?? ''))
   const [tips, setTips] = useState((recipe.tips ?? []).join('\n'))
@@ -210,8 +212,9 @@ export function RecipeEditor({ recipe, onClose }: { recipe: Recipe; onClose: () 
     onClose()
   }
 
-  /** Amount, unit, name and aisle: a line's cells, and its other choice's. */
-  const cells = (r: Row, patch: (p: Partial<Row>) => void, nameCap: string) => (
+  /** Amount, unit, name and aisle: a line's cells, and its other choice's.
+   *  `focus` puts the cursor in the name: a swap just added is typed into next. */
+  const cells = (r: Row, patch: (p: Partial<Row>) => void, nameCap: string, focus = false) => (
     <>
       <label className="cell ed-qty">
         <span className="cell-cap">Amount</span>
@@ -235,6 +238,8 @@ export function RecipeEditor({ recipe, onClose }: { recipe: Recipe; onClose: () 
         <input
           className="field"
           value={r.displayName}
+          // oxlint-disable-next-line jsx-a11y/no-autofocus -- only right after Add Swap, which the cook just tapped
+          autoFocus={focus}
           onChange={(e) => patch({ displayName: e.target.value })}
         />
       </label>
@@ -258,20 +263,21 @@ export function RecipeEditor({ recipe, onClose }: { recipe: Recipe; onClose: () 
     // The other choice (#1084) edits in place under its line.
     const patchOr = (p: Partial<Row>) =>
       update((rs) => rs.map((x) => (x.key === r.key && x.orRow ? { ...x, orRow: { ...x.orRow, ...p } } : x)))
+    // Add Swap and Remove Swap (#1086) sit in the line itself, with no row of
+    // their own. Focus follows: into the new swap's name, or back to Add Swap.
+    const addSwap = () => {
+      const orRow = toRow({ displayName: '', canonicalKey: '', section: r.section })
+      setFocusSwap(orRow.key)
+      patch({ orRow })
+    }
+    const removeSwap = () => {
+      patch({ orRow: undefined })
+      requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-add-swap="${r.key}"]`)?.focus())
+    }
     return (
       <div key={r.key} className="ed-line">
         <div className="ed-row">
           {cells(r, patch, 'Ingredient')}
-          {/* A checkbox that says what it is: the old toggle's label was its state
-              in lowercase ("main" / "optional") and read as a tag (#1034). */}
-          <label className="ed-opt">
-            <input
-              type="checkbox"
-              checked={!!r.optional}
-              onChange={(e) => patch({ optional: e.target.checked || undefined })}
-            />
-            Optional
-          </label>
           <button
             className="ed-del"
             onClick={() => update((rs) => rs.filter((x) => x.key !== r.key))}
@@ -279,25 +285,40 @@ export function RecipeEditor({ recipe, onClose }: { recipe: Recipe; onClose: () 
           >
             <Icon name="x" size={16} />
           </button>
+          <div className="ed-tools">
+            {/* A checkbox that says what it is: the old toggle's label was its state
+                in lowercase ("main" / "optional") and read as a tag (#1034). */}
+            <label className="ed-opt">
+              <input
+                type="checkbox"
+                checked={!!r.optional}
+                onChange={(e) => patch({ optional: e.target.checked || undefined })}
+              />
+              Optional
+            </label>
+            {!r.orRow && (
+              <button
+                className="ed-swap"
+                data-add-swap={r.key}
+                aria-label={`Add Swap for ${r.displayName || 'this ingredient'}`}
+                onClick={addSwap}
+              >
+                <Icon name="swap" size={15} strokeWidth={2.2} /> Add Swap
+              </button>
+            )}
+          </div>
         </div>
-        {r.orRow ? (
+        {r.orRow && (
           <div className="ed-row ed-or">
-            {cells(r.orRow, patchOr, 'Or use')}
+            {cells(r.orRow, patchOr, 'Swap', r.orRow.key === focusSwap)}
             <button
-              className="ed-del"
-              onClick={() => patch({ orRow: undefined })}
-              aria-label={`Remove the swap for ${r.displayName || 'this ingredient'}`}
+              className="ed-swap ed-or-del"
+              onClick={removeSwap}
+              aria-label={`Remove Swap for ${r.displayName || 'this ingredient'}`}
             >
-              <Icon name="x" size={16} />
+              Remove Swap
             </button>
           </div>
-        ) : (
-          <button
-            className="ghost ed-add-or"
-            onClick={() => patch({ orRow: toRow({ displayName: '', canonicalKey: '', section: r.section }) })}
-          >
-            <Icon name="plus" size={14} /> Add a Swap
-          </button>
         )}
       </div>
     )

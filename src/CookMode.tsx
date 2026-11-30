@@ -23,6 +23,7 @@ import { SplitStepsSheet } from './SplitStepsSheet'
 import { useAiEnabled } from './edition'
 import { askContext } from './ask'
 import { AskPanel } from './AskPanel'
+import { SwapPill } from './SwapPill'
 
 /**
  * Cook mode: one step at a time, big, with the screen kept awake.
@@ -112,6 +113,7 @@ export function CookMode({
   factor,
   includeOptional,
   onToggleOptional,
+  onSwitchChoice,
   onClose,
 }: {
   /** The whole recipe; Cook Mode cooks one method's view of it (#1029). */
@@ -126,6 +128,9 @@ export function CookMode({
   /** Flips one optional ingredient's include state. The set lives on the detail
    *  page, so a choice made here is still there when cooking ends (#1000). */
   onToggleOptional: (i: number) => void
+  /** Makes an "or" line's other choice the pick and saves the recipe (#1086),
+   *  the same call as the detail page's pill. */
+  onSwitchChoice: (i: number) => void
   onClose: () => void
 }) {
   // Ask (#1003): open across steps, its question and answer per step.
@@ -296,7 +301,18 @@ export function CookMode({
       <AmountTap line={ing} factor={factor} estimated={ing.amountEstimated} className="cook-amt" plain={plain} />
     )
 
-  const ingredientCells = (ing: Recipe['ingredients'][number], ticked: boolean, box = true) => (
+  // An "or" line's other choice (#1086), so the cook can switch at the stove.
+  // It takes a line of its own under the row: the name column is too narrow on
+  // a phone for "or 2 lb ground turkey" beside the amount. A row that is itself
+  // a button shows it as words only.
+  const nameCell = (ing: Recipe['ingredients'][number], i: number, tappable = true) => (
+    <>
+      <span className="cook-name">{ing.displayName}</span>
+      <SwapPill line={ing} factor={factor} onSwitch={tappable ? () => onSwitchChoice(i) : undefined} />
+    </>
+  )
+
+  const ingredientCells = (ing: Recipe['ingredients'][number], i: number, ticked: boolean, box = true) => (
     <>
       {box && (
         <span className="opt-check" aria-hidden="true">
@@ -304,7 +320,7 @@ export function CookMode({
         </span>
       )}
       {amountCell(ing, !box)}
-      <span className="cook-name">{ing.displayName}</span>
+      {nameCell(ing, i, box)}
     </>
   )
 
@@ -312,7 +328,7 @@ export function CookMode({
   const gatherRow = (ing: Recipe['ingredients'][number], i: number) => (
     <div key={i} className={got.has(i) ? 'cook-ing on' : 'cook-ing'}>
       <button className="row-hit" aria-label={ing.displayName} aria-pressed={got.has(i)} onClick={() => toggle(i)} />
-      {ingredientCells(ing, got.has(i))}
+      {ingredientCells(ing, i, got.has(i))}
     </div>
   )
 
@@ -505,7 +521,7 @@ export function CookMode({
                             <span className="opt-check opt-add" aria-hidden="true">
                               <Icon name="plus" size={16} />
                             </span>
-                            {ingredientCells(ing, false, false)}
+                            {ingredientCells(ing, i, false, false)}
                             <span className="cook-include">Include</span>
                           </button>
                         )}
@@ -595,7 +611,7 @@ export function CookMode({
                     return (
                       <li key={i} className={left ? 'cook-step-line off' : 'cook-step-line'}>
                         {amountCell(ing)}
-                        <span className="cook-name">{ing.displayName}</span>
+                        {nameCell(ing, i)}
                         {left && <span className="cook-left">Left Out</span>}
                       </li>
                     )

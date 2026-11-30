@@ -19,6 +19,8 @@ const PATHS: Record<string, string> = {
   plus: '<path d="M12 5v14M5 12h14"/>',
   check: '<path d="M5 12l5 5L20 6"/>',
   x: '<path d="M6 6l12 12M18 6L6 18"/>',
+  // Two arrows passing: an "or" line's other choice (#1086).
+  swap: '<path d="M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/>',
   trash: '<path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13"/>',
   share: '<path d="M12 3v12M8 7l4-4 4 4M5 12v7a1 1 0 001 1h12a1 1 0 001-1v-7"/>',
   message: '<path d="M4 5h16v11H10l-4 4v-4H4z"/>',

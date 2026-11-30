@@ -12,6 +12,8 @@ import { readSetting } from './prefs'
 import { useAiEnabled } from './edition'
 import { Icon } from './Icon'
 import { Sheet } from './Sheet'
+import { SwapPill } from './SwapPill'
+import { swapChoice } from './choice'
 
 /**
  * The step between a recipe and a list (#811, quieter since #821). Each line
@@ -34,7 +36,8 @@ interface Row {
   inPantry: boolean
   /** A size chip the person tapped. */
   chosen?: PackSize
-  /** The Soup Can chip changed the line, so the recipe is saved with it on Add. */
+  /** The Soup Can chip or a swap (#1086) changed the line, so the recipe is
+   *  saved with it on Add. */
   answered?: boolean
 }
 
@@ -78,6 +81,8 @@ export function AddRecipeSheet({
   const [main, setMain] = useState<List | null>(null)
   const [subs, setSubs] = useState<List[]>([])
   const [target, setTarget] = useState<Target | null>(null)
+  // The pantry's keys, kept so a swapped line is checked against them again.
+  const [keys, setKeys] = useState<{ staples: Set<string>; stocked: Set<string> } | null>(null)
 
   // The main list and its sub-lists. Started from a sub-list, its parent is main.
   useEffect(() => {
@@ -101,6 +106,7 @@ export function AddRecipeSheet({
     let live = true
     void Promise.all([getStapleKeys(), getInStockKeys()]).then(([staples, stocked]) => {
       if (!live) return
+      setKeys({ staples, stocked })
       const out: Row[] = []
       recipe.ingredients.forEach((ing, i) => {
         if (isStaple(staples, ing)) return
@@ -117,6 +123,17 @@ export function AddRecipeSheet({
 
   const patch = (i: number, p: Partial<Row>) =>
     setRows((rs) => rs && rs.map((r) => (r.i === i ? { ...r, ...p } : r)))
+
+  // An "or" line's other choice (#1086), switched here and saved to the recipe
+  // with the Add, like the Soup Can chip. Saving on tap would rebuild every
+  // row from the recipe and lose the ticks and sizes picked so far. The new
+  // pick gets its own pantry check and its own sizes.
+  const switchRow = (r: Row) => {
+    const ing = swapChoice(r.ing)
+    const inPantry = !!keys && (isStaple(keys.stocked, ing) || isStaple(keys.staples, ing))
+    if (open === r.i) setOpen(null)
+    patch(r.i, { ing, answered: true, chosen: undefined, inPantry, include: !inPantry })
+  }
 
   /** What each row will put on the list right now. */
   const plans = useMemo(() => (rows ?? []).map((r) => buyLine(r.ing, factor, r.chosen)), [rows, factor])
@@ -251,7 +268,10 @@ export function AddRecipeSheet({
               </button>
               <div className="rev-body">
                 <div className="rev-top">
-                  <span className="rev-name">{r.ing.displayName}</span>
+                  <span className="rev-name">
+                    {r.ing.displayName}
+                    <SwapPill line={r.ing} factor={factor} onSwitch={() => switchRow(r)} />
+                  </span>
                   {r.inPantry && <span className="rev-tag">In Pantry</span>}
                 </div>
                 <div className="buy-lines">

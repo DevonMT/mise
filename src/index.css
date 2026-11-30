@@ -1768,48 +1768,63 @@
   flex: 1;
 }
 
-/* An "or" line's other choice (#1084): its own row under the line, above the
-   row's tap overlay like .amt-tap, so it is a separate target. */
-.opt-row.has-or {
-  flex-wrap: wrap;
+/* An "or" line's other choice (#1086, SwapPill.tsx): "or [⇄ 2 lb ground
+   turkey]" right after the name, in the same line of text. It wraps under the
+   name as a whole when it doesn't fit, and a long pill wraps inside itself.
+   Sizes in em, so it follows Cook Mode's bigger text. */
+.or-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  vertical-align: middle;
+  font-weight: 400;
+  color: var(--muted);
 }
-.or-pick {
+.or-word {
+  flex: 0 0 auto;
+}
+.swap-pill {
+  /* Above a row's tap overlay (.row-hit), like .amt-tap. */
   position: relative;
   z-index: 1;
-  flex: 1 0 100%;
-  display: flex;
-  flex-wrap: wrap;
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 4px 12px;
-  min-height: var(--tap);
-  margin: -4px 0 -8px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--muted);
+  gap: 5px;
+  min-width: 0;
+  padding: 3px 10px 3px 8px;
+  border: 1.5px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--accent);
   font: inherit;
-  font-size: 0.92rem;
+  font-size: 0.88em;
+  font-weight: 600;
+  line-height: 1.3;
   text-align: left;
   cursor: pointer;
 }
-.opt-row .or-pick {
-  flex-basis: calc(100% - 36px);
-  margin-left: 36px;
+/* 44px to tap without making the row taller (#1035). */
+.swap-pill::before {
+  content: '';
+  position: absolute;
+  inset: -9px -3px;
 }
-.or-words {
-  flex: 1 1 14ch;
+.swap-pill .icon {
+  flex: 0 0 auto;
+}
+.swap-words {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.or-act {
-  flex: 0 0 auto;
-  font-weight: 700;
-  color: var(--accent);
+.swap-words.plain {
+  font-size: 0.88em;
 }
-.or-pick:hover .or-act,
-.or-pick:focus-visible .or-act {
-  text-decoration: underline;
+@media (hover: hover) {
+  .swap-pill:hover {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
 }
 
 /* ---- Tips & ideas (recipe detail) ---- */
@@ -3065,6 +3080,18 @@
     z-index: -1;
     background: var(--scrim-strong);
   }
+  /* The dialog's own background, over the scrim (#1086). `.fullview` makes a
+     stacking context (fixed, z-index 60), so the z-index -1 scrim above paints
+     after the dialog's background and tinted it gray in light mode. Same
+     z-index, later in the tree: this one paints over it, under the content. */
+  .fullview::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background: inherit;
+  }
 }
 
 @keyframes dialog-in {
@@ -3316,43 +3343,27 @@
 }
 
 /* ---- Recipe editor ----------------------------------------------------- *
- * One row per ingredient. On a phone the row wraps: amount, unit and name on
- * the first line, aisle and the two buttons on the second — five controls in
- * one 343px line would make every one of them too small to hit. */
+ * One block per ingredient. On a phone: amount, unit, name and remove on the
+ * first line, then aisle, Optional and Add Swap; five controls in one 343px
+ * line would make every one of them too small to hit. On a wider screen the
+ * aisle joins the first line. A swap (#1086) is one inset row under its line,
+ * and Add Swap / Remove Swap are text buttons in the line, never a row of
+ * their own, so a recipe with no swaps is no taller for having them. */
 .recipe-editor .form-label {
   margin-top: 18px;
 }
 .ed-line {
+  padding: 10px 0;
   border-bottom: 1px solid var(--line);
-  padding-bottom: 6px;
-}
-.ed-line .ed-row {
-  border-bottom: none;
-}
-/* The other choice of an "or" line (#1084), set in under its line. */
-.ed-or {
-  margin-left: 12px;
-  padding: 6px 0 6px 10px;
-  border-left: 3px solid var(--accent-soft);
-}
-.ed-add-or {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: var(--tap);
-  padding: 0 10px;
-  font-size: 0.88rem;
 }
 .ed-row {
   display: grid;
-  grid-template-columns: 64px 72px 1fr;
-  /* The two buttons share the 'act' cell, one at each end of it. */
+  grid-template-columns: 56px 64px minmax(0, 1fr) var(--tap);
   grid-template-areas:
-    'qty unit name'
-    'aisle aisle act';
+    'qty unit name del'
+    'aisle aisle tools tools';
   gap: var(--space-2);
-  padding: 10px 0;
-  border-bottom: 1px solid var(--line);
+  align-items: end;
 }
 .ed-row .field {
   min-height: var(--tap);
@@ -3363,10 +3374,17 @@
 .ed-qty { grid-area: qty; }
 .ed-unit { grid-area: unit; }
 .ed-name { grid-area: name; min-width: 0; }
-.ed-section { grid-area: aisle; }
+.ed-section { grid-area: aisle; min-width: 0; }
+.ed-del { grid-area: del; }
+.ed-tools {
+  grid-area: tools;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-3);
+  min-width: 0;
+}
 .ed-opt {
-  grid-area: act;
-  justify-self: start;
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -3383,14 +3401,50 @@
   accent-color: var(--accent);
 }
 .ed-del {
-  grid-area: act;
-  justify-self: end;
   width: var(--tap);
   height: var(--tap);
   display: flex;
   align-items: center;
   justify-content: center;
   color: var(--muted);
+}
+/* Add Swap and Remove Swap: quiet text buttons, 44px tall. */
+.ed-swap {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: var(--tap);
+  padding: 0 4px;
+  margin: 0 -4px;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .ed-swap:hover {
+    text-decoration: underline;
+  }
+}
+/* The other choice, set in under its line: no remove ×, so the line's × is
+   the only one in the block. */
+.ed-or {
+  grid-template-columns: 56px 64px minmax(0, 1fr);
+  grid-template-areas:
+    'qty unit name'
+    'aisle aisle tools';
+  margin: var(--space-2) 0 0 var(--space-2);
+  padding: 2px 0 2px var(--space-3);
+  border-left: 3px solid var(--accent-soft);
+}
+.ed-or-del {
+  grid-area: tools;
+  justify-self: start;
+  margin: 0;
 }
 .ed-add {
   margin-top: 10px;
@@ -3403,12 +3457,19 @@
 }
 @media (min-width: 700px) {
   .ed-row {
-    grid-template-columns: 64px 80px 1fr 170px auto var(--tap);
-    grid-template-areas: 'qty unit name aisle opt del';
-    align-items: end;
+    grid-template-columns: 64px 80px minmax(0, 1fr) 170px var(--tap);
+    grid-template-areas:
+      'qty unit name aisle del'
+      'tools tools tools tools tools';
+    row-gap: 0;
   }
-  .ed-opt { grid-area: opt; }
-  .ed-del { grid-area: del; }
+  .ed-or {
+    grid-template-columns: 64px 80px minmax(0, 1fr) 170px auto;
+    grid-template-areas: 'qty unit name aisle tools';
+  }
+  .ed-or-del {
+    align-self: end;
+  }
 }
 
 /* ---- Recipe methods (#1029) ---------------------------------------------- *
@@ -3724,6 +3785,21 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+/* An "or" line's other choice (#1086): a line of its own under the row, from
+   the amount's edge (past the tick box on Gather), after Include. */
+.cook-ing {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+.cook-ing > .or-line,
+.cook-step-line > .or-line {
+  order: 1;
+  flex: 1 0 100%;
+}
+.cook-ing > .or-line {
+  flex-basis: calc(100% - 36px);
+  margin-left: 36px;
+}
 /* The heat a later step needs, on Gather (#1034). */
 .cook-heat {
   margin: 0 0 12px;
@@ -3792,8 +3868,9 @@
 }
 .cook-step-line {
   display: flex;
+  flex-wrap: wrap; /* an "or" line's other choice goes under (#1086) */
   align-items: baseline;
-  gap: 12px;
+  gap: 4px 12px;
   padding: 10px 14px;
   border-bottom: 1px solid var(--line);
   background: var(--surface);

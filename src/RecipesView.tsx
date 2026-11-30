@@ -18,8 +18,10 @@ import { splitSteps } from './stepSplit'
 import { IngredientSheet } from './IngredientSheet'
 import { MatchNames } from './MatchNamesSheet'
 import { whenInStep } from './sync'
-import { allLines, methodsOf, recipeView, rememberMethod, rememberedMethod, withViewLines } from './methods'
-import { choiceText, otherChoice, swapChoice } from './choice'
+import { allLines, methodsOf, recipeView, rememberMethod, rememberedMethod } from './methods'
+import { otherChoice } from './choice'
+import { SwapPill } from './SwapPill'
+import { switchChoiceIn } from './swapSave'
 
 /** Title or any ingredient, case- and accent-insensitive: "jack" finds the
  *  enchiladas by their cheese. Exported for the tests. */
@@ -283,39 +285,13 @@ ${url}`)
   }
   const anyEstimate = view.ingredients.some((i) => i.sizeEstimated || i.amountEstimated)
 
-  // An "or" line (#1084): the other choice under the line, and a tap swaps
-  // them. Saved to the recipe, so the pick stays until switched back, on
-  // every device, and the list and Cook Mode use it. Written into the recipe
-  // as it is now, and only if that line is still the one tapped.
-  const switchChoice = async (i: number) => {
-    if (recipe.id == null) return
-    const id = recipe.id
-    const methodId = view.method?.id
+  // An "or" line (#1084): the other choice sits after the name as a pill, and
+  // a tap on it makes it the pick, saved to the recipe (#1086, swapSave.ts).
+  // Cook Mode switches through the same call.
+  const switchChoice = (i: number) => {
     const was = view.ingredients[i]
-    await db.transaction('rw', db.recipes, async () => {
-      const now = await db.recipes.get(id)
-      if (!now) return
-      const lines = recipeView(now, methodId).ingredients
-      const at = lines[i]
-      if (!at || at.displayName !== was?.displayName || otherChoice(at)?.displayName !== otherChoice(was)?.displayName) return
-      const patch = withViewLines(now, methodId, lines.map((l, j) => (j === i ? swapChoice(l) : l)))
-      if (patch) await db.recipes.update(id, patch)
-    })
-  }
-  const orPick = (ing: Recipe['ingredients'][number], i: number) => {
-    const alt = otherChoice(ing)
-    if (!alt) return null
-    const words = choiceText(alt, factor)
-    return (
-      <button
-        className="or-pick"
-        aria-label={`Use ${words} instead of ${choiceText(ing, factor)}`}
-        onClick={() => void switchChoice(i)}
-      >
-        <span className="or-words">or {words}</span>
-        <span className="or-act">Use Instead</span>
-      </button>
-    )
+    if (recipe.id == null || !was) return
+    void switchChoiceIn(recipe.id, view.method?.id, i, was)
   }
 
   // Standard sizes fill in by themselves from the pack table (#821, was the
@@ -421,9 +397,11 @@ ${url}`)
               aria-label={`${ing.displayName}: add to a grocery list or the pantry`}
               onClick={() => setPicked(i)}
             />
-            <span className="ing-name">{ing.displayName}</span>
+            <span className="ing-name">
+              {ing.displayName}
+              <SwapPill line={ing} factor={factor} onSwitch={() => switchChoice(i)} />
+            </span>
             {amountOf(ing)}
-            {orPick(ing, i)}
           </div>
         ))}
       </div>
@@ -436,7 +414,7 @@ ${url}`)
               const on = optSel.has(i)
               return (
                 <div key={i} className="opt-wrap">
-                  <div className={`opt-row${on ? ' on' : ''}${otherChoice(ing) ? ' has-or' : ''}`}>
+                  <div className={on ? 'opt-row on' : 'opt-row'}>
                     <button
                       className="row-hit"
                       aria-label={`Include ${ing.displayName}`}
@@ -446,9 +424,11 @@ ${url}`)
                     <span className="opt-check" aria-hidden="true">
                       {on ? '✓' : ''}
                     </span>
-                    <span className="ing-name">{ing.displayName}</span>
+                    <span className="ing-name">
+                      {ing.displayName}
+                      <SwapPill line={ing} factor={factor} onSwitch={() => switchChoice(i)} />
+                    </span>
                     {amountOf(ing)}
-                    {orPick(ing, i)}
                   </div>
                   <button
                     className="opt-more"
@@ -547,6 +527,7 @@ ${url}`)
           factor={factor}
           includeOptional={optSel}
           onToggleOptional={toggleOpt}
+          onSwitchChoice={switchChoice}
           onClose={() => setCooking(false)}
         />
       )}

@@ -14,6 +14,17 @@
 export interface NamedLine {
   displayName: string
   canonicalKey?: string
+  /** An "or" line's other choice (#1084). The step may name either one: a
+   *  recipe that says "onion and garlic" still means the garlic powder line
+   *  when that is the pick (#1086). Read loosely, since it comes off the wire. */
+  or?: { displayName?: unknown; canonicalKey?: unknown }
+}
+
+/** Every name a line answers to: its own name and key, then its other choice's. */
+function namesOf(line: NamedLine): string[] {
+  const str = (v: unknown) => (typeof v === 'string' ? v : '')
+  const or = line.or && typeof line.or === 'object' ? line.or : undefined
+  return [line.displayName, line.canonicalKey ?? '', str(or?.displayName), str(or?.canonicalKey)]
 }
 
 /** Lowercase words with accents off and a plain plural folded: "Jalapeños" -> "jalapeno". */
@@ -42,7 +53,7 @@ const NEVER_ALONE = new Set(
 /** The phrases a line answers to: its name and key, then its own unshared words. */
 function phrases(line: NamedLine, shared: Map<string, number>): string[][] {
   const out: string[][] = []
-  for (const name of [line.displayName, line.canonicalKey ?? '']) {
+  for (const name of namesOf(line)) {
     const w = stepWords(name)
     if (w.length) out.push(w)
   }
@@ -69,7 +80,7 @@ export function linesInStep(step: string, lines: NamedLine[]): number[] {
   // How many lines each word belongs to: a word two lines share points at neither.
   const shared = new Map<string, number>()
   for (const l of lines) {
-    for (const w of new Set([...stepWords(l.displayName), ...stepWords(l.canonicalKey ?? '')])) {
+    for (const w of new Set(namesOf(l).flatMap(stepWords))) {
       shared.set(w, (shared.get(w) ?? 0) + 1)
     }
   }

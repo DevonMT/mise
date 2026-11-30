@@ -91,7 +91,7 @@ addEventListener('hashchange', () => location.reload())
         const o = document.createElement('span')
         o.className = 'or'
         o.textContent = orText(i)
-        li.append(o)
+        li.append(document.createTextNode(' '), o)
       }
       ul.append(li)
     }

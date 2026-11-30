@@ -109,3 +109,20 @@ test('a name inside a longer named line is that line, not a second one (review #
   // Named on its own elsewhere in the step, the short one still counts.
   assert.deepEqual(names('Fry the onion, then add the green onions and sugar.', lines), ['onion', 'green onions', 'sugar'])
 })
+
+test('an "or" line answers to either choice (#1086)', () => {
+  const chili = [
+    { displayName: 'ground turkey', canonicalKey: 'ground turkey', or: { displayName: 'ground beef', canonicalKey: 'ground beef' } },
+    { displayName: 'onion, finely chopped', canonicalKey: 'onion', or: { displayName: 'onion powder', canonicalKey: 'onion powder' } },
+    { displayName: 'garlic powder', canonicalKey: 'garlic powder', or: { displayName: 'garlic, minced', canonicalKey: 'garlic' } },
+    { displayName: 'chili powder', canonicalKey: 'chili powder' },
+  ]
+  // The recipe was written for the fresh garlic; garlic powder is the pick.
+  assert.deepEqual(names('Add the onion and garlic and cook 3 minutes.', chili), ['onion, finely chopped', 'garlic powder'])
+  assert.deepEqual(names('Brown the beef, about 8 minutes.', chili), ['ground turkey'])
+  // "powder" stays a generic word: the chili powder step is only chili powder.
+  assert.deepEqual(names('Stir in the chili powder.', chili), ['chili powder'])
+  // A malformed choice from another build is ignored, not thrown on.
+  const odd = [{ displayName: 'salt', canonicalKey: 'salt', or: { displayName: 7 } }]
+  assert.deepEqual(names('Season with salt.', odd), ['salt'])
+})

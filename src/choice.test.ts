@@ -201,3 +201,29 @@ test('a pasted recipe saves its swap lines with the first choice picked', async 
   assert.equal(r?.ingredients[0].or?.unit, 'tsp')
   assert.equal(r?.ingredients[1].or, undefined)
 })
+
+const { switchChoiceIn } = await import('./swapSave')
+
+test('a tap on the swap saves it as the pick, and a stale tap does nothing (#1086)', async () => {
+  const onion: RecipeIngredient = {
+    displayName: 'onion, finely chopped', canonicalKey: 'onion', quantity: 0.5, unit: 'cup', section: 'produce',
+    or: { displayName: 'onion powder', canonicalKey: 'onion powder', quantity: 1.5, unit: 'tsp', section: 'pantry' },
+  }
+  const salt: RecipeIngredient = { displayName: 'salt', canonicalKey: 'salt', section: 'pantry' }
+  const id = (await db.recipes.add({ title: 'Swap Tap Chili', servings: 6, ingredients: [salt, onion], createdAt: 1 })) as number
+
+  assert.equal(await switchChoiceIn(id, undefined, 1, onion), true)
+  let r = await db.recipes.get(id)
+  assert.equal(r?.ingredients[1].displayName, 'onion powder')
+  assert.equal(r?.ingredients[1].or?.displayName, 'onion, finely chopped')
+  assert.equal(r?.ingredients[0].displayName, 'salt')
+
+  // The screen still showed the onion as the pick: that line has moved on, so
+  // the tap is not applied a second time (it would switch it back).
+  assert.equal(await switchChoiceIn(id, undefined, 1, onion), false)
+  // A line with no swap, or an index past the end, is left alone.
+  assert.equal(await switchChoiceIn(id, undefined, 0, salt), false)
+  assert.equal(await switchChoiceIn(id, undefined, 5, onion), false)
+  r = await db.recipes.get(id)
+  assert.equal(r?.ingredients[1].displayName, 'onion powder')
+})
