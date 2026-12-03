@@ -3,6 +3,7 @@ import { addItem, findMergeTarget, formatQty } from './list'
 import { DEFAULT_PANTRY_UID, ensurePantryList } from './lists'
 import { sameIngredient } from './match'
 import { listAmount } from './packSizes'
+import { aisleFiler } from './catalog'
 
 /** The part of a recipe line the ingredient sheet needs. */
 export type IngredientLine = Pick<RecipeIngredient, 'displayName' | 'canonicalKey' | 'section'> &
@@ -72,14 +73,14 @@ export async function addIngredientToList(
   factor: number,
   listId: number,
 ): Promise<ListAdd> {
-  const input = {
+  const input = (await aisleFiler())({
     listId,
     displayName: ing.displayName,
     canonicalKey: ing.canonicalKey,
     // An estimated amount stays on the recipe, so the line merges (listAmount).
     ...listAmount(ing, factor),
     section: ing.section,
-  }
+  })
   const target = await findMergeTarget(input)
   const id = await addItem(input)
   return { result: target ? 'merged' : 'added', listId, item: (await db.items.get(id))! }
@@ -101,7 +102,7 @@ export async function addIngredientToPantry(ing: IngredientLine): Promise<Pantry
     await db.items.update(target.id, { checked: false })
     return { result: 'restocked', item: { ...target, checked: false } }
   }
-  const id = await addItem({ ...input, section: ing.section })
+  const id = await addItem((await aisleFiler())({ ...input, section: ing.section }))
   return { result: 'added', item: (await db.items.get(id))! }
 }
 

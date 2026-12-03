@@ -340,7 +340,7 @@ export function CaptureSheet({
             <p className="review-hint">
               {includedCount} of {rows.length} will be added. Tap the box to include or skip one.{' '}
               {plain
-                ? 'Aisles come from what you’ve added before.'
+                ? 'Each aisle is where you put that item before, or Mise’s guess when it’s new.'
                 : 'Always-on-hand items, pantry items, and optional extras start unchecked.'}
               {isRecipe && ' The recipe is saved to Recipes.'}
               {isRecipe && parsed?.tips && parsed.tips.length > 0 && (

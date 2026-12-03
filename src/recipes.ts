@@ -8,6 +8,7 @@ import { learnSizes, refreshLearnedSizes } from './learnedSizes'
 import { allLines, methodsOf, recipeView, rememberedMethod, withAllLines } from './methods'
 import { keepingStamps } from './sync'
 import { parsedChoice } from './choice'
+import { aisleFiler } from './catalog'
 
 const KNOWN_UNITS = new Set([
   'cup', 'cups', 'tbsp', 'tsp', 'oz', 'lb', 'lbs', 'g', 'kg', 'ml', 'l',
@@ -257,14 +258,14 @@ export async function addRecipeToList(
   listId: number,
   includeOptional?: Set<number>,
 ): Promise<{ added: number; skipped: Skipped[] }> {
-  const [staples, stocked] = await Promise.all([getStapleKeys(), getInStockKeys()])
+  const [staples, stocked, fileAisle] = await Promise.all([getStapleKeys(), getInStockKeys(), aisleFiler()])
   let added = 0
   const skipped: Skipped[] = []
   for (let i = 0; i < recipe.ingredients.length; i++) {
     const ing = recipe.ingredients[i]
     if (isStaple(staples, ing)) continue
     if (ing.optional && !includeOptional?.has(i)) continue
-    const line = recipeListLine(ing, factor, listId, buyLine(ing, factor).plan)
+    const line = fileAisle(recipeListLine(ing, factor, listId, buyLine(ing, factor).plan))
     if (isStaple(stocked, ing)) {
       skipped.push(line)
       continue

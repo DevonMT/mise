@@ -6,6 +6,7 @@ import { getInStockKeys } from './lists'
 import { getStapleKeys, isStaple, refineItems, type RefineOption } from './parse'
 import { buyLine, buyQuantity, recipeAmount, soupCanToggle } from './buy'
 import { recipeListLine } from './recipes'
+import { aisleFiler } from './catalog'
 import { createSubList } from './move'
 import type { PackSize } from './packSizes'
 import { readSetting } from './prefs'
@@ -184,13 +185,14 @@ export function AddRecipeSheet({
         ? { id: await createSubList(main, target.newSub), name: target.newSub.trim() || 'Saved for Later' }
         : target
     let n = 0
+    const fileAisle = await aisleFiler()
     for (let k = 0; k < rows.length; k++) {
       const r = rows[k]
       if (!r.include) continue
       const picked = refined?.get(r.i)
       const pack = picked ? fromOption(picked) : plans[k].plan
       const extra = picked ? { detail: picked.label, section: picked.section as Section } : undefined
-      await addItem(recipeListLine(r.ing, factor, to.id, pack, extra))
+      await addItem(fileAisle(recipeListLine(r.ing, factor, to.id, pack, extra)))
       n++
     }
     // A Soup Can answer is the recipe's too: save it so it is set next time.

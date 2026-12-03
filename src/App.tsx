@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { db, liveLists, listTree, subListParent, type Item, type List, type Section, type Schedule } from './db'
+import { db, canonicalize, liveLists, listTree, subListParent, type Item, type List, type Section, type Schedule } from './db'
+import { aisleFor, aisleIndex } from './aisleGuess'
 import { SECTIONS, SECTION_META } from './sections'
 import {
   addItem,
@@ -41,7 +42,7 @@ import { SettingsView } from './Settings'
 import { RecipesView } from './RecipesView'
 import { QuickAddSheet } from './QuickAdd'
 import { RefineSheet } from './RefineView'
-import { setPrice as savePrice, setFavoriteByKey, syncCatalogName } from './catalog'
+import { setAisle, setPrice as savePrice, setFavoriteByKey, syncCatalogName } from './catalog'
 import { Sheet } from './Sheet'
 import { AccountSheet } from './AccountSheet'
 import { SwipeRow } from './SwipeRow'
@@ -1273,6 +1274,11 @@ function ItemSheet({
   const [amountStr, setAmountStr] = useState(initial ? amountField(initial) : '')
   const [buyStr, setBuyStr] = useState(initial ? formatBuy(initial) : '')
   const [section, setSection] = useState<Section>(initial?.section ?? 'other')
+  // A new item's aisle follows its name (#1047: where you filed it before,
+  // else the local table) until you pick one yourself.
+  const [aislePicked, setAislePicked] = useState(false)
+  const catalog = useLiveQuery(() => (initial || !kind.sections ? [] : db.catalog.toArray()), [])
+  const aisles = useMemo(() => aisleIndex(catalog ?? []), [catalog])
   const [priceStr, setPriceStr] = useState(catalogPrice != null ? String(catalogPrice) : '')
   const [fav, setFav] = useState(Boolean(catalogFavorite))
   // Pantry only: never put this on a list from a recipe, and don't say so.
@@ -1295,6 +1301,11 @@ function ItemSheet({
   const editing = initial != null
 
   const need = kind.quantities ? amountEdit(initial, amountStr) : { quantity: undefined, unit: undefined }
+  const typed = name.trim()
+  const aisle: Section =
+    initial || aislePicked || !kind.sections || !typed
+      ? section
+      : aisleFor(aisles, { displayName: typed, canonicalKey: canonicalize(typed), unit: need.unit })
 
   const toggleFav = async () => {
     if (!editing) return
@@ -1354,6 +1365,8 @@ function ItemSheet({
         )
       }
       await syncCatalogName(initial!.canonicalKey, trimmed, newUnit)
+      // A new aisle is remembered for the next add of it, as Refine's is (#1047).
+      if (kind.sections && section !== initial!.section) await setAisle(initial!.id!, initial!.canonicalKey, section)
       if (kindKey === 'pantry' && alwaysHave !== (initial!.alwaysHave === true)) {
         await setAlwaysHave(initial!.id!, alwaysHave)
       }
@@ -1363,7 +1376,7 @@ function ItemSheet({
         displayName: trimmed,
         quantity,
         unit: newUnit,
-        section,
+        section: aisle,
         dueAt,
         notes: kind.due || kind.schedule ? notes.trim() || undefined : undefined,
         schedule: kind.schedule ? schedule : undefined,
@@ -1545,8 +1558,11 @@ function ItemSheet({
                 <select
                   {...p}
                   className="field"
-                  value={section}
-                  onChange={(e) => setSection(e.target.value as Section)}
+                  value={aisle}
+                  onChange={(e) => {
+                    setSection(e.target.value as Section)
+                    setAislePicked(true)
+                  }}
                 >
                   {SECTIONS.map((s) => (
                     <option key={s.key} value={s.key}>

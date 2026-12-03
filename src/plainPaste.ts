@@ -1,5 +1,6 @@
 import { db, canonicalize, type Section } from './db'
 import { singularUnit } from './amount'
+import { aisleFor, aisleIndex } from './aisleGuess'
 
 /**
  * Paste a list with no model: split it, read an amount and unit off the front
@@ -133,10 +134,12 @@ export interface PlainRow extends PlainLine {
 /**
  * Parse pasted text and fill each line from the catalogue: the aisle and name
  * you used last time, the unit when you typed none, and the pack Refine chose.
+ * With no aisle of yours for it, the local guess files it (#1047, aisleGuess.ts).
  * Reads only; nothing is written until the rows are added.
  */
 export async function planPlainPaste(text: string): Promise<PlainRow[]> {
   const rows: PlainRow[] = []
+  const index = aisleIndex(await db.catalog.toArray())
   for (const entry of splitEntries(text)) {
     const line = parseEntry(entry)
     if (!line) continue
@@ -145,7 +148,7 @@ export async function planPlainPaste(text: string): Promise<PlainRow[]> {
       ...line,
       displayName: cat?.displayName ?? line.displayName,
       unit: line.unit ?? cat?.unit,
-      section: cat?.section ?? 'other',
+      section: aisleFor(index, line),
       buyCount: cat?.buyCount,
       sizeAmount: cat?.sizeAmount,
       sizeUnit: cat?.sizeUnit,

@@ -1,5 +1,6 @@
 import { db, liveLists, type CatalogEntry, type Section } from './db'
 import { estimatePrices } from './parse'
+import { aisleFor, aisleIndex } from './aisleGuess'
 
 /** Record an add into the catalog: bump its count and refresh its details.
  *  Called from addItem() so every add path (manual, capture, recipe) feeds it. */
@@ -217,3 +218,22 @@ export async function estimateStorePrices(
   return n
 }
 
+interface AisleLine {
+  displayName: string
+  canonicalKey?: string
+  unit?: string
+  packaging?: string
+  section: Section
+}
+
+/**
+ * A recipe line typed by hand (or read with no model) has no aisle, so it sits
+ * in Other. On its way to a list it is filed the way a plain add is (#1047):
+ * where you filed that ingredient before, else the local table. The recipe
+ * itself keeps Other; only the list line changes. A line with an aisle keeps it.
+ */
+export async function aisleFiler(): Promise<<T extends AisleLine>(line: T) => T> {
+  const index = aisleIndex(await db.catalog.toArray())
+  return <T extends AisleLine>(line: T): T =>
+    line.section === 'other' ? { ...line, section: aisleFor(index, line) } : line
+}

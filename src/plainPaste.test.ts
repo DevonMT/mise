@@ -74,7 +74,7 @@ test('the example list adds three merged items with remembered aisles, offline',
   assert.equal(rows.length, 3)
   assert.equal(rows[0]!.section, 'meat', 'aisle remembered')
   assert.equal(rows[1]!.unit, 'gal', 'usual unit when none typed')
-  assert.equal(rows[2]!.section, 'other', 'unknown stays other')
+  assert.equal(rows[2]!.section, 'pantry', 'guessed locally (#1047)')
   for (const r of rows) {
     await addItem({ listId, displayName: r.displayName, canonicalKey: r.canonicalKey,
       quantity: r.quantity, unit: r.unit, section: r.section })
@@ -85,4 +85,17 @@ test('the example list adds three merged items with remembered aisles, offline',
   assert.equal(items.find((i) => i.canonicalKey === 'ground beef')!.quantity, 3)
   assert.equal(items.find((i) => i.canonicalKey === 'milk')!.section, 'dairy')
   assert.deepEqual(calls, [], 'nothing reached /api/parse')
+})
+
+test('a recipe line in Other is filed on its way to a list; one with an aisle keeps it (#1047)', async () => {
+  await db.catalog.clear()
+  await db.catalog.add({ canonicalKey: 'tortilla', displayName: 'Tortillas', section: 'deli',
+    count: 1, favorite: false, lastAdded: 1, uid: 'C-t' } as never)
+  const { aisleFiler } = await import('./catalog')
+  const file = await aisleFiler()
+  assert.equal(file({ displayName: 'tortillas', canonicalKey: 'tortilla', section: 'other' }).section, 'deli', 'your filing')
+  assert.equal(file({ displayName: 'black beans', canonicalKey: 'black bean', section: 'other' }).section, 'pantry')
+  assert.equal(file({ displayName: 'corn', unit: 'can', section: 'other' }).section, 'pantry')
+  assert.equal(file({ displayName: 'milk', section: 'frozen' }).section, 'frozen', 'an aisle already given stays')
+  assert.equal(file({ displayName: 'birthday candles', section: 'other' }).section, 'other')
 })
