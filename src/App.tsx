@@ -63,9 +63,10 @@ import { usePointer } from './ds/usePointer'
 import { RecipePickSheet } from './RecipePick'
 import { MoveSheet, type MovePick } from './MoveSheet'
 import { Field } from './Field'
+import { AddRecipeSheet } from './AddRecipeSheet'
 import { createSubList, dropIfEmpty, moveItems } from './move'
 import { retireBacklog } from './retire'
-import { addSkipped, shopTheWeek, skippedMessage, type Skipped } from './recipes'
+import { addSkipped, planTheWeek, skippedMessage, type Skipped, type WeekPlan } from './recipes'
 import { itemName, titleCase } from './titleCase'
 
 type SheetState = null | 'new' | Item
@@ -120,6 +121,8 @@ export default function App() {
   const [selectMode, setSelectMode] = useState(false)
   const [selected, setSelected] = useState<Set<number>>(new Set())
   const [moveOpen, setMoveOpen] = useState(false)
+  // Shop the Week's review (#1114): the week's recipes and the list it starts on.
+  const [weekShop, setWeekShop] = useState<{ plan: WeekPlan; listId: number } | null>(null)
   const [toast, setToast] = useState<{
     msg: string
     undo?: () => void
@@ -353,7 +356,7 @@ export default function App() {
       showToast('Nothing planned that came from a recipe.')
       return
     }
-    const r = await shopTheWeek(planned, target.id)
+    const r = await planTheWeek(planned)
     if (!r.recipes) {
       showToast(
         r.notThisWeek
@@ -362,16 +365,21 @@ export default function App() {
       )
       return
     }
+    // The same review as a recipe's Add (#1114): what is already on the list
+    // shows there, and the Add has Undo.
+    setWeekShop({ plan: r, listId: target.id })
+  }
+  /** The toast after Shop the Week's Add: meals, then what was left out. */
+  const weekAdded = (r: WeekPlan, msg: string, to: { id: number; name: string }, undo: () => Promise<void>) => {
+    setWeekShop(null)
     const extra = [
       r.notThisWeek ? `${r.notThisWeek} not this week` : '',
       r.missing ? `${r.missing} had no recipe` : '',
     ].filter(Boolean)
-    const msg =
-      `Added ${r.meals} ${r.meals === 1 ? 'meal' : 'meals'} to ${target.name}` +
-      (extra.length ? ` · ${extra.join(' · ')}` : '')
-    const undo = () => void r.undo().then(() => showToast(`Took them back off ${target.name}`))
-    if (r.skipped.length) skippedToast(r.skipped, msg, undo)
-    else showToast(msg, undo)
+    showToast(
+      `${msg} for ${r.meals} ${r.meals === 1 ? 'meal' : 'meals'}` + (extra.length ? ` · ${extra.join(' · ')}` : ''),
+      () => void undo().then(() => showToast(`Took them back off ${to.name}`)),
+    )
   }
 
   const showToast = (msg: string, undo?: () => void, action?: { label: string; run: () => void }) => {
@@ -559,6 +567,7 @@ export default function App() {
   })
   useBackLayer(moveOpen, () => setMoveOpen(false))
   useBackLayer(menuOpen, () => setMenuOpen(false))
+  useBackLayer(weekShop !== null, () => setWeekShop(null))
   useBackLayer(addMenuOpen, () => setAddMenuOpen(false))
   useBackLayer(switcherOpen, () => setSwitcherOpen(false))
   useBackLayer(manageOpen, () => setManageOpen(false))
@@ -1213,6 +1222,15 @@ export default function App() {
       {refineOpen && <RefineSheet listId={activeId} onClose={() => setRefineOpen(false)} />}
 
       {recipeFormOpen && <RecipeForm onClose={() => setRecipeFormOpen(false)} />}
+      {weekShop && (
+        <AddRecipeSheet
+          sources={weekShop.plan.sources}
+          listId={weekShop.listId}
+          title="Shop the Week"
+          onClose={() => setWeekShop(null)}
+          onDone={(msg, to, undo) => weekAdded(weekShop.plan, msg, to, undo)}
+        />
+      )}
 
       {capture !== null && (
         <CaptureSheet

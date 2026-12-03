@@ -27,7 +27,9 @@ Object.defineProperty(globalThis, 'window', {
 
 const { db } = await import('./db')
 const { addItem, mergedPacks } = await import('./list')
-const { shopTheWeek, timesThisWeek } = await import('./recipes')
+const { planTheWeek, recipeListLine, timesThisWeek } = await import('./recipes')
+const { addWithUndo } = await import('./alreadyOn')
+const { buyLine } = await import('./buy')
 
 const can15 = { buyCount: 2, sizeAmount: 15, sizeUnit: 'oz', packaging: 'can' }
 
@@ -99,7 +101,7 @@ test('no schedule is "unplaced", not "never"', () => {
 
 // ── shop the week ──────────────────────────────────────────────────────────
 
-test('shop the week scales by how often, skips what is not this week, and undoes exactly', async () => {
+test('the week plan scales by how often, skips what is not this week, and its Add undoes exactly', async () => {
   await db.items.clear()
   await db.recipes.clear()
   const grocery = 50
@@ -124,12 +126,19 @@ test('shop the week scales by how often, skips what is not this week, and undoes
   const entry = (recipeUid: string, schedule?: import('./db').Schedule) =>
     ({ listId: plan, displayName: recipeUid, canonicalKey: recipeUid, section: 'other' as const,
        checked: false, backlog: false, createdAt: 1, recipeUid, schedule })
-  const r = await shopTheWeek([
+  const r = await planTheWeek([
     entry('chili', { every: 'week', days: [1, 4] }),             // twice
     entry('tacos'),                                              // unplaced: once
     entry('soup', { every: 'days', interval: 2, from: new Date(2026, 9, 10).getTime() }), // not this week
     entry('gone', { every: 'week', days: [2] }),                 // recipe deleted
-  ], grocery, MON)
+  ], MON)
+  assert.equal((await db.items.filter((i) => i.listId === grocery).toArray()).length, before.length, 'planning writes nothing')
+  assert.deepEqual(r.sources.map((s) => [s.recipe.uid, s.factor]), [['chili', 2], ['tacos', 1]])
+
+  // What the Add sheet does with every line ticked (#1114).
+  const lines = r.sources.flatMap(({ recipe, factor }) =>
+    recipe.ingredients.map((ing) => recipeListLine(ing, factor, grocery, buyLine(ing, factor).plan)))
+  const { undo } = await addWithUndo(grocery, lines)
 
   assert.deepEqual({ recipes: r.recipes, meals: r.meals, notThisWeek: r.notThisWeek, missing: r.missing },
                    { recipes: 2, meals: 3, notThisWeek: 1, missing: 1 })
@@ -141,7 +150,7 @@ test('shop the week scales by how often, skips what is not this week, and undoes
   assert.equal(beef?.quantity, 4, '1 already there + chili twice + tacos once')
   assert.ok(!rows.some((i) => i.canonicalKey === 'broth'), 'soup is not this week')
 
-  await r.undo()
+  await undo()
   const after = await db.items.filter((i) => i.listId === grocery).toArray()
   assert.equal(after.length, before.length, 'the added lines are gone')
   assert.equal((await db.items.get(beefId))?.quantity, 1, 'the merged line is back to what it was')

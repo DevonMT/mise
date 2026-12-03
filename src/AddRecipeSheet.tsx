@@ -1,13 +1,16 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useLiveQuery } from 'dexie-react-hooks'
 import { db, liveLists, subListParent, type List, type RecipeIngredient, type Section } from './db'
 import { recipeView, withViewLines, type RecipeView } from './methods'
-import { addItem, formatBuy, type NewItem } from './list'
+import { formatBuy, type NewItem } from './list'
 import { getInStockKeys } from './lists'
 import { getStapleKeys, isStaple, refineItems, type RefineOption } from './parse'
 import { buyLine, buyQuantity, recipeAmount, soupCanToggle } from './buy'
 import { recipeListLine } from './recipes'
 import { aisleFiler } from './catalog'
-import { createSubList } from './move'
+import { createSubList, dropIfEmpty } from './move'
+import { addWithUndo, onListAll, onListNote } from './alreadyOn'
+import { KINDS } from './kinds'
 import type { PackSize } from './packSizes'
 import { readSetting } from './prefs'
 import { useAiEnabled } from './edition'
@@ -25,16 +28,37 @@ import { titleCase } from './titleCase'
  * main list, one of its sub-lists, or a new sub-list named for the recipe.
  * Refine is one button for every line the table can't size. Nothing is written
  * until Add.
+ *
+ * #1114: a line whose ingredient is already on the picked list says so ("On
+ * Grocery Trip: 2 lb", alreadyOn.ts) and starts unticked when that row already
+ * holds the recipe's amount, so adding a recipe twice no longer doubles it
+ * silently. Shop the Week opens this sheet too, with one source per recipe.
+ * Add hands back an Undo that puts the list back as it was.
  */
+
+/** One recipe to add, at its scale. */
+export interface AddSource {
+  /** One method's view (#1029): only its lines are offered. */
+  recipe: RecipeView
+  factor: number
+  /** Optional lines (by index into the view) to offer; the rest are left out. */
+  includeOptional?: Set<number>
+}
 
 type Pack = Pick<NewItem, 'buyCount' | 'sizeAmount' | 'sizeUnit' | 'packaging'>
 
 interface Row {
-  /** Index into the view's ingredients (shared lines, then the method's). */
+  /** `${source}:${line}`: rows from two recipes never share a key. */
+  key: string
+  /** Index into `sources`. */
+  s: number
+  /** Index into that source's view ingredients (shared lines, then the method's). */
   i: number
   /** The line as the review sees it: the recipe's, or rewritten by the Soup Can chip. */
   ing: RecipeIngredient
-  include: boolean
+  /** The tick as the person last set it. Unset, the row follows its default:
+   *  ticked unless the pantry has it or the list already covers it. */
+  pick?: boolean
   inPantry: boolean
   /** A size chip the person tapped. */
   chosen?: PackSize
@@ -59,27 +83,26 @@ const sameSize = (a: PackSize | undefined, p: Pack | null) =>
 const norm = (s: string) => s.trim().toLowerCase()
 
 export function AddRecipeSheet({
-  recipe,
-  factor,
-  includeOptional,
+  sources,
   listId,
+  title = 'Add to a List',
   onClose,
   onDone,
 }: {
-  /** One method's view (#1029): only its lines are offered. */
-  recipe: RecipeView
-  factor: number
-  includeOptional: Set<number>
+  /** Memoize it: the rows are rebuilt (ticks and sizes lost) when it changes. */
+  sources: AddSource[]
   /** The grocery list Add started from; its main list and sub-lists are offered. */
   listId: number
+  title?: string
   onClose: () => void
-  onDone: (msg: string, listId: number) => void
+  /** `to` is where the lines went; `undo` puts that list back as it was. */
+  onDone: (msg: string, to: { id: number; name: string }, undo: () => Promise<void>) => void
 }) {
   const ai = useAiEnabled()
   const [rows, setRows] = useState<Row[] | null>(null)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
-  const [open, setOpen] = useState<number | null>(null)
+  const [open, setOpen] = useState<string | null>(null)
   const [main, setMain] = useState<List | null>(null)
   const [subs, setSubs] = useState<List[]>([])
   const [target, setTarget] = useState<Target | null>(null)
@@ -110,95 +133,114 @@ export function AddRecipeSheet({
       if (!live) return
       setKeys({ staples, stocked })
       const out: Row[] = []
-      recipe.ingredients.forEach((ing, i) => {
-        if (isStaple(staples, ing)) return
-        if (ing.optional && !includeOptional.has(i)) return
-        const inPantry = isStaple(stocked, ing)
-        out.push({ i, ing, include: !inPantry, inPantry })
+      sources.forEach(({ recipe, includeOptional }, s) => {
+        recipe.ingredients.forEach((ing, i) => {
+          if (isStaple(staples, ing)) return
+          if (ing.optional && !includeOptional?.has(i)) return
+          out.push({ key: `${s}:${i}`, s, i, ing, inPantry: isStaple(stocked, ing) })
+        })
       })
       setRows(out)
     })
     return () => {
       live = false
     }
-  }, [recipe, includeOptional])
+  }, [sources])
 
-  const patch = (i: number, p: Partial<Row>) =>
-    setRows((rs) => rs && rs.map((r) => (r.i === i ? { ...r, ...p } : r)))
+  // The picked list's rows, live, for the "On Grocery Trip" notes. A new
+  // sub-list has nothing on it yet.
+  const targetId = target && 'id' in target ? target.id : null
+  const onTarget = useLiveQuery(
+    () => (targetId == null ? [] : db.items.where('listId').equals(targetId).toArray()),
+    [targetId],
+  )
+
+  const patch = (key: string, p: Partial<Row>) =>
+    setRows((rs) => rs && rs.map((r) => (r.key === key ? { ...r, ...p } : r)))
 
   // An "or" line's other choice (#1086), switched here and saved to the recipe
   // with the Add, like the Soup Can chip. Saving on tap would rebuild every
   // row from the recipe and lose the ticks and sizes picked so far. The new
-  // pick gets its own pantry check and its own sizes.
+  // pick gets its own pantry check, list check and sizes.
   const switchRow = (r: Row) => {
     const ing = swapChoice(r.ing)
     const inPantry = !!keys && (isStaple(keys.stocked, ing) || isStaple(keys.staples, ing))
-    if (open === r.i) setOpen(null)
+    if (open === r.key) setOpen(null)
     // The tick stays as the person left it, unless the pantry decides: a pick
     // already on hand starts unticked, and one replacing it starts ticked.
-    const include = inPantry ? false : r.inPantry ? true : r.include
-    patch(r.i, { ing, answered: true, chosen: undefined, inPantry, include })
+    const pick = inPantry || r.inPantry ? undefined : r.pick
+    patch(r.key, { ing, answered: true, chosen: undefined, inPantry, pick })
   }
 
+  const factorOf = (r: Row) => sources[r.s].factor
+
   /** What each row will put on the list right now. */
-  const plans = useMemo(() => (rows ?? []).map((r) => buyLine(r.ing, factor, r.chosen)), [rows, factor])
+  const plans = useMemo(
+    () => (rows ?? []).map((r) => buyLine(r.ing, sources[r.s].factor, r.chosen)),
+    [rows, sources],
+  )
 
-  const included = (rows ?? []).filter((r) => r.include)
-  const unsized = (rows ?? []).filter((r, k) => r.include && plans[k].open === 'refine')
+  /** What the picked list already has for each row (#1114). */
+  const fuzzy = !!main && !!KINDS[main.kind]?.sections
+  const hits = useMemo(
+    () =>
+      targetId == null || !onTarget
+        ? (rows ?? []).map(() => null)
+        : onListAll(
+            onTarget,
+            (rows ?? []).map((r, k) => recipeListLine(r.ing, sources[r.s].factor, targetId, plans[k].plan)),
+            fuzzy,
+          ),
+    [rows, plans, onTarget, targetId, fuzzy, sources],
+  )
 
-  // A sub-list already named for this recipe is offered as itself, not made twice.
-  const recipeSub = subs.find((l) => norm(l.name) === norm(recipe.title))
+  const includes = (r: Row, k: number) => r.pick ?? (!r.inPantry && !hits[k]?.covers)
+  const included = (rows ?? []).filter(includes)
+  const unsized = (rows ?? []).filter((r, k) => includes(r, k) && plans[k].open === 'refine')
+
+  // A new sub-list is named for the recipe, so it is offered for one recipe only.
+  // A sub-list already named for it is offered as itself, not made twice.
+  const single = sources.length === 1 ? sources[0].recipe : null
+  const recipeSub = single && subs.find((l) => norm(l.name) === norm(single.title))
   const choices: Array<{ key: string; label: string; to: Target }> = main
     ? [
         { key: String(main.id), label: main.name, to: { id: main.id!, name: main.name } },
         ...subs.map((l) => ({ key: String(l.id), label: l.name, to: { id: l.id!, name: l.name } as Target })),
-        ...(recipeSub ? [] : [{ key: 'new', label: `New: ${titleCase(recipe.title)}`, to: { newSub: recipe.title } as Target }]),
+        ...(single && !recipeSub
+          ? [{ key: 'new', label: `New: ${titleCase(single.title)}`, to: { newSub: single.title } as Target }]
+          : []),
       ]
     : []
   const isOn = (t: Target) =>
     !!target && ('newSub' in t ? 'newSub' in target : 'id' in target && target.id === t.id)
+  const targetName = target && 'id' in target ? target.name : ''
 
   const store = (readSetting('mise.store') ?? '').trim()
   const area = (readSetting('mise.area') ?? '').trim()
 
-  /** Ask the model about the lines the table can't size; options by recipe index. */
-  const refine = async (targets: Row[]): Promise<Map<number, RefineOption>> => {
+  /** Ask the model about the lines the table can't size; options by row key. */
+  const refine = async (targets: Row[]): Promise<Map<string, RefineOption>> => {
     const items = targets.map((r) => ({
       canonicalKey: r.ing.canonicalKey,
       displayName: r.ing.displayName,
       unit: r.ing.unit,
-      quantity: buyQuantity(r.ing, factor) ?? undefined,
+      quantity: buyQuantity(r.ing, factorOf(r)) ?? undefined,
     }))
     const res = await refineItems(store, items, area)
     const byKey = new Map(res.map((x) => [x.canonicalKey, x.options]))
-    const out = new Map<number, RefineOption>()
+    const out = new Map<string, RefineOption>()
     for (const r of targets) {
       const first = byKey.get(r.ing.canonicalKey)?.[0]
-      if (first) out.set(r.i, first)
+      if (first) out.set(r.key, first)
     }
     return out
   }
 
-  const commit = async (refined?: Map<number, RefineOption>) => {
-    if (!rows || !target || !main) return
-    const to =
-      'newSub' in target
-        ? { id: await createSubList(main, target.newSub), name: target.newSub.trim() || 'Saved for Later' }
-        : target
-    let n = 0
-    const fileAisle = await aisleFiler()
-    for (let k = 0; k < rows.length; k++) {
-      const r = rows[k]
-      if (!r.include) continue
-      const picked = refined?.get(r.i)
-      const pack = picked ? fromOption(picked) : plans[k].plan
-      const extra = picked ? { detail: picked.label, section: picked.section as Section } : undefined
-      await addItem(fileAisle(recipeListLine(r.ing, factor, to.id, pack, extra)))
-      n++
-    }
-    // A Soup Can answer is the recipe's too: save it so it is set next time.
-    const answers = rows.filter((r) => r.answered)
-    if (answers.length && recipe.id != null) {
+  /** A Soup Can answer or a swap is the recipe's too: save it so it is set next time. */
+  const saveAnswers = async () => {
+    for (const [s, { recipe }] of sources.entries()) {
+      const answers = (rows ?? []).filter((r) => r.s === s && r.answered)
+      if (!answers.length || recipe.id == null) continue
       const id = recipe.id
       const lines = recipe.ingredients.map((ing, i) => answers.find((a) => a.i === i)?.ing ?? ing)
       // Filed back under the shared list or the method (#1029), into the
@@ -212,7 +254,28 @@ export function AddRecipeSheet({
         if (patch) await db.recipes.update(id, patch)
       })
     }
-    onDone(`Added ${n} to ${to.name}`, to.id)
+  }
+
+  const commit = async (refined?: Map<string, RefineOption>) => {
+    if (!rows || !target || !main) return
+    const made = 'newSub' in target
+    const to = made
+      ? { id: await createSubList(main, target.newSub), name: target.newSub.trim() || 'Saved for Later' }
+      : target
+    const fileAisle = await aisleFiler()
+    const lines: NewItem[] = []
+    rows.forEach((r, k) => {
+      if (!includes(r, k)) return
+      const picked = refined?.get(r.key)
+      const pack = picked ? fromOption(picked) : plans[k].plan
+      const extra = picked ? { detail: picked.label, section: picked.section as Section } : undefined
+      lines.push(fileAisle(recipeListLine(r.ing, factorOf(r), to.id, pack, extra)))
+    })
+    const { added, undo } = await addWithUndo(to.id, lines)
+    await saveAnswers()
+    // A sub-list this Add made goes with its lines.
+    const undoAll = made ? () => undo().then(() => dropIfEmpty(to.id)) : undo
+    onDone(`Added ${added} to ${to.name}`, to, undoAll)
   }
 
   const run = async (withRefine: boolean) => {
@@ -226,11 +289,12 @@ export function AddRecipeSheet({
     }
   }
 
-  const ready = !busy && !!rows && included.length > 0 && !!target
+  // Wait for the picked list's rows, so a covered line can't slip in unticked-to-be.
+  const ready = !busy && !!rows && included.length > 0 && !!target && (targetId == null || !!onTarget)
 
   return (
-    <Sheet className="add-recipe" label="Add to list" onClose={onClose}>
-      <h3 className="sheet-title">Add to a List</h3>
+    <Sheet className="add-recipe" label={title} onClose={onClose}>
+      <h3 className="sheet-title">{title}</h3>
       <div className="add-to" role="group" aria-label="Which list">
         {choices.map((c) => (
           <button
@@ -250,11 +314,14 @@ export function AddRecipeSheet({
         {(rows ?? []).map((r, k) => {
           const b = plans[k]
           const pack = b.plan
+          const factor = factorOf(r)
           const recipeSays = recipeAmount(r.ing, factor)
           const soup = soupCanToggle(r.ing)
           const sizes = pack && b.sizes.length > 1 ? b.sizes : []
           const canOpen = sizes.length > 0 || !!soup
-          const expanded = open === r.i && canOpen
+          const expanded = open === r.key && canOpen
+          const on = includes(r, k)
+          const hit = hits[k]
           const buys = pack && formatBuy(pack)
             ? formatBuy(pack)
             : b.loose
@@ -263,72 +330,78 @@ export function AddRecipeSheet({
                 ? 'Any size'
                 : // No pack: buy the amount itself, at the top of a range.
                   recipeAmount({ quantity: r.ing.quantityMax ?? r.ing.quantity, unit: r.ing.unit }, factor) || 'As listed'
+          // With two or more recipes, each one's lines sit under its title.
+          const heading = sources.length > 1 && (k === 0 || rows![k - 1].s !== r.s)
           return (
-            <div key={r.i} className={r.include ? 'rev-row on' : 'rev-row'}>
-              <button
-                className="rev-check"
-                aria-label={r.include ? `Leave out ${r.ing.displayName}` : `Include ${r.ing.displayName}`}
-                onClick={() => patch(r.i, { include: !r.include })}
-              >
-                {r.include && <Icon name="check" size={15} strokeWidth={3} />}
-              </button>
-              <div className="rev-body">
-                <div className="rev-top">
-                  <span className="rev-name">
-                    {titleCase(r.ing.displayName)}
-                    <SwapPill line={r.ing} factor={factor} onSwitch={() => switchRow(r)} />
-                  </span>
-                  {r.inPantry && <span className="rev-tag">In Pantry</span>}
-                </div>
-                <div className="buy-lines">
-                  {recipeSays && (
-                    <span className="buy-line">
-                      <span className="buy-label">Recipe</span> {recipeSays}
+            <div key={r.key} className="rev-wrap">
+              {heading && <h4 className="rev-group">{titleCase(sources[r.s].recipe.title)}</h4>}
+              <div className={on ? 'rev-row on' : 'rev-row'}>
+                <button
+                  className="rev-check"
+                  aria-label={on ? `Leave out ${r.ing.displayName}` : `Include ${r.ing.displayName}`}
+                  onClick={() => patch(r.key, { pick: !on })}
+                >
+                  {on && <Icon name="check" size={15} strokeWidth={3} />}
+                </button>
+                <div className="rev-body">
+                  <div className="rev-top">
+                    <span className="rev-name">
+                      {titleCase(r.ing.displayName)}
+                      <SwapPill line={r.ing} factor={factor} onSwitch={() => switchRow(r)} />
                     </span>
-                  )}
-                  {canOpen ? (
-                    <button
-                      className="buy-line buy-toggle"
-                      aria-expanded={expanded}
-                      onClick={() => setOpen(expanded ? null : r.i)}
-                    >
-                      <span className="buy-label">Buy</span> {buys}
-                      <Icon name="chevronDown" size={14} />
-                    </button>
-                  ) : (
-                    <span className="buy-line">
-                      <span className="buy-label">Buy</span> {buys}
-                    </span>
-                  )}
-                </div>
-
-                {expanded && (
-                  <div className="buy-chips">
-                    {soup && (
-                      <button
-                        className={soup.on ? 'chip on' : 'chip'}
-                        aria-pressed={soup.on}
-                        title="The recipe measures with the condensed soup's can"
-                        onClick={() => patch(r.i, { ing: soup.line, answered: true, chosen: undefined })}
-                      >
-                        Soup Can
-                      </button>
-                    )}
-                    {sizes.map((s) => {
-                      const on = sameSize(s, pack)
-                      return (
-                        <button
-                          key={`${s.size}${s.unit}${s.packaging}`}
-                          className={on ? 'chip on' : 'chip'}
-                          aria-pressed={on}
-                          onClick={() => patch(r.i, { chosen: s })}
-                        >
-                          {formatBuy({ sizeAmount: s.size, sizeUnit: s.unit, packaging: s.packaging })}
-                        </button>
-                      )
-                    })}
+                    {r.inPantry && <span className="rev-tag">In Pantry</span>}
                   </div>
-                )}
+                  <div className="buy-lines">
+                    {recipeSays && (
+                      <span className="buy-line">
+                        <span className="buy-label">Recipe</span> {recipeSays}
+                      </span>
+                    )}
+                    {canOpen ? (
+                      <button
+                        className="buy-line buy-toggle"
+                        aria-expanded={expanded}
+                        onClick={() => setOpen(expanded ? null : r.key)}
+                      >
+                        <span className="buy-label">Buy</span> {buys}
+                        <Icon name="chevronDown" size={14} />
+                      </button>
+                    ) : (
+                      <span className="buy-line">
+                        <span className="buy-label">Buy</span> {buys}
+                      </span>
+                    )}
+                  </div>
+                  {hit && <p className="rev-on-list">{onListNote(hit, targetName, r.ing.displayName)}</p>}
+
+                  {expanded && (
+                    <div className="buy-chips">
+                      {soup && (
+                        <button
+                          className={soup.on ? 'chip on' : 'chip'}
+                          aria-pressed={soup.on}
+                          title="The recipe measures with the condensed soup's can"
+                          onClick={() => patch(r.key, { ing: soup.line, answered: true, chosen: undefined })}
+                        >
+                          Soup Can
+                        </button>
+                      )}
+                      {sizes.map((s) => {
+                        const picked = sameSize(s, pack)
+                        return (
+                          <button
+                            key={`${s.size}${s.unit}${s.packaging}`}
+                            className={picked ? 'chip on' : 'chip'}
+                            aria-pressed={picked}
+                            onClick={() => patch(r.key, { chosen: s })}
+                          >
+                            {formatBuy({ sizeAmount: s.size, sizeUnit: s.unit, packaging: s.packaging })}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           )

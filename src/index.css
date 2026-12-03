@@ -1554,6 +1554,28 @@
   padding: 6px 10px;
   font-size: 0.82rem;
 }
+/* #1114: what the picked list already has for a line. An unticked row dims
+   its own parts, not the note, which is the reason it is unticked. */
+.add-recipe .rev-row {
+  opacity: 1;
+}
+.add-recipe .rev-row:not(.on) :is(.rev-check, .rev-top, .buy-lines, .buy-chips) {
+  opacity: 0.5;
+}
+.rev-on-list {
+  margin: 4px 0 0;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+.rev-group {
+  margin: var(--space-4) 0 0;
+  font-size: 0.95rem;
+  font-weight: 800;
+}
+.rev-wrap:first-child .rev-group {
+  margin-top: 0;
+}
 /* #821: the list is picked at the top of the Add sheet, every time. */
 .add-to {
   display: flex;

@@ -201,6 +201,8 @@ function RecipeDetail({
   // Pantry stock shows there, unchecked, so nothing is reported as skipped.
   const [adding, setAdding] = useState<number | null>(null)
   useBackLayer(adding !== null, () => setAdding(null))
+  // Memoized like `view`: a new array rebuilds the sheet's rows.
+  const addSources = useMemo(() => [{ recipe: view, factor, includeOptional: optSel }], [view, factor, optSel])
   const add = async () => {
     const target = await defaultGroceryListId(activeListId)
     if (target == null) {
@@ -498,15 +500,13 @@ ${url}`)
       )}
       {adding && (
         <AddRecipeSheet
-          recipe={view}
-          factor={factor}
-          includeOptional={optSel}
+          sources={addSources}
           listId={adding}
           onClose={() => setAdding(null)}
-          onDone={(msg, to) => {
+          onDone={(msg, to, undo) => {
             setAdding(null)
-            onToast(msg)
-            onDone(to, [])
+            onToast(msg, () => void undo().then(() => onToast(`Took them back off ${to.name}`)))
+            onDone(to.id, [])
           }}
         />
       )}

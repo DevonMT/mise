@@ -5,7 +5,7 @@ import { getInStockKeys } from './lists'
 import { getStapleKeys, isStaple, standardizeLines, type ParseResult } from './parse'
 import { changedCount, fillFromTable, filledCount, listAmount, mergeEstimate, openGaps } from './packSizes'
 import { learnSizes, refreshLearnedSizes } from './learnedSizes'
-import { allLines, methodsOf, recipeView, rememberedMethod, settleMethods, withAllLines } from './methods'
+import { allLines, methodsOf, recipeView, rememberedMethod, settleMethods, withAllLines, type RecipeView } from './methods'
 import { sharedText, sharedTips, type SharePayload } from './share'
 import { keepingStamps } from './sync'
 import { parsedChoice } from './choice'
@@ -466,8 +466,10 @@ export function timesThisWeek(schedule: Item['schedule'], now: number): number |
   return n
 }
 
-export type PlanShop = {
-  /** Distinct recipes that went on the list. */
+export type WeekPlan = {
+  /** Each recipe once, at how many times it is cooked this week, for the Add sheet. */
+  sources: Array<{ recipe: RecipeView; factor: number }>
+  /** Distinct recipes to shop for. */
   recipes: number
   /** Meals those stand for — chili on Monday and Thursday is two. */
   meals: number
@@ -475,14 +477,12 @@ export type PlanShop = {
   notThisWeek: number
   /** Plan entries whose recipe is gone. */
   missing: number
-  /** Lines left off because the pantry has them (see addRecipeToList). */
-  skipped: Skipped[]
-  /** Puts the grocery list back exactly as it was. */
-  undo: () => Promise<void>
 }
 
 /**
- * Shop the week: send the meals planned for the next 7 days to a shopping list.
+ * Shop the week: the meals planned for the next 7 days, ready for the Add
+ * sheet's review (#1114). Nothing is written here: the sheet shows what is
+ * already on the list, and its Add has Undo.
  *
  * Deciding what to eat and deciding what to buy are the same decision; doing
  * the second by hand from the first is the part that was happening in
@@ -494,18 +494,11 @@ export type PlanShop = {
  * week is skipped. The same recipe planned as two entries is summed before
  * scaling, so packs round up once ("1.5 cans" is two, not one plus one).
  *
- * It used to send every entry exactly once — including ones not happening this
- * week — and a second tap doubled the list with no way back. Hence `undo`.
- *
  * "Leftovers" and "Out" are plan entries with nothing to buy; they carry no
- * recipe and are not counted. Everything goes through addRecipeToList, so the
- * merge, staple- and pantry-skipping and scaling all apply.
+ * recipe and are not counted. A plan entry names a recipe, not a method
+ * (#1029): it buys the one last picked on this device, else the first.
  */
-export async function shopTheWeek(
-  planItems: Item[],
-  listId: number,
-  now = Date.now(),
-): Promise<PlanShop> {
+export async function planTheWeek(planItems: Item[], now = Date.now()): Promise<WeekPlan> {
   const recipes = await db.recipes.toArray()
   const byUid = new Map(recipes.filter((r) => r.uid).map((r) => [r.uid!, r]))
 
@@ -528,28 +521,9 @@ export async function shopTheWeek(
     factorByUid.set(entry.recipeUid, (factorByUid.get(entry.recipeUid) ?? 0) + times)
   }
 
-  // The list as it was, for undo: every row that was there, whole.
-  const before = await db.items.filter((i) => i.listId === listId).toArray()
-  const skipped: Skipped[] = []
-  for (const [uid, factor] of factorByUid) {
-    // A plan entry names a recipe, not a method (#1029): it buys the one last
-    // picked on this device, else the first.
+  const sources = [...factorByUid].map(([uid, factor]) => {
     const r = byUid.get(uid)!
-    skipped.push(...(await addRecipeToList(recipeView(r, rememberedMethod(r)), factor, listId)).skipped)
-  }
-
-  const undo = async () => {
-    const was = new Map(before.map((r) => [r.id!, r]))
-    const now = await db.items.filter((i) => i.listId === listId).toArray()
-    await db.transaction('rw', db.items, async () => {
-      for (const row of now) {
-        const old = was.get(row.id!)
-        if (!old) await db.items.delete(row.id!)
-        else if (JSON.stringify({ ...row, updatedAt: 0 }) !== JSON.stringify({ ...old, updatedAt: 0 }))
-          await db.items.put(old)
-      }
-    })
-  }
-
-  return { recipes: factorByUid.size, meals, notThisWeek, missing, skipped, undo }
+    return { recipe: recipeView(r, rememberedMethod(r)), factor }
+  })
+  return { sources, recipes: sources.length, meals, notThisWeek, missing }
 }

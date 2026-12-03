@@ -256,21 +256,35 @@ function unitsMeet(
  * Nothing is written; the stored keys are never touched.
  */
 export async function findMergeTarget(
-  input: Pick<NewItem, 'listId' | 'displayName' | 'unit' | 'backlog' | 'quantity'> & { canonicalKey?: string },
+  input: MergeProbe,
 ): Promise<Item | undefined> {
-  const canonicalKey = input.canonicalKey?.trim() || canonicalize(input.displayName)
   const list = await db.lists.get(input.listId)
   const fuzzy = !!list && !!KINDS[list.kind]?.sections
-  const sameSlot = (i: Item) => i.listId === input.listId && unitsMeet(i, input, fuzzy)
+  const rows = await db.items.where('listId').equals(input.listId).toArray()
+  return sameLineIn(rows, input, fuzzy)
+}
 
-  const exact = await db.items.where('canonicalKey').equals(canonicalKey).filter(sameSlot).first()
+type MergeProbe = Pick<NewItem, 'listId' | 'displayName' | 'unit' | 'backlog' | 'quantity'> & { canonicalKey?: string }
+
+/**
+ * findMergeTarget's rule over rows already read (`rows`: the list's, in id
+ * order), so a screen can ask it about many lines at once (#1114, the Add
+ * sheet's "On Grocery Trip" note). `fuzzy` is "the list has aisles". With
+ * `anyUnit` it finds the same ingredient whatever its unit: the row a line
+ * would sit beside rather than merge into ("2 cans" next to "1 lb").
+ */
+export function sameLineIn(rows: Item[], input: MergeProbe, fuzzy: boolean, anyUnit = false): Item | undefined {
+  const canonicalKey = input.canonicalKey?.trim() || canonicalize(input.displayName)
+  const sameSlot = (i: Item) => i.listId === input.listId && (anyUnit || unitsMeet(i, input, fuzzy))
+
+  const exact = rows.find((i) => i.canonicalKey === canonicalKey && sameSlot(i))
   const probe = { displayName: input.displayName, canonicalKey, quantity: input.quantity, unit: input.unit }
   // On a list with aisles an equal key still has to pass the matcher's guards (a counted
   // "pepper" is not the jar, ground coriander is not the fresh herb); elsewhere it is exact.
   if (exact && (!fuzzy || sameIngredient(exact, probe))) return exact
   if (!fuzzy) return undefined
   const mine = itemKeys(probe)
-  const here = await db.items.where('listId').equals(input.listId).filter(sameSlot).toArray()
+  const here = rows.filter(sameSlot)
   const same = here.find((i) => {
     for (const k of itemKeys(i)) if (mine.has(k)) return true
     return false
