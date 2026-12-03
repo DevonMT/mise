@@ -13,10 +13,10 @@ import type { ListKind } from './db'
 
 // Articles, and conjunctions and prepositions of three letters or fewer.
 const SMALL = new Set('a an the and but or nor so yet for at by in of off on out to up via as per vs n'.split(' '))
-const UNITS = new Set('oz fl lb lbs g kg mg ml l cl dl tsp tbsp tbs qt pt gal ct pk pkg cm mm'.split(' '))
+const UNITS = new Set('oz ozs fl lb lbs g kg kgs mg ml mls l cl dl tsp tsps tbsp tbsps tbs qt qts pt pts gal gals ct pk pks pkg pkgs doz cm mm ft yd yds sq'.split(' '))
 // Units only straight after a number: "2 cups rice", but "cup noodles".
 const COUNTED_UNITS = new Set(
-  'c t x cup cups teaspoon teaspoons tablespoon tablespoons ounce ounces pound pounds gram grams liter liters quart quarts pint pints gallon gallons inch inches'.split(' '),
+  'c t x in cup cups teaspoon teaspoons tablespoon tablespoons ounce ounces pound pounds gram grams liter liters quart quarts pint pints gallon gallons inch inches'.split(' '),
 )
 
 const AMOUNT = /[\d½⅓⅔¼¾⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞]$/
