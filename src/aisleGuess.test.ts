@@ -143,6 +143,21 @@ test('frozen, canned, dried and ground change the aisle', () => {
   assert.equal(s('dried oregano'), 'baking')
   assert.equal(s('ground beef'), 'meat', 'ground moves only produce')
   assert.equal(s('ground turkey'), 'meat')
+  assert.equal(s('sun dried tomatoes'), 'produce', 'dried moves only herbs and roots')
+  assert.equal(s('dried mango'), 'produce')
+})
+
+test('names whose last word belongs to another aisle (review, #1047)', () => {
+  const s = (n: string) => guessSection({ displayName: n })
+  for (const n of ['almond butter', 'cashew butter', 'sunflower butter', 'apple butter']) assert.equal(s(n), 'condiments', n)
+  assert.equal(s('veggie burgers'), 'frozen')
+  assert.equal(s('breath mints'), 'snacks')
+  assert.equal(s('pumpkin seeds'), 'snacks')
+  assert.equal(s('split peas'), 'pantry')
+  assert.equal(s('creamed corn'), 'pantry')
+  assert.equal(s('coffee filters'), 'household')
+  assert.equal(s('coconut cream'), 'pantry')
+  assert.equal(s('french onion dip'), 'dairy')
 })
 
 test('anything the table does not know is left for Other', () => {

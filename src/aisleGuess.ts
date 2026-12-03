@@ -26,9 +26,10 @@ import { itemKeys, matchKey } from './match'
  * cream", "peanut butter", "salt and pepper", "mac and cheese").
  *
  * Then three words change the aisle whatever follows them: "frozen" is
- * Frozen, "canned" is Pantry, and "dried" or "ground" moves a produce answer
- * to Baking (dried basil, ground ginger; ground beef stays Meat). A line
- * counted or packed in cans that reads as produce or meat is Pantry too (2 cans corn).
+ * Frozen, "canned" is Pantry, and "dried" or "ground" moves a herb or root
+ * to Baking (dried basil, ground ginger; sun-dried tomatoes and ground beef
+ * stay). A line counted or packed in cans that reads as produce or meat is
+ * Pantry too (2 cans corn).
  *
  * When unsure, leave it out: an item in Other is one tap to move, and a
  * confident wrong aisle sends someone across the store.
@@ -84,12 +85,13 @@ file('dairy', `
   creamer, coffee creamer, butter, margarine, egg, yogurt, greek yogurt, cheese, cream cheese,
   cottage cheese, string cheese, cheddar, mozzarella, parmesan, swiss, provolone, ricotta, feta,
   colby, monterey jack, pepper jack, colby jack, gouda, brie, blue cheese, american cheese,
-  velveeta, queso, dairy
+  velveeta, queso, french onion dip, dairy
 `)
 file('frozen', `
   ice cream, popsicle, frozen yogurt, sherbet, gelato, frozen pizza, pizza, tater tot,
   waffle, chicken nugget, nugget, fish stick, pot pie, cool whip, ice, frozen dinner, frozen meal,
-  hash brown, french fry, fries, egg roll, corn dog
+  hash brown, french fry, fries, egg roll, corn dog, veggie burger,
+  vegetable burger
 `)
 file('pantry', `
   pasta, spaghetti, penne, macaroni, elbow macaroni, rotini, fettuccine, linguine, lasagna,
@@ -102,7 +104,7 @@ file('pantry', `
   cooking spray, coconut milk, evaporated milk, condensed milk, sweetened condensed milk,
   applesauce, apple sauce, mac and cheese, macaroni and cheese, kraft dinner, bread crumb,
   breadcrumb, panko, stuffing, corn flake, instant potato, pumpkin puree, pop tart,
-  water chestnut, canned
+  water chestnut, split pea, creamed corn, coconut cream, canned
 `)
 file('baking', `
   flour, all purpose flour, bread flour, sugar, brown sugar, powdered sugar, white sugar,
@@ -121,12 +123,13 @@ file('condiments', `
   sauce, barbecue sauce, bbq sauce, soy sauce, hot sauce, worcestershire, worcestershire sauce,
   sriracha, pasta sauce, marinara, spaghetti sauce, alfredo, enchilada sauce, tomato sauce,
   pickle, relish, jam, jelly, preserve, honey, syrup, maple syrup, corn syrup, peanut butter,
-  nutella, vinegar, olive, caper, gravy
+  nutella, vinegar, olive, caper, gravy, almond butter, cashew butter, nut butter,
+  sunflower butter, apple butter
 `)
 file('snacks', `
   chip, potato chip, tortilla chip, cracker, cookie, candy, chocolate, candy bar, pretzel,
   popcorn, nut, peanut, almond, cashew, pistachio, pecan, walnut, raisin, candy corn,
-  rice cake, trail mix, granola bar, protein bar, bar,
+  rice cake, trail mix, granola bar, protein bar, bar, breath mint, pumpkin seed, sunflower seed,
   fruit snack, goldfish, dorito, cheeto, oreo, pringle, jelly bean, gummy, snack, jerky
 `)
 file('beverages', `
@@ -140,7 +143,7 @@ file('household', `
   aluminum foil, plastic wrap, wax paper, parchment paper, trash bag, garbage bag, ziploc,
   ziploc bag, sandwich bag, freezer bag, dish soap, dishwasher detergent, dishwasher pod,
   detergent, laundry detergent, fabric softener, dryer sheet, bleach, cleaner, lysol,
-  windex, sponge, disinfecting wipe, battery, light bulb, lightbulb, air freshener
+  windex, sponge, disinfecting wipe, battery, light bulb, lightbulb, air freshener, coffee filter
 `)
 file('personal', `
   shampoo, conditioner, soap, hand soap, bar soap, body wash, toothpaste, toothbrush, floss,
@@ -153,16 +156,21 @@ const SECTIONS_BY_MARKER: Array<[string, Section]> = [
   ['frozen', 'frozen'],
   ['canned', 'pantry'],
 ]
-/** Words that make a produce answer a jar in Baking: dried basil, ground ginger. */
+/** Words that make a herb or a root a jar in Baking: dried basil, ground ginger. */
 const DRY = new Set(['dried', 'dry', 'ground'])
+/** The produce that is also sold dried in the spice aisle. Sun-dried tomatoes and dried mango stay put. */
+const SPICE_PRODUCE = new Set([
+  'cilantro', 'parsley', 'basil', 'mint', 'dill', 'rosemary', 'thyme', 'sage', 'chive', 'herb',
+  'ginger', 'garlic', 'onion', 'pepper', 'jalapeno',
+])
 
 /** Longest phrase ending at the rightmost word that has one, so the head noun wins. */
-function readKey(key: string): Section | undefined {
+function readKey(key: string): { section: Section; name: string } | undefined {
   const words = key.split(' ').filter(Boolean)
   for (let end = words.length; end > 0; end--) {
     for (let start = 0; start < end; start++) {
-      const hit = TABLE[words.slice(start, end).join(' ')]
-      if (hit) return hit
+      const name = words.slice(start, end).join(' ')
+      if (TABLE[name]) return { section: TABLE[name], name }
     }
   }
   return undefined
@@ -186,9 +194,10 @@ export function guessSection(line: Line): Section | undefined {
   for (const key of keys) {
     const words = key.split(' ')
     for (const [w, s] of SECTIONS_BY_MARKER) if (words.includes(w)) return s
-    const hit = readKey(key)
-    if (!hit) continue
-    if (hit === 'produce' && words.some((w) => DRY.has(w))) return 'baking'
+    const found = readKey(key)
+    if (!found) continue
+    const hit = found.section
+    if (SPICE_PRODUCE.has(found.name) && words.some((w) => DRY.has(w))) return 'baking'
     const canned = CAN.test(line.unit?.trim() ?? '') || CAN.test(line.packaging?.trim() ?? '')
     if ((hit === 'produce' || hit === 'meat') && canned) return 'pantry'
     return hit
