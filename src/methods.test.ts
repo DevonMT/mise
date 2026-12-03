@@ -215,7 +215,7 @@ test('old build: re-saving a parse or a link over the same title keeps them (mix
   assert.equal((await db.recipes.get(id))!.methods?.length, 3)
 })
 
-test('this build never replaces a recipe with methods by title: a parse lands beside it', async () => {
+test('a parse never replaces a recipe with methods unasked: it lands beside it', async () => {
   // Its own title: the earlier tests left other bacon rows behind.
   const id = await db.recipes.add({ ...bacon(), title: 'Reparsed Bacon' })
   const { saveRecipeFromParse } = await import('./recipes')
@@ -226,7 +226,9 @@ test('this build never replaces a recipe with methods by title: a parse lands be
   const added = await saveRecipeFromParse(parse)
   assert.notEqual(added, id)
   assert.equal((await db.recipes.get(id))!.methods?.length, 3, 'the methods recipe is untouched')
-  // A plain recipe of that title is the one a re-parse replaces, as before.
+  // With no Replace Mine, nothing is replaced (#1115): it is a numbered copy.
+  assert.equal((await db.recipes.get(added!))!.title, 'Reparsed Bacon (2)')
+  // The same parse again finds that copy unchanged, and adds nothing.
   assert.equal(await saveRecipeFromParse(parse), added)
   assert.equal((await db.recipes.get(added!))!.instructions, 'Bake.')
 })

@@ -1,11 +1,12 @@
-import { db, canonicalize, newUid, type Recipe, type Item, type RecipeIngredient } from './db'
+import { db, canonicalize, newUid, type Recipe, type Item, type RecipeIngredient, type RecipeMethod } from './db'
 import { addItem, fallsOn, startOfDay, type NewItem } from './list'
 import { buyLine, type BuyPlan } from './buy'
 import { getInStockKeys } from './lists'
 import { getStapleKeys, isStaple, standardizeLines, type ParseResult } from './parse'
 import { changedCount, fillFromTable, filledCount, listAmount, mergeEstimate, openGaps } from './packSizes'
 import { learnSizes, refreshLearnedSizes } from './learnedSizes'
-import { allLines, methodsOf, recipeView, rememberedMethod, withAllLines } from './methods'
+import { allLines, methodsOf, recipeView, rememberedMethod, settleMethods, withAllLines } from './methods'
+import { sharedText, sharedTips, type SharePayload } from './share'
 import { keepingStamps } from './sync'
 import { parsedChoice } from './choice'
 import { aisleFiler } from './catalog'
@@ -49,25 +50,144 @@ export function parseManualIngredients(text: string): Recipe['ingredients'] {
     })
 }
 
+/** Text as a reader sees it: spacing and case don't make two recipes differ. */
+const words = (t: unknown) => (typeof t === 'string' ? t.replace(/\s+/g, ' ').trim().toLowerCase() : '')
+
+/** A line as the cook reads it: name, amount, unit, optional, and the swap.
+ *  Pack sizes, aisles, keys and estimate flags are left out: Mise fills those
+ *  in by itself (Standardize on open), so they never make a copy "changed". */
+function lineWords(l: Partial<RecipeIngredient> | undefined): unknown {
+  if (!l || typeof l !== 'object') return null
+  return [
+    words(l.displayName),
+    l.quantity ?? null,
+    l.quantityMax ?? null,
+    words(l.unit),
+    Boolean(l.optional),
+    l.or ? lineWords(l.or) : null,
+  ]
+}
+
+const listWords = (ls: unknown) => (Array.isArray(ls) ? ls.map(lineWords) : [])
+const tipWords = (ts: unknown) => (Array.isArray(ts) ? ts.map(words).filter(Boolean) : [])
+
+/** What a cook would call the same recipe. With methods, `instructions` is
+ *  only a text copy of them (#1029), so the methods are compared instead. */
+function recipeWords(r: Omit<Recipe, 'id'>): string {
+  const methods = methodsOf(r)
+  return JSON.stringify({
+    servings: Number(r.servings) || 0,
+    lines: listWords(r.ingredients),
+    tips: tipWords(r.tips),
+    steps: methods.length >= 2 ? '' : words(r.instructions),
+    methods:
+      methods.length >= 2
+        ? methods.map((m) => [words(m.name), words(m.pros), words(m.cons), listWords(m.ingredients), words(m.instructions), tipWords(m.tips)])
+        : [],
+  })
+}
+
+/** A saved recipe with the title a new one is about to take (#1115). */
+export interface SameTitle {
+  id: number
+  title: string
+  /** The saved one reads the same as the new one: saving again adds nothing. */
+  unchanged: boolean
+}
+
+/** A title without a trailing copy number: "Banana Bread (2)" is "Banana Bread". */
+const baseTitle = (title: string) => title.trim().replace(/\s+\(\d+\)$/, '') || title.trim()
+
+/** Saved recipes whose title starts with the same first word, the narrowest
+ *  index query that still finds "Banana  bread" for "banana bread". */
+const sameFirstWord = (title: string) =>
+  db.recipes.where('title').startsWithIgnoreCase(title.trim().split(/\s+/)[0] ?? '')
+
 /**
- * The saved recipe a new one of this title replaces, by id, or null to add it
- * beside. A recipe with methods is never replaced by title (#1029): a parse or
- * a link saved over it would silently drop the methods it holds.
+ * The saved recipe a new one would collide with by title (case and spacing
+ * ignored), or null. When it collides, an unchanged copy under that title or
+ * one of its numbered copies ("Banana Bread (2)", from an earlier Keep Both)
+ * answers first, so a link opened twice never asks or adds again; otherwise
+ * the oldest recipe of that title.
  */
-export async function recipeToReplace(title: string): Promise<number | null> {
-  const same = await db.recipes.where('title').equals(title).toArray()
-  return same.find((r) => r.id != null && methodsOf(r).length < 2)?.id ?? null
+export async function sameTitleRecipe(recipe: Omit<Recipe, 'id'>): Promise<SameTitle | null> {
+  const title = words(recipe.title)
+  if (!title) return null
+  const base = words(baseTitle(recipe.title))
+  const family = (await sameFirstWord(recipe.title).toArray()).filter((r) => {
+    const t = words(r.title)
+    return r.id != null && (t === base || (t.startsWith(base) && /^ \(\d+\)$/.test(t.slice(base.length))))
+  })
+  const same = family.filter((r) => words(r.title) === title)
+  if (!same.length) return null
+  const mine = recipeWords(recipe)
+  const twin = same.find((r) => recipeWords(r) === mine) ?? family.find((r) => recipeWords(r) === mine)
+  const hit = twin ?? same[0]
+  return { id: hit.id!, title: hit.title, unchanged: Boolean(twin) }
+}
+
+/** "Banana Bread (2)", or the next number no saved recipe has yet. A title
+ *  that already ends in a number counts on from its base ("(2)" makes "(3)"). */
+export async function freeTitle(title: string): Promise<string> {
+  const base = baseTitle(title)
+  const taken = new Set(
+    (await sameFirstWord(base).keys()).map((k) => words(k)),
+  )
+  for (let n = 2; ; n++) {
+    const next = `${base} (${n})`
+    if (!taken.has(words(next))) return next
+  }
+}
+
+/** The answer to "You already have it": replace that recipe (by id), or keep
+ *  both. With no answer, a save never replaces anything. */
+export type SameTitleChoice = { replace: number } | 'keep-both'
+
+export interface SavedRecipe {
+  id: number
+  title: string
+  /** added: a new row; replaced: the chosen row, rewritten whole; same: an
+   *  unchanged copy was already saved, so nothing was written. */
+  how: 'added' | 'replaced' | 'same'
 }
 
 /**
- * Save (or update) a recipe from a parse result, if it looks like a recipe.
- * Dedupes by title. Returns the recipe id, or null if it wasn't a recipe.
+ * Save a recipe from a link or a parse (#1115). Replace only when the cook
+ * chose it, and only the recipe they were asked about; it keeps that row's
+ * uid, so sync sends it as an edit stamped past the server's copy. Otherwise a
+ * same-title recipe is never touched: an unchanged copy writes nothing, and a
+ * changed one is added beside it under a free "(n)" title, as a new row with
+ * its own uid. Checked again inside the write, so a sync landing between the
+ * question and the tap can't turn Keep Both into an overwrite.
  */
-export async function saveRecipeFromParse(result: ParseResult): Promise<number | null> {
-  if (result.sourceType !== 'recipe' || !result.recipeTitle) return null
+export async function saveRecipe(recipe: Omit<Recipe, 'id'>, choice?: SameTitleChoice): Promise<SavedRecipe> {
+  // A fresh row: never another recipe's sync identity or stamp.
+  const { uid: _uid, updatedAt: _stamp, ...body } = recipe as Recipe
+  return db.transaction('rw', db.recipes, async () => {
+    if (choice && choice !== 'keep-both' && (await db.recipes.get(choice.replace))) {
+      // Whole: an old field the new recipe lacks goes too, methods included.
+      await db.recipes.update(choice.replace, {
+        instructions: undefined,
+        tips: undefined,
+        source: undefined,
+        methods: undefined,
+        ...body,
+      })
+      return { id: choice.replace, title: body.title, how: 'replaced' as const }
+    }
+    const same = await sameTitleRecipe(body)
+    if (same?.unchanged) return { id: same.id, title: same.title, how: 'same' as const }
+    const title = same ? await freeTitle(body.title) : body.title
+    const id = await db.recipes.add({ ...body, title } as Recipe)
+    return { id, title, how: 'added' as const }
+  })
+}
 
+/** A parse result as a recipe to save, or null when it isn't one. */
+export function recipeFromParse(result: ParseResult): Omit<Recipe, 'id'> | null {
+  if (result.sourceType !== 'recipe' || !result.recipeTitle) return null
   const tips = (result.tips ?? []).map((t) => t.trim()).filter(Boolean)
-  const recipe: Omit<Recipe, 'id'> = {
+  return {
     title: result.recipeTitle.trim(),
     servings: result.servings ?? 0,
     ingredients: result.items.map((i) => ({
@@ -94,17 +214,46 @@ export async function saveRecipeFromParse(result: ParseResult): Promise<number |
     tips: tips.length ? tips : undefined,
     source: undefined,
     createdAt: Date.now(),
-    // A parse is one method. Saving over a plain recipe of the same title
-    // replaces it whole; update() deletes this undefined key (#1029).
+    // A parse is one method. Replacing a recipe that had methods drops them:
+    // update() deletes this undefined key (#1029), and the cook chose Replace.
     methods: undefined,
   }
+}
 
-  const replace = await recipeToReplace(recipe.title)
-  let id: number
-  if (replace != null) {
-    await db.recipes.update(replace, recipe)
-    id = replace
-  } else id = await db.recipes.add(recipe as Recipe)
+/** A shared recipe as it would be saved: the lines and methods already read
+ *  from the link, so the preview, its count and the save all use the same. */
+export function recipeFromLink(
+  payload: Extract<SharePayload, { t: 'recipe' }>,
+  ingredients: RecipeIngredient[],
+  methods: RecipeMethod[] | undefined,
+): Omit<Recipe, 'id'> {
+  return {
+    title: payload.title.trim(),
+    servings: payload.servings,
+    // Text from somebody's link: a wrong type is dropped, never trusted.
+    // Methods ride along when the link has them (#1029); settled, so the text
+    // copy in `instructions` is this build's, not the link's.
+    ...(methods
+      ? settleMethods({ ingredients, tips: sharedTips(payload.tips), methods })
+      : {
+          ingredients,
+          instructions: sharedText(payload.instructions),
+          tips: sharedTips(payload.tips),
+          methods: undefined,
+        }),
+    createdAt: Date.now(),
+  }
+}
+
+/**
+ * Save a recipe from a parse result, if it looks like a recipe. A same-title
+ * recipe is replaced only when `choice` says so (#1115): see `saveRecipe`.
+ * Returns the recipe id, or null if it wasn't a recipe.
+ */
+export async function saveRecipeFromParse(result: ParseResult, choice?: SameTitleChoice): Promise<number | null> {
+  const recipe = recipeFromParse(result)
+  if (!recipe) return null
+  const { id } = await saveRecipe(recipe, choice)
   // The sizes the model estimated for products Mise didn't know (#814).
   await learnSizes(recipe.ingredients)
   return id
