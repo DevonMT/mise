@@ -49,15 +49,22 @@ export function covers(have: Pick<Item, 'quantity' | 'unit'>, want: Pick<NewItem
  * but never covers: it is in the cart for this trip, and the add would put it
  * back on the list.
  */
-export function onListAll(rows: Item[], lines: NewItem[], fuzzy: boolean): Array<OnList | null> {
+export function onListAll(
+  rows: Item[],
+  lines: NewItem[],
+  fuzzy: boolean,
+  /** Per line, whether a covered line leans on the row. A line that is left
+   *  out for another reason (in the pantry) or ticked by hand doesn't. */
+  leans: (k: number) => boolean = () => true,
+): Array<OnList | null> {
   const left = new Map<number, number | undefined>()
-  return lines.map((line) => {
+  return lines.map((line, k) => {
     const row = sameLineIn(rows, line, fuzzy) ?? sameLineIn(rows, line, fuzzy, true)
     if (!row) return null
     const id = row.id!
     const have = { quantity: left.has(id) ? left.get(id) : row.quantity, unit: row.unit }
     const ok = !row.checked && covers(have, line)
-    if (ok && have.quantity != null && line.quantity != null) left.set(id, have.quantity - inUnit(line, row.unit))
+    if (ok && leans(k) && have.quantity != null && line.quantity != null) left.set(id, have.quantity - inUnit(line, row.unit))
     return { row, covers: ok }
   })
 }
@@ -99,7 +106,6 @@ export async function addWithUndo(
 ): Promise<{ added: number; undo: () => Promise<void> }> {
   const before = new Map((await db.items.where('listId').equals(listId).toArray()).map((r) => [r.id!, r]))
   const touched = new Set<number>()
-  for (const line of lines) touched.add(await addItem({ ...line, listId }))
   const undo = () =>
     db.transaction('rw', db.items, async () => {
       for (const id of touched) {
@@ -108,5 +114,13 @@ export async function addWithUndo(
         else await db.items.delete(id)
       }
     })
+  try {
+    for (const line of lines) touched.add(await addItem({ ...line, listId }))
+  } catch (e) {
+    // A line that won't write takes the earlier ones back off, so "Nothing
+    // was added" stays true.
+    await undo()
+    throw e
+  }
   return { added: lines.length, undo }
 }

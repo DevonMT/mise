@@ -175,3 +175,20 @@ test('a plural on the list is the same name', async () => {
   const hit = onList(await rowsOn(trip), { listId: trip, displayName: 'Lemon', canonicalKey: 'lemon', quantity: 1, unit: '', section: 'produce' }, true)
   assert.equal(onListNote(hit!, 'Grocery Trip', 'Lemon'), 'On Grocery Trip: 3')
 })
+
+test('a line left out for another reason does not use up the row', async () => {
+  await addItem(line('Ground beef', 2, 'lb'))
+  const rows = await rowsOn(trip)
+  const lines = [line('ground beef', 2, 'lb'), line('ground beef', 2, 'lb')]
+  // The first is in the pantry (or ticked by hand), so the second still has the 2 lb.
+  const [a, b] = onListAll(rows, lines, true, (k) => k !== 0)
+  assert.deepEqual([a?.covers, b?.covers], [true, true])
+})
+
+test('a line that will not write takes the earlier ones back off', async () => {
+  await addItem(line('Ground beef', 2, 'lb'))
+  const before = (await rowsOn(trip)).map(strip)
+  const bad = { ...line('Onion', 1, ''), get displayName(): string { throw new Error('no') } }
+  await assert.rejects(addWithUndo(trip, [line('ground beef', 1, 'lb'), line('Garlic', 1, 'head', 'produce' as never), bad]))
+  assert.deepEqual((await rowsOn(trip)).map(strip), before)
+})

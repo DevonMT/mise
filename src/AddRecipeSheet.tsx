@@ -150,10 +150,13 @@ export function AddRecipeSheet({
   // The picked list's rows, live, for the "On Grocery Trip" notes. A new
   // sub-list has nothing on it yet.
   const targetId = target && 'id' in target ? target.id : null
-  const onTarget = useLiveQuery(
-    () => (targetId == null ? [] : db.items.where('listId').equals(targetId).toArray()),
+  // Tagged with its list: useLiveQuery keeps the last answer while a new one
+  // loads, so after switching lists the old list's rows must not count.
+  const loaded = useLiveQuery(
+    async () => (targetId == null ? undefined : { listId: targetId, rows: await db.items.where('listId').equals(targetId).toArray() }),
     [targetId],
   )
+  const onTarget = loaded && loaded.listId === targetId ? loaded.rows : undefined
 
   const patch = (key: string, p: Partial<Row>) =>
     setRows((rs) => rs && rs.map((r) => (r.key === key ? { ...r, ...p } : r)))
@@ -190,6 +193,8 @@ export function AddRecipeSheet({
             onTarget,
             (rows ?? []).map((r, k) => recipeListLine(r.ing, sources[r.s].factor, targetId, plans[k].plan)),
             fuzzy,
+            // Only a line left to its default leans on the list's row.
+            (k) => rows![k].pick === undefined && !rows![k].inPantry,
           ),
     [rows, plans, onTarget, targetId, fuzzy, sources],
   )
@@ -271,7 +276,14 @@ export function AddRecipeSheet({
       const extra = picked ? { detail: picked.label, section: picked.section as Section } : undefined
       lines.push(fileAisle(recipeListLine(r.ing, factorOf(r), to.id, pack, extra)))
     })
-    const { added, undo } = await addWithUndo(to.id, lines)
+    let result: Awaited<ReturnType<typeof addWithUndo>>
+    try {
+      result = await addWithUndo(to.id, lines)
+    } catch (e) {
+      if (made) await dropIfEmpty(to.id)
+      throw e
+    }
+    const { added, undo } = result
     await saveAnswers()
     // A sub-list this Add made goes with its lines.
     const undoAll = made ? () => undo().then(() => dropIfEmpty(to.id)) : undo
