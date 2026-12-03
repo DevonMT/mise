@@ -20,6 +20,7 @@ import { Sheet } from './Sheet'
 import { Field } from './Field'
 import { useAiEnabled } from './edition'
 import { shareHashIn } from './share'
+import { titleCase } from './titleCase'
 
 /**
  * A pasted Mise share link goes to the import screen, not the parser. App's
@@ -374,7 +375,7 @@ export function CaptureSheet({
         {stage === 'review' && !ask && (
           <>
             <h3 className="sheet-title">
-              {isRecipe && parsed?.recipeTitle ? `“${parsed.recipeTitle}”` : 'Review Items'}
+              {isRecipe && parsed?.recipeTitle ? `“${titleCase(parsed.recipeTitle)}”` : 'Review Items'}
             </h3>
             <p className="review-hint">
               {includedCount} of {rows.length} will be added. Tap the box to include or skip one.{' '}
@@ -402,7 +403,7 @@ export function CaptureSheet({
                   </button>
                   <div className="rev-body">
                     <div className="rev-top">
-                      <span className="rev-name">{r.displayName}</span>
+                      <span className="rev-name">{titleCase(r.displayName)}</span>
                       {r.isStaple && <span className="rev-tag">Always on Hand</span>}
                       {r.inPantry && <span className="rev-tag">In Pantry</span>}
                       {r.optional && <span className="rev-tag optional">Optional</span>}

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { equivalents, say, type AmountLine } from './measures'
 import { recipeAmount } from './buy'
 import { useBackLayer } from './back'
+import { titleCase } from './titleCase'
 
 /**
  * A recipe amount in the recipe's own words, and when it converts, a tap
@@ -60,7 +61,7 @@ export function AmountTap({
         <AmountPop
           id={popId}
           anchor={btn}
-          head={`${text} ${name}`.trim()}
+          head={`${text} ${titleCase(name)}`.trim()}
           eq={eq}
           onClose={() => setOpen(false)}
         />

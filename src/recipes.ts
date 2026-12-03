@@ -10,6 +10,7 @@ import { sharedText, sharedTips, type SharePayload } from './share'
 import { keepingStamps } from './sync'
 import { parsedChoice } from './choice'
 import { aisleFiler } from './catalog'
+import { titleCase } from './titleCase'
 
 const KNOWN_UNITS = new Set([
   'cup', 'cups', 'tbsp', 'tsp', 'oz', 'lb', 'lbs', 'g', 'kg', 'ml', 'l',
@@ -440,7 +441,7 @@ export function skippedMessage(skipped: Skipped[]): string {
     const k = s.displayName.trim().toLowerCase()
     if (seen.has(k)) continue
     seen.add(k)
-    names.push(k)
+    names.push(titleCase(s.displayName.trim()))
   }
   const shown = names.slice(0, 3).join(', ')
   const more = names.length > 3 ? ` +${names.length - 3} more` : ''

@@ -7,6 +7,7 @@ import { Icon } from './Icon'
 import { useBackLayer } from './back'
 import { acceptCards, loadNameSources, nameCards, type NameCard, type NameSource } from './matchNames'
 import { allLines } from './methods'
+import { titleCase } from './titleCase'
 
 /**
  * Match My Names (#812), recipe detail: a row under the ingredients that shows
@@ -134,10 +135,10 @@ function MatchNamesSheet({
           return (
             <li key={cardId(c)} className="mn-card">
               <p className="mn-was">
-                <span className="mn-label">In the recipe</span> {c.was}
+                <span className="mn-label">In the recipe</span> {titleCase(c.was)}
               </p>
               <p className="mn-to">
-                <Icon name="chevronRight" size={16} /> {c.to.displayName}
+                <Icon name="chevronRight" size={16} /> {titleCase(c.to.displayName)}
               </p>
               <div className="rev-meta">
                 {c.how === 'plain' && <span className="rev-tag">Plain Name</span>}

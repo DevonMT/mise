@@ -94,7 +94,7 @@ test('status finds the pantry row and the list line, whatever they are called', 
   assert.equal(st.onList.length, 1)
   assert.deepEqual(statusLines(cumin, st), [
     'In your pantry as “Cumin”',
-    'On Groceries, 2 tsp as “cumin powder”',
+    'On Groceries, 2 tsp as “Cumin Powder”',
   ])
 })
 
@@ -167,7 +167,7 @@ test('a recipe skips what the pantry has, and says what it skipped', async () =>
   assert.deepEqual(await onGroceries(), ['mascarpone'])
   assert.deepEqual(skipped.map((s) => s.displayName), ['sugar', 'vanilla'])
   assert.equal(skipped[0].quantity, 1, 'the skipped line is already scaled')
-  assert.equal(skippedMessage(skipped), 'Skipped 2 you have: sugar, vanilla')
+  assert.equal(skippedMessage(skipped), 'Skipped 2 you have: Sugar, Vanilla')
 })
 
 test('an item marked out in the pantry is not skipped', async () => {
@@ -218,7 +218,7 @@ test('the message names at most three, once each', () => {
   const line = (displayName: string) => ({ listId: 1, displayName, section: 'baking' as const })
   assert.equal(
     skippedMessage(['sugar', 'Sugar', 'vanilla', 'flour', 'eggs', 'butter'].map(line)),
-    'Skipped 6 you have: sugar, vanilla, flour +2 more',
+    'Skipped 6 you have: Sugar, Vanilla, Flour +2 more',
   )
 })
 

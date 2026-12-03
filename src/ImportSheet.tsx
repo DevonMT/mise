@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { liveLists, type RecipeIngredient } from './db'
+import { liveLists, type ListKind, type RecipeIngredient } from './db'
 import { KINDS, listIcon } from './kinds'
 import { addItem, formatBuy, type NewItem } from './list'
 import { createList } from './lists'
@@ -12,6 +12,7 @@ import { Field } from './Field'
 import { recipeAmount } from './buy'
 import { freeTitle, recipeFromLink, sameTitleRecipe, saveRecipe, type SameTitleChoice } from './recipes'
 import { SameTitleAsk, type SameTitleQuestion } from './SameTitleAsk'
+import { itemName, titleCase } from './titleCase'
 
 /** A shared line as addItem takes it, pack and brand included. */
 function toNewItem(s: SharedItem, listId: number): NewItem {
@@ -26,18 +27,18 @@ function LineRow({ ing }: { ing: RecipeIngredient }) {
   const amount = ing.quantity != null ? recipeAmount(ing) : ''
   return (
     <div className="ing-row">
-      <span className="ing-name">{ing.displayName}</span>
+      <span className="ing-name">{titleCase(ing.displayName)}</span>
       <span className="ing-qty">{pack ? (amount ? `${amount} · ${pack}` : pack) : amount}</span>
     </div>
   )
 }
 
-function SharedRow({ item: i }: { item: SharedItem }) {
+function SharedRow({ item: i, kind }: { item: SharedItem; kind?: ListKind }) {
   const pack = formatBuy(sharedPack(i))
   const amount = i.q != null ? recipeAmount({ quantity: i.q, quantityMax: i.m, unit: i.u }) : ''
   return (
     <div className="ing-row">
-      <span className="ing-name">{i.n}</span>
+      <span className="ing-name">{itemName(i.n, kind)}</span>
       <span className="ing-qty">{pack ? (amount ? `${amount} · ${pack}` : pack) : amount}</span>
     </div>
   )
@@ -126,10 +127,10 @@ export function ImportSheet({
       }
       onDone(
         saved.how === 'same'
-          ? `“${saved.title}” is already in Recipes`
+          ? `“${titleCase(saved.title)}” is already in Recipes`
           : saved.how === 'replaced'
-            ? `Replaced “${saved.title}” in Recipes`
-            : `Saved “${saved.title}” to Recipes`,
+            ? `Replaced “${titleCase(saved.title)}” in Recipes`
+            : `Saved “${titleCase(saved.title)}” to Recipes`,
       )
     }
     // A recipe you already have by title asks first (#1115); an unchanged
@@ -165,7 +166,7 @@ export function ImportSheet({
         <div className="import-badge">
           <Icon name="book" size={15} /> Shared Recipe
         </div>
-        <h3 className="sheet-title">{payload.title}</h3>
+        <h3 className="sheet-title">{titleCase(payload.title)}</h3>
         <p className="review-hint">
           {payload.servings ? `Serves ${payload.servings} · ` : ''}
           {shared.length + (linkMethods?.reduce((n, m) => n + m.ingredients.length, 0) ?? 0)} ingredients
@@ -231,7 +232,7 @@ export function ImportSheet({
 
       <div className="ing-list">
         {payload.items.map((i, idx) => (
-          <SharedRow key={idx} item={i} />
+          <SharedRow key={idx} item={i} kind={payload.kind} />
         ))}
       </div>
 

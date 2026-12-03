@@ -15,6 +15,7 @@ import { Icon } from './Icon'
 import { Sheet } from './Sheet'
 import { SwapPill } from './SwapPill'
 import { swapChoice } from './choice'
+import { titleCase } from './titleCase'
 
 /**
  * The step between a recipe and a list (#811, quieter since #821). Each line
@@ -151,7 +152,7 @@ export function AddRecipeSheet({
     ? [
         { key: String(main.id), label: main.name, to: { id: main.id!, name: main.name } },
         ...subs.map((l) => ({ key: String(l.id), label: l.name, to: { id: l.id!, name: l.name } as Target })),
-        ...(recipeSub ? [] : [{ key: 'new', label: `New: ${recipe.title}`, to: { newSub: recipe.title } as Target }]),
+        ...(recipeSub ? [] : [{ key: 'new', label: `New: ${titleCase(recipe.title)}`, to: { newSub: recipe.title } as Target }]),
       ]
     : []
   const isOn = (t: Target) =>
@@ -274,7 +275,7 @@ export function AddRecipeSheet({
               <div className="rev-body">
                 <div className="rev-top">
                   <span className="rev-name">
-                    {r.ing.displayName}
+                    {titleCase(r.ing.displayName)}
                     <SwapPill line={r.ing} factor={factor} onSwitch={() => switchRow(r)} />
                   </span>
                   {r.inPantry && <span className="rev-tag">In Pantry</span>}

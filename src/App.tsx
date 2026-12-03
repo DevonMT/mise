@@ -66,6 +66,7 @@ import { Field } from './Field'
 import { createSubList, dropIfEmpty, moveItems } from './move'
 import { retireBacklog } from './retire'
 import { addSkipped, shopTheWeek, skippedMessage, type Skipped } from './recipes'
+import { itemName, titleCase } from './titleCase'
 
 type SheetState = null | 'new' | Item
 
@@ -797,7 +798,7 @@ export default function App() {
                                 </span>
                               )}
                               <span className="row-text">
-                                <span className="name">{item.displayName}</span>
+                                <span className="name">{itemName(item.displayName, kind.kind)}</span>
                                 {kind.due && item.notes && (
                                   <span className="row-notes">{item.notes}</span>
                                 )}
@@ -861,7 +862,7 @@ export default function App() {
                           rowClassName={cls}
                           onCheck={() => toggle(item)}
                           onDelete={() =>
-                            removeWithUndo([item], `Removed “${item.displayName}”`)
+                            removeWithUndo([item], `Removed “${itemName(item.displayName, kind.kind)}”`)
                           }
                         >
                           {content}
@@ -1160,8 +1161,8 @@ export default function App() {
             })
             showToast(
               r.uid
-                ? `Added ${r.title}. Tap it to pick a day.`
-                : `Added ${r.title}. Shop the Week can’t add its ingredients.`,
+                ? `Added ${titleCase(r.title)}. Tap it to pick a day.`
+                : `Added ${titleCase(r.title)}. Shop the Week can’t add its ingredients.`,
             )
           }}
         />

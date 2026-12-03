@@ -5,6 +5,7 @@ import { Field } from './Field'
 import {
   PACKAGINGS, SIZE_UNITS, confirmLearnedSize, deleteLearnedSize, editLearnedSize, sizeText,
 } from './learnedSizes'
+import { titleCase } from './titleCase'
 
 interface Row {
   id: number
@@ -65,7 +66,7 @@ export function LearnedSizes() {
           ) : (
             <li key={keyOf(r)} className="learned-row">
               <div className="learned-main">
-                <span className="learned-name">{r.name}</span>
+                <span className="learned-name">{titleCase(r.name)}</span>
                 <span className="learned-size">
                   {r.size.estimated && (
                     <span className="learned-est" title="Estimated. You haven’t checked it.">
@@ -136,7 +137,7 @@ function EditSize({
         onSave({ size: Number(size), unit, packaging })
       }}
     >
-      <span className="learned-name">{row.name}</span>
+      <span className="learned-name">{titleCase(row.name)}</span>
       <div className="learned-fields">
         <Field id={`${id}-size`} label="Size">
           {(p) => (

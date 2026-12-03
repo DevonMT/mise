@@ -1,6 +1,7 @@
 import type { RecipeChoice, RecipeIngredient } from './db'
 import { choiceText, otherChoice } from './choice'
 import { Icon } from './Icon'
+import { titleCase } from './titleCase'
 
 /**
  * The other choice of an "or" line (#1086), set right after the line's name:
@@ -22,7 +23,7 @@ export function SwapPill({
 }) {
   const alt: RecipeChoice | undefined = otherChoice(line)
   if (!alt) return null
-  const words = choiceText(alt, factor)
+  const words = choiceText({ ...alt, displayName: titleCase(alt.displayName) }, factor)
   return (
     <>
       {/* A space, not a margin: it collapses when the pill wraps to its own line. */}{' '}
@@ -32,7 +33,7 @@ export function SwapPill({
           <button
             type="button"
             className="swap-pill"
-            aria-label={`Use ${words} instead of ${choiceText(line, factor)}`}
+            aria-label={`Use ${words} instead of ${choiceText({ ...line, displayName: titleCase(line.displayName) }, factor)}`}
             onClick={(e) => {
               // Rows under it have their own tap (tick, include, open).
               e.stopPropagation()

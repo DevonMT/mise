@@ -24,6 +24,7 @@ import { useAiEnabled } from './edition'
 import { askContext } from './ask'
 import { AskPanel } from './AskPanel'
 import { SwapPill } from './SwapPill'
+import { titleCase } from './titleCase'
 
 /**
  * Cook mode: one step at a time, big, with the screen kept awake.
@@ -307,7 +308,7 @@ export function CookMode({
   // a button shows it as words only.
   const nameCell = (ing: Recipe['ingredients'][number], i: number, tappable = true) => (
     <>
-      <span className="cook-name">{ing.displayName}</span>
+      <span className="cook-name">{titleCase(ing.displayName)}</span>
       <SwapPill line={ing} factor={factor} onSwitch={tappable ? () => onSwitchChoice(i) : undefined} />
     </>
   )
@@ -384,7 +385,7 @@ export function CookMode({
           <Icon name="x" size={22} />
         </button>
         <h2 className="detail-title" id="cook-title">
-          {recipe.title}
+          {titleCase(recipe.title)}
         </h2>
         {aiOn && !picking && (
           <button

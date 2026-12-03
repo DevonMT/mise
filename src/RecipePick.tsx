@@ -3,6 +3,7 @@ import { db } from './db'
 import { allLines } from './methods'
 import { Sheet } from './Sheet'
 import { Icon } from './Icon'
+import { titleCase } from './titleCase'
 
 /**
  * Put a saved recipe on a plan.
@@ -37,7 +38,7 @@ export function RecipePickSheet({
           <button key={r.id} className="menu-item" onClick={() => onPick(r)}>
             <Icon name="book" size={20} />
             <span className="menu-item-body">
-              <span>{r.title}</span>
+              <span>{titleCase(r.title)}</span>
               <span className="menu-item-sub">
                 {allLines(r).length} ingredients
                 {r.servings ? ` · serves ${r.servings}` : ''}

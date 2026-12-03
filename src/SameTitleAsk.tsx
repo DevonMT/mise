@@ -1,3 +1,5 @@
+import { titleCase } from './titleCase'
+
 /**
  * "You already have it" (#1115): shown in place of a sheet's content when a
  * link or a paste would save a recipe under a title you already have. Nothing
@@ -26,10 +28,10 @@ export function SameTitleAsk({
 }) {
   return (
     <>
-      <h3 className="sheet-title">You Already Have “{ask.title}”</h3>
+      <h3 className="sheet-title">You Already Have “{titleCase(ask.title)}”</h3>
       <p className="review-hint">
         Replace Mine puts this one in its place, and your changes to yours are lost. Keep Both saves this one
-        as “{ask.copyTitle}”.
+        as “{titleCase(ask.copyTitle)}”.
       </p>
       <button className="primary" onClick={onKeepBoth} disabled={busy}>
         Keep Both

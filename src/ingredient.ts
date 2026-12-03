@@ -4,6 +4,7 @@ import { DEFAULT_PANTRY_UID, ensurePantryList } from './lists'
 import { sameIngredient } from './match'
 import { listAmount } from './packSizes'
 import { aisleFiler } from './catalog'
+import { titleCase } from './titleCase'
 
 /** The part of a recipe line the ingredient sheet needs. */
 export type IngredientLine = Pick<RecipeIngredient, 'displayName' | 'canonicalKey' | 'section'> &
@@ -112,7 +113,7 @@ const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLow
 export function statusLines(ing: IngredientLine, st: IngredientStatus): string[] {
   const lines: string[] = []
   // "as Cumin" only when the row is named differently from the recipe line.
-  const as = (name: string) => (same(name, ing.displayName) ? '' : ` as “${name}”`)
+  const as = (name: string) => (same(name, ing.displayName) ? '' : ` as “${titleCase(name)}”`)
   for (const { item } of st.pantry) {
     const state = item.checked ? 'In your pantry, marked out' : item.alwaysHave ? 'In your pantry, always on hand' : 'In your pantry'
     lines.push(state + as(item.displayName))

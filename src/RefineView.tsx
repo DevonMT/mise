@@ -10,6 +10,7 @@ import { PlacePanel } from './PlacePanel'
 import { SECTIONS } from './sections'
 import { AISLE_EVENT } from './aisles'
 import { readSetting, setSetting } from './prefs'
+import { titleCase } from './titleCase'
 
 type Stage = 'ask' | 'loading' | 'ready' | 'empty' | 'error'
 
@@ -232,7 +233,7 @@ export function RefineSheet({ listId, onClose }: { listId: number; onClose: () =
                 return (
                   <div key={item.id} className="refine-card">
                     <div className="refine-item">
-                      {item.displayName}
+                      {titleCase(item.displayName)}
                       {chosen && (
                         <span className="refine-done">
                           <Icon name="check" size={13} strokeWidth={3} /> {chosen}

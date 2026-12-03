@@ -13,6 +13,7 @@ import {
   type IngredientLine,
   type IngredientStatus,
 } from './ingredient'
+import { titleCase } from './titleCase'
 
 /**
  * The sheet itself, with no data access: everything it shows comes in as props
@@ -47,7 +48,7 @@ export function IngredientSheetView({
   const mergeWith = status?.listTarget
   return (
     <Sheet className="menu" label={`${ing.displayName}`} onClose={onClose}>
-      <h3 className="sheet-title">{ing.displayName}</h3>
+      <h3 className="sheet-title">{titleCase(ing.displayName)}</h3>
       {qty && <p className="ing-sheet-qty">{qty}</p>}
       <ul className="ing-status" aria-label="Where it is now">
         {status && lines.length === 0 && <li className="ing-status-none">Not in your pantry or on a list yet</li>}
@@ -139,18 +140,18 @@ export function IngredientSheet({
         run(async () => {
           const r = await addIngredientToList(ing, factor, target.id)
           return r.result === 'merged'
-            ? `Merged with ${r.item.displayName} on ${target.name}`
-            : `Added ${ing.displayName} to ${target.name}`
+            ? `Merged with ${titleCase(r.item.displayName)} on ${target.name}`
+            : `Added ${titleCase(ing.displayName)} to ${target.name}`
         })
       }
       onPantry={() =>
         run(async () => {
           const r = await addIngredientToPantry(ing)
           return r.result === 'added'
-            ? `Added ${ing.displayName} to your pantry`
+            ? `Added ${titleCase(ing.displayName)} to your pantry`
             : r.result === 'restocked'
-              ? `${r.item.displayName} is back in stock`
-              : `${r.item.displayName} is already in your pantry`
+              ? `${titleCase(r.item.displayName)} is back in stock`
+              : `${titleCase(r.item.displayName)} is already in your pantry`
         })
       }
     />

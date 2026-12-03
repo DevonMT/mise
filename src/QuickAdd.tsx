@@ -5,6 +5,7 @@ import { addItem } from './list'
 import { toggleFavorite } from './catalog'
 import { Icon } from './Icon'
 import { Sheet } from './Sheet'
+import { titleCase } from './titleCase'
 
 export function QuickAddSheet({
   listId,
@@ -69,7 +70,7 @@ export function QuickAddSheet({
           {favorites.map((c) => (
             <div key={c.id} className={added.has(c.canonicalKey) ? 'qa-chip added' : 'qa-chip'}>
               <button className="qa-add" onClick={() => add(c)}>
-                <span className="qa-name">{c.displayName}</span>
+                <span className="qa-name">{titleCase(c.displayName)}</span>
                 <span className="qa-hint">
                   {added.has(c.canonicalKey) ? (
                     <>

@@ -22,6 +22,7 @@ import { allLines, methodsOf, recipeView, rememberMethod, rememberedMethod } fro
 import { otherChoice } from './choice'
 import { SwapPill } from './SwapPill'
 import { switchChoiceIn } from './swapSave'
+import { titleCase } from './titleCase'
 
 /** Title or any ingredient, case- and accent-insensitive: "jack" finds the
  *  enchiladas by their cheese. Exported for the tests. */
@@ -126,7 +127,7 @@ export function RecipesView({
         <div className="recipe-list">
           {recipes.filter((r) => matchesRecipe(r, q)).map((r) => (
             <button key={r.id} className="recipe-card" onClick={() => setSelected(r)}>
-              <span className="recipe-title">{r.title}</span>
+              <span className="recipe-title">{titleCase(r.title)}</span>
               <span className="recipe-sub">
                 {r.servings ? `Serves ${r.servings} · ` : ''}
                 {allLines(r).length} {allLines(r).length === 1 ? 'ingredient' : 'ingredients'}
@@ -260,9 +261,9 @@ ${url}`)
     if (!row) return
     await db.recipes.delete(row.id!)
     onBack()
-    onToast(`Deleted “${row.title}”.`, async () => {
+    onToast(`Deleted “${titleCase(row.title)}”.`, async () => {
       if (!(await db.recipes.get(row.id!))) await db.recipes.add(row)
-      onToast(`Put “${row.title}” back.`)
+      onToast(`Put “${titleCase(row.title)}” back.`)
     })
   }
 
@@ -316,7 +317,7 @@ ${url}`)
         <button className="icon-back" onClick={onBack} aria-label="Back to recipes">
           <Icon name="back" size={22} />
         </button>
-        <h2 className="detail-title">{recipe.title}</h2>
+        <h2 className="detail-title">{titleCase(recipe.title)}</h2>
         <button className="icon-share" onClick={() => setEditing(true)} aria-label="Edit recipe">
           <Icon name="edit" size={20} />
         </button>
@@ -398,7 +399,7 @@ ${url}`)
               onClick={() => setPicked(i)}
             />
             <span className="ing-name">
-              {ing.displayName}
+              {titleCase(ing.displayName)}
               <SwapPill line={ing} factor={factor} onSwitch={() => switchChoice(i)} />
             </span>
             {amountOf(ing)}
@@ -425,7 +426,7 @@ ${url}`)
                       {on ? '✓' : ''}
                     </span>
                     <span className="ing-name">
-                      {ing.displayName}
+                      {titleCase(ing.displayName)}
                       <SwapPill line={ing} factor={factor} onSwitch={() => switchChoice(i)} />
                     </span>
                     {amountOf(ing)}
