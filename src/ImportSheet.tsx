@@ -1,16 +1,17 @@
 import { useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { db, liveLists, type Recipe, type RecipeIngredient } from './db'
+import { liveLists, type RecipeIngredient } from './db'
 import { KINDS, listIcon } from './kinds'
 import { addItem, formatBuy, type NewItem } from './list'
 import { createList } from './lists'
-import { decodeShare, shareHashIn, sharedLines, sharedMethods, sharedPack, sharedText, sharedTips, sharedToItem, type SharedItem, type SharePayload } from './share'
-import { newMethodId, settleMethods } from './methods'
+import { decodeShare, shareHashIn, sharedLines, sharedMethods, sharedPack, sharedToItem, type SharedItem, type SharePayload } from './share'
+import { newMethodId } from './methods'
 import { Icon } from './Icon'
 import { Sheet } from './Sheet'
 import { Field } from './Field'
 import { recipeAmount } from './buy'
-import { recipeToReplace } from './recipes'
+import { freeTitle, recipeFromLink, sameTitleRecipe, saveRecipe, type SameTitleChoice } from './recipes'
+import { SameTitleAsk, type SameTitleQuestion } from './SameTitleAsk'
 
 /** A shared line as addItem takes it, pack and brand included. */
 function toNewItem(s: SharedItem, listId: number): NewItem {
@@ -107,37 +108,57 @@ export function ImportSheet({
 }) {
   const lists = useLiveQuery(() => liveLists(), []) ?? []
   const [busy, setBusy] = useState(false)
+  const [ask, setAsk] = useState<SameTitleQuestion | null>(null)
 
   if (payload.t === 'recipe') {
     const linkMethods = sharedMethods(payload.methods, newMethodId)
     // Read once: the preview, its count and the save all use these lines.
     const shared = sharedLines(payload.ingredients)
+    // Built fresh for each write, from the lines read once above.
+    const build = () => recipeFromLink(payload, shared, linkMethods)
+    const write = async (choice?: SameTitleChoice) => {
+      setBusy(true)
+      let saved
+      try {
+        saved = await saveRecipe(build(), choice)
+      } finally {
+        setBusy(false)
+      }
+      onDone(
+        saved.how === 'same'
+          ? `“${saved.title}” is already in Recipes`
+          : saved.how === 'replaced'
+            ? `Replaced “${saved.title}” in Recipes`
+            : `Saved “${saved.title}” to Recipes`,
+      )
+    }
+    // A recipe you already have by title asks first (#1115); an unchanged
+    // copy doesn't, and saves nothing.
     const save = async () => {
       setBusy(true)
-      const ingredients = shared
-      // Methods ride along when the link has them (#1029); settled, so the
-      // text copy in `instructions` is this build's, not the link's.
-      const methods = linkMethods
-      const recipe: Omit<Recipe, 'id'> = {
-        title: payload.title,
-        servings: payload.servings,
-        // Text from somebody's link: a wrong type is dropped, never trusted.
-        ...(methods
-          ? settleMethods({ ingredients, tips: sharedTips(payload.tips), methods })
-          : {
-              ingredients,
-              instructions: sharedText(payload.instructions),
-              tips: sharedTips(payload.tips),
-              methods: undefined,
-            }),
-        createdAt: Date.now(),
+      const recipe = build()
+      let same
+      try {
+        same = await sameTitleRecipe(recipe)
+        if (same && !same.unchanged) setAsk({ id: same.id, title: same.title, copyTitle: await freeTitle(recipe.title) })
+      } finally {
+        setBusy(false)
       }
-      // A recipe with methods is never replaced by title (#1029).
-      const replace = await recipeToReplace(recipe.title)
-      if (replace != null) await db.recipes.update(replace, recipe)
-      else await db.recipes.add(recipe as Recipe)
-      onDone(`Saved “${payload.title}” to Recipes`)
+      if (!same || same.unchanged) await write()
     }
+
+    if (ask)
+      return (
+        <Sheet className="import" label="Import" onClose={onClose}>
+          <SameTitleAsk
+            ask={ask}
+            busy={busy}
+            onReplace={() => write({ replace: ask.id })}
+            onKeepBoth={() => write('keep-both')}
+            onCancel={() => setAsk(null)}
+          />
+        </Sheet>
+      )
 
     return (
       <Sheet className="import" label="Import" onClose={onClose}>

@@ -11,7 +11,8 @@ import {
   type ParsedItem,
   type ParseResult,
 } from './parse'
-import { saveRecipeFromParse } from './recipes'
+import { freeTitle, recipeFromParse, sameTitleRecipe, saveRecipeFromParse, type SameTitleChoice } from './recipes'
+import { SameTitleAsk, type SameTitleQuestion } from './SameTitleAsk'
 import { planPlainPaste } from './plainPaste'
 import { defaultGroceryListId, getInStockKeys } from './lists'
 import { Icon } from './Icon'
@@ -182,7 +183,35 @@ export function CaptureSheet({
     }
   }
 
-  const commit = async () => {
+  // A recipe you already have by title (#1115): the question, and the save
+  // waiting on its answer. Asked before anything is written, list rows
+  // included, so Cancel leaves everything as it was.
+  const [ask, setAsk] = useState<(SameTitleQuestion & { go: (c: SameTitleChoice) => Promise<void> }) | null>(null)
+  const [asking, setAsking] = useState(false)
+  const askFirst = async (go: (choice?: SameTitleChoice) => Promise<void>) => {
+    if (asking) return
+    setAsking(true)
+    try {
+      const recipe = parsed ? recipeFromParse(parsed) : null
+      const same = recipe ? await sameTitleRecipe(recipe) : null
+      if (recipe && same && !same.unchanged)
+        setAsk({ id: same.id, title: same.title, copyTitle: await freeTitle(recipe.title), go })
+      else await go()
+    } finally {
+      setAsking(false)
+    }
+  }
+  const answer = async (choice: SameTitleChoice) => {
+    if (!ask || asking) return
+    setAsking(true)
+    try {
+      await ask.go(choice)
+    } finally {
+      setAsking(false)
+    }
+  }
+
+  const commit = async (choice?: SameTitleChoice) => {
     // Recipe ingredients belong on a grocery list — when captured from the
     // Recipes tab the active list could be a pantry or task list.
     const target = forRecipe ? ((await defaultGroceryListId(listId)) ?? listId) : listId
@@ -207,12 +236,12 @@ export function CaptureSheet({
         packaging: r.packaging,
       })
     }
-    if (parsed) await saveRecipeFromParse(parsed)
+    if (parsed) await saveRecipeFromParse(parsed, choice)
     onClose()
   }
 
-  const saveRecipeOnly = async () => {
-    if (parsed) await saveRecipeFromParse(parsed)
+  const saveRecipeOnly = async (choice?: SameTitleChoice) => {
+    if (parsed) await saveRecipeFromParse(parsed, choice)
     onClose()
   }
 
@@ -332,7 +361,17 @@ export function CaptureSheet({
           </div>
         )}
 
-        {stage === 'review' && (
+        {stage === 'review' && ask && (
+          <SameTitleAsk
+            ask={ask}
+            busy={asking}
+            onReplace={() => answer({ replace: ask.id })}
+            onKeepBoth={() => answer('keep-both')}
+            onCancel={() => setAsk(null)}
+          />
+        )}
+
+        {stage === 'review' && !ask && (
           <>
             <h3 className="sheet-title">
               {isRecipe && parsed?.recipeTitle ? `“${parsed.recipeTitle}”` : 'Review Items'}
@@ -418,22 +457,22 @@ export function CaptureSheet({
             </div>
             {forRecipe && isRecipe ? (
               <>
-                <button className="primary" onClick={saveRecipeOnly}>
+                <button className="primary" onClick={() => askFirst(saveRecipeOnly)}>
                   <Icon name="book" size={18} /> Save Recipe
                 </button>
                 {includedCount > 0 && (
-                  <button className="ghost" onClick={commit} style={{ marginTop: 10 }}>
+                  <button className="ghost" onClick={() => askFirst(commit)} style={{ marginTop: 10 }}>
                     Save &amp; Add {includedCount}
                   </button>
                 )}
               </>
             ) : (
               <>
-                <button className="primary" onClick={commit} disabled={!includedCount && !isRecipe}>
+                <button className="primary" onClick={() => askFirst(commit)} disabled={!includedCount && !isRecipe}>
                   {includedCount ? `Add ${includedCount} to List` : 'Save Recipe'}
                 </button>
                 {isRecipe && includedCount > 0 && (
-                  <button className="ghost" onClick={saveRecipeOnly} style={{ marginTop: 10 }}>
+                  <button className="ghost" onClick={() => askFirst(saveRecipeOnly)} style={{ marginTop: 10 }}>
                     <Icon name="book" size={18} /> Save Recipe Only
                   </button>
                 )}
