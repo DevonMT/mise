@@ -30,7 +30,7 @@ const { db } = await import('./db')
 const { addItem } = await import('./list')
 const { ensurePantryList, restockFromPurchase } = await import('./lists')
 const { getStapleKeys, isStaple } = await import('./parse')
-const { addRecipeToList, addSkipped, skippedMessage } = await import('./recipes')
+const { addRecipeToList } = await import('./recipes')
 const { ingredientStatus, addIngredientToList, addIngredientToPantry, statusLines } = await import('./ingredient')
 const { IngredientSheetView } = await import('./IngredientSheet')
 
@@ -159,7 +159,7 @@ const stock = (displayName: string, checked = false) =>
 const onGroceries = async () =>
   (await db.items.filter((i) => i.listId === groceries).toArray()).map((i) => i.displayName).sort()
 
-test('a recipe skips what the pantry has, and says what it skipped', async () => {
+test('a recipe skips what the pantry has, and returns what it skipped', async () => {
   await stock('Sugar')
   await stock('Vanilla')
   const { added, skipped } = await addRecipeToList(tiramisu, 2, groceries)
@@ -167,7 +167,6 @@ test('a recipe skips what the pantry has, and says what it skipped', async () =>
   assert.deepEqual(await onGroceries(), ['mascarpone'])
   assert.deepEqual(skipped.map((s) => s.displayName), ['sugar', 'vanilla'])
   assert.equal(skipped[0].quantity, 1, 'the skipped line is already scaled')
-  assert.equal(skippedMessage(skipped), 'Skipped 2 you have: Sugar, Vanilla')
 })
 
 test('an item marked out in the pantry is not skipped', async () => {
@@ -200,26 +199,6 @@ test('look-alikes in the pantry do not skip: powdered, brown, and a list that is
   const { added, skipped } = await addRecipeToList(tiramisu, 1, groceries)
   assert.equal(added, 3)
   assert.deepEqual(skipped, [])
-})
-
-test('Add anyway puts the skipped lines on the list, scaled', async () => {
-  await stock('Sugar')
-  await stock('Vanilla')
-  const { skipped } = await addRecipeToList(tiramisu, 2, groceries)
-  assert.deepEqual(await onGroceries(), ['mascarpone'])
-  assert.equal(await addSkipped(skipped), 2)
-  assert.deepEqual(await onGroceries(), ['mascarpone', 'sugar', 'vanilla'])
-  const sugar = await db.items.filter((i) => i.listId === groceries && i.displayName === 'sugar').first()
-  assert.equal(sugar?.quantity, 1)
-  assert.equal(sugar?.unit, 'cup')
-})
-
-test('the message names at most three, once each', () => {
-  const line = (displayName: string) => ({ listId: 1, displayName, section: 'baking' as const })
-  assert.equal(
-    skippedMessage(['sugar', 'Sugar', 'vanilla', 'flour', 'eggs', 'butter'].map(line)),
-    'Skipped 6 you have: Sugar, Vanilla, Flour +2 more',
-  )
 })
 
 test('an equal stored key still has to pass the guards on a list with aisles (#711)', async () => {

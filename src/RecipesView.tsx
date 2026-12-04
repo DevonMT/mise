@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db, type Recipe } from './db'
-import { standardizeRecipe, type Skipped } from './recipes'
+import { standardizeRecipe } from './recipes'
 import { formatBuy } from './list'
 import { AmountTap } from './AmountTap'
 import { AddRecipeSheet } from './AddRecipeSheet'
@@ -52,7 +52,7 @@ export function RecipesView({
   onAddRecipe: () => void
   /** The grocery list the ingredients actually landed on — may not be the one
    *  you were standing on, so the caller switches you to it. */
-  onAdded: (listId: number, skipped: Skipped[]) => void
+  onAdded: (listId: number) => void
   /** With `undo`, the toast offers Undo (App's showToast). */
   onToast: (msg: string, undo?: () => void) => void
 }) {
@@ -86,9 +86,9 @@ export function RecipesView({
           activeListId={activeListId}
           onBack={() => setSelected(null)}
           onToast={onToast}
-          onDone={(listId, skipped) => {
+          onDone={(listId) => {
             setSelected(null)
-            onAdded(listId, skipped)
+            onAdded(listId)
           }}
         />
       </div>
@@ -152,7 +152,7 @@ function RecipeDetail({
   recipe: Recipe
   activeListId: number
   onBack: () => void
-  onDone: (listId: number, skipped: Skipped[]) => void
+  onDone: (listId: number) => void
   /** With `undo`, the toast offers Undo (App's showToast). */
   onToast: (msg: string, undo?: () => void) => void
 }) {
@@ -506,7 +506,7 @@ ${url}`)
           onDone={(msg, to, undo) => {
             setAdding(null)
             onToast(msg, () => void undo().then(() => onToast(`Took them back off ${to.name}`)))
-            onDone(to.id, [])
+            onDone(to.id)
           }}
         />
       )}

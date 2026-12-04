@@ -66,7 +66,7 @@ import { Field } from './Field'
 import { AddRecipeSheet } from './AddRecipeSheet'
 import { createSubList, dropIfEmpty, moveItems } from './move'
 import { retireBacklog } from './retire'
-import { addSkipped, planTheWeek, skippedMessage, type Skipped, type WeekPlan } from './recipes'
+import { planTheWeek, type WeekPlan } from './recipes'
 import { itemName, titleCase } from './titleCase'
 
 type SheetState = null | 'new' | Item
@@ -123,11 +123,7 @@ export default function App() {
   const [moveOpen, setMoveOpen] = useState(false)
   // Shop the Week's review (#1114): the week's recipes and the list it starts on.
   const [weekShop, setWeekShop] = useState<{ plan: WeekPlan; listId: number } | null>(null)
-  const [toast, setToast] = useState<{
-    msg: string
-    undo?: () => void
-    action?: { label: string; run: () => void }
-  } | null>(null)
+  const [toast, setToast] = useState<{ msg: string; undo?: () => void } | null>(null)
   const [signedOut, setSignedOut] = useState(false)
   // Signed in as someone other than the account these lists synced with
   // (#278): who is signed in, and whether the choice is on screen.
@@ -369,7 +365,7 @@ export default function App() {
     // shows there, and the Add has Undo.
     setWeekShop({ plan: r, listId: target.id })
   }
-  /** The toast after Shop the Week's Add: meals, then what was left out. */
+  /** The toast after Shop the Week's Add: meals, then which weren't counted. */
   const weekAdded = (r: WeekPlan, msg: string, to: { id: number; name: string }, undo: () => Promise<void>) => {
     setWeekShop(null)
     const extra = [
@@ -382,24 +378,10 @@ export default function App() {
     )
   }
 
-  const showToast = (msg: string, undo?: () => void, action?: { label: string; run: () => void }) => {
+  const showToast = (msg: string, undo?: () => void) => {
     if (undoTimer.current) clearTimeout(undoTimer.current)
-    setToast({ msg, undo, action })
-    // A second button is a decision to make, so it stays up a little longer.
-    undoTimer.current = window.setTimeout(() => setToast(null), action ? 9000 : 5000)
-  }
-  /** The "Skipped 2 you have: sugar, vanilla" toast, with the way back. */
-  const skippedToast = (skipped: Skipped[], lead?: string, undo?: () => void) => {
-    const msg = [lead, skippedMessage(skipped)].filter(Boolean).join(' · ')
-    showToast(msg, undo, {
-      label: 'Add Anyway',
-      run: () => void addSkipped(skipped).then((n) => showToast(`Added ${n} you already have`)),
-    })
-  }
-  const doAction = () => {
-    if (undoTimer.current) clearTimeout(undoTimer.current)
-    setToast(null)
-    toast?.action?.run()
+    setToast({ msg, undo })
+    undoTimer.current = window.setTimeout(() => setToast(null), 5000)
   }
   /** Delete rows but keep them so an Undo can restore them (same ids). */
   const removeWithUndo = async (rows: Item[], msg: string) => {
@@ -895,16 +877,14 @@ export default function App() {
             onAddRecipe={() =>
               aiOn ? setRecipeMenuOpen(true) : setRecipeFormOpen(true)
             }
-            onAdded={(listId, skipped) => {
+            onAdded={(listId) => {
               // A recipe can't go on a pantry or task list, so it may have
               // landed somewhere other than where you were standing — take you
               // there, or it just looks like nothing happened.
               const moved = listId !== activeId
-              const name = lists.find((l) => l.id === listId)?.name ?? 'your list'
+              // The Add sheet's own toast already says "Added 8 to <list>".
               if (moved) switchTo(listId)
               else setTab('list')
-              // The Add sheet already said "Added 8 to <list>"; only a skip report adds to it.
-              if (skipped.length) skippedToast(skipped, moved ? `Added to “${name}”` : undefined)
             }}
             onToast={showToast}
           />
@@ -955,11 +935,6 @@ export default function App() {
       {toast && (
         <div className="toast" role="status">
           <span className="toast-msg">{toast.msg}</span>
-          {toast.action && (
-            <button className="toast-action" onClick={doAction}>
-              {toast.action.label}
-            </button>
-          )}
           {toast.undo && (
             <button className="toast-action" onClick={doUndo}>
               Undo

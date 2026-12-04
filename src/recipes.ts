@@ -10,7 +10,6 @@ import { sharedText, sharedTips, type SharePayload } from './share'
 import { keepingStamps } from './sync'
 import { parsedChoice } from './choice'
 import { aisleFiler } from './catalog'
-import { titleCase } from './titleCase'
 
 const KNOWN_UNITS = new Set([
   'cup', 'cups', 'tbsp', 'tsp', 'oz', 'lb', 'lbs', 'g', 'kg', 'ml', 'l',
@@ -353,20 +352,6 @@ export async function standardizeRecipe(recipe: Recipe, ai: boolean): Promise<St
   }
 }
 
-/** A recipe line left off the list because the pantry has it: the line as it
- *  would have been added (already scaled), so "Add anyway" is one call. */
-export type Skipped = NewItem
-
-/**
- * Add a recipe's ingredients to a grocery list, scaled by `factor` (default 1).
- *
- * Skipped, in this order: always-on-hand pantry items (silently, always); optional
- * ingredients, unless their index is in `includeOptional` (that's how the detail
- * view opts specific ones in); and anything an in-stock pantry item matches
- * (getInStockKeys). Only the last is reported, in `skipped`, because it is the
- * one a person can disagree with ("I used the last of it") and `addSkipped`
- * puts those lines back. A pantry item marked out never skips anything.
- */
 /**
  * One recipe line as a list line. The amount is the recipe's (an estimated
  * amount stays on the recipe, see listAmount); the pack is `plan`, from the buy
@@ -402,15 +387,25 @@ export function recipeListLine(
   }
 }
 
+/**
+ * Add a recipe's ingredients to a grocery list with no review, scaled by
+ * `factor` (default 1). Only the tests call it now: the app goes through
+ * AddRecipeSheet (#1114), which has its own copy of these skip rules.
+ *
+ * Skipped, in this order: always-on-hand pantry items (silently, always);
+ * optional ingredients, unless their index is in `includeOptional`; and anything
+ * an in-stock pantry item matches (getInStockKeys), which comes back in
+ * `skipped`. A pantry item marked out never skips anything.
+ */
 export async function addRecipeToList(
   recipe: Recipe,
   factor = 1,
   listId: number,
   includeOptional?: Set<number>,
-): Promise<{ added: number; skipped: Skipped[] }> {
+): Promise<{ added: number; skipped: NewItem[] }> {
   const [staples, stocked, fileAisle] = await Promise.all([getStapleKeys(), getInStockKeys(), aisleFiler()])
   let added = 0
-  const skipped: Skipped[] = []
+  const skipped: NewItem[] = []
   for (let i = 0; i < recipe.ingredients.length; i++) {
     const ing = recipe.ingredients[i]
     if (isStaple(staples, ing)) continue
@@ -424,28 +419,6 @@ export async function addRecipeToList(
     added++
   }
   return { added, skipped }
-}
-
-/** Put lines that were skipped for being in the pantry on the list after all.
- *  Returns how many were added. */
-export async function addSkipped(skipped: Skipped[]): Promise<number> {
-  for (const line of skipped) await addItem(line)
-  return skipped.length
-}
-
-/** "Skipped 2 you have: sugar, vanilla", naming at most three. */
-export function skippedMessage(skipped: Skipped[]): string {
-  const names: string[] = []
-  const seen = new Set<string>()
-  for (const s of skipped) {
-    const k = s.displayName.trim().toLowerCase()
-    if (seen.has(k)) continue
-    seen.add(k)
-    names.push(titleCase(s.displayName.trim()))
-  }
-  const shown = names.slice(0, 3).join(', ')
-  const more = names.length > 3 ? ` +${names.length - 3} more` : ''
-  return `Skipped ${skipped.length} you have: ${shown}${more}`
 }
 
 /**
