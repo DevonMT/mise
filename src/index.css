@@ -1131,10 +1131,11 @@
   filter: brightness(0.95);
 }
 /* A sheet's main button keeps its distance from the field above it: the price
-   box, the notes box and the paste hint all touched it (#1035). Block, so the
-   margin collapses with a field's own bottom margin instead of adding to it. */
+   box, the notes box and the paste hint all touched it (#1035). Block-level, so
+   the margin collapses with a field's own bottom margin instead of adding to it,
+   and flex, so an icon stays on the label's line (#1119). */
 .sheet-body > .primary:not(:first-child) {
-  display: block;
+  display: flex;
   margin-top: var(--space-4);
 }
 .edit-actions {
