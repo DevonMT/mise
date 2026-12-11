@@ -99,7 +99,7 @@ test('broker failures become plain sentences with none of the broker detail', ()
 test('refusals and budgets keep their meaning, and the verb reads right', () => {
   assert.deepEqual(brokerFailure({ status: 422, code: 'model_refused' }, 'price those items', 'price'), {
     status: 422,
-    error: 'The model declined to price that input.',
+    error: 'Mise couldn\'t price that one. Try rewording it.',
   })
   assert.equal(brokerFailure({ status: 429, code: 'budget_exceeded' }, 'x', 'x').status, 429)
   assert.equal(brokerFailure({ status: 429, code: 'user_limit' }, 'x', 'x').status, 429)

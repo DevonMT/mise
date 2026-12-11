@@ -69,8 +69,8 @@ export default defineConfig({
         name: appName,
         short_name: appName,
         description: lite
-          ? 'A clean, offline smart grocery list — aisle-grouped, swipe to check.'
-          : 'Snap it, paste it, or type it — one smart grocery list.',
+          ? 'A grocery list that sorts itself by aisle and works offline. Swipe to check things off.'
+          : 'Snap it, paste it, or type it. One grocery list that sorts itself by aisle.',
         // Dark, though the default theme is light. Chrome paints an installed
         // Android app's system navigation bar from these, baked in when the
         // WebAPK is minted; the theme-color meta reaches only the status bar.

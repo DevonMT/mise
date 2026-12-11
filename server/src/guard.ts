@@ -118,16 +118,22 @@ export function isAdmin(groups: string | undefined): boolean {
  * 172.30.0.1:8610", a model name, a budget figure) goes to the journal, not to
  * whoever holds the phone. `what` completes "Mise couldn't ___".
  */
+const REFUSED: Record<string, string> = {
+  parse: 'Mise couldn\'t make sense of that one. Try rewording it, or add it as typed.',
+  price: 'Mise couldn\'t price that one. Try rewording it.',
+  refine: 'Mise couldn\'t tidy that one up. Try rewording it.',
+}
+
 export function brokerFailure(
   err: { status: number; code: string },
   what: string,
   verb: string,
 ): { status: 422 | 429 | 502 | 504; error: string } {
   if (err.code === 'model_refused') {
-    return { status: 422, error: `The model declined to ${verb} that input.` }
+    return { status: 422, error: REFUSED[verb] ?? `Mise couldn't ${what}. Try rewording it.` }
   }
   if (err.code === 'budget_exceeded') {
-    return { status: 429, error: 'The AI budget for Mise is spent for this month.' }
+    return { status: 429, error: 'AI features are paused until next month. Your lists and recipes work as usual.' }
   }
   if (err.status === 429) {
     return { status: 429, error: 'You have used your AI allowance for now. Try again later.' }

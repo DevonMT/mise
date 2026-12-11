@@ -292,7 +292,7 @@ export function SettingsView() {
 
       <LearnedSizes />
 
-      <p className="endpoint-note">Build {__BUILD__}</p>
+      <p className="endpoint-note">Version {__BUILD__}</p>
     </div>
   )
 }
