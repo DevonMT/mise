@@ -1,6 +1,6 @@
 /**
  * What a phone is told when an AI call is refused (#768). Mise's own door
- * answers 403 with its reason ("AI features are not part of your Mise."); that
+ * answers 403 with its reason ("AI features are part of Plus…"); that
  * sentence must reach the person instead of "no access to Mise", which sends
  * them to the wrong fix.
  */
@@ -28,11 +28,11 @@ const message = async (p: Promise<unknown>) => {
 }
 
 test("a 403 with the server's reason shows that reason", async () => {
-  answer(403, { error: 'AI features are not part of your Mise.' })
-  assert.equal(await message(parseCapture({ type: 'text', content: 'milk' })), 'AI features are not part of your Mise.')
+  answer(403, { error: 'AI features are part of Plus. You can still type items in by hand.' })
+  assert.equal(await message(parseCapture({ type: 'text', content: 'milk' })), 'AI features are part of Plus. You can still type items in by hand.')
   assert.equal(
     await message(standardizeLines({ title: 'Queso', servings: 8 }, [{ index: 0, displayName: 'cumin', quantity: null, unit: null }])),
-    'AI features are not part of your Mise.',
+    'AI features are part of Plus. You can still type items in by hand.',
   )
 })
 

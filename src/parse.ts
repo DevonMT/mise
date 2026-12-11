@@ -151,8 +151,8 @@ async function sendJson<T>(
   if (res.status === 401) {
     throw new Error('You’re signed out. Sign in from the bar at the top, then try again.')
   }
-  // A 403 from Mise's own door carries its reason ("AI features are not part
-  // of your Mise."), which is a different fix from having no Mise at all
+  // A 403 from Mise's own door carries its reason ("AI features are part
+  // of Plus…"), which is a different fix from having no Mise at all
   // (#768). Only a 403 without one (the gateway's) means no access.
   if (res.status === 403) {
     throw new Error(serverError(data) ?? 'Your account doesn’t have access to Mise yet. Request it on devondoes.dev.')

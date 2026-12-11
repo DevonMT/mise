@@ -118,8 +118,8 @@ test('askAboutStep passes the server sentence on, and says so when the server is
   const real = globalThis.fetch
   try {
     globalThis.fetch = (async () =>
-      new Response(JSON.stringify({ error: 'AI features are not part of your Mise.' }), { status: 403 })) as typeof fetch
-    await assert.rejects(askAboutStep(askContext(bacon, 'oven', 1, new Set(), [], 0), 'q'), /not part of your Mise/)
+      new Response(JSON.stringify({ error: 'AI features are part of Plus. You can still type items in by hand.' }), { status: 403 })) as typeof fetch
+    await assert.rejects(askAboutStep(askContext(bacon, 'oven', 1, new Set(), [], 0), 'q'), /part of Plus/)
     globalThis.fetch = (async () => {
       throw new TypeError('Failed to fetch')
     }) as typeof fetch

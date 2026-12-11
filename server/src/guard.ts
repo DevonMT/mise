@@ -91,7 +91,7 @@ export function authorize(
   const variant = viaGateway ? (headers.variant ?? '').trim() : ''
   return variant === 'full'
     ? null
-    : { status: 403, error: 'AI features are not part of your Mise.' }
+    : { status: 403, error: 'AI features are part of Plus. You can still type items in by hand.' }
 }
 
 /**
