@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db, type Recipe } from './db'
 import { standardizeRecipe } from './recipes'
@@ -42,6 +43,7 @@ export function matchesRecipe(r: Pick<Recipe, 'title' | 'ingredients' | 'methods
 export function RecipesView({
   activeListId,
   home,
+  headSlot,
   onAddRecipe,
   onAdded,
   onToast,
@@ -49,6 +51,9 @@ export function RecipesView({
   activeListId: number
   /** Goes up by one each time the Recipes tab is tapped while already on it. */
   home: number
+  /** The top bar's slot: an open recipe's head goes there so it stays pinned
+   *  in place of Recipes and New (#1121). Null renders it in the page. */
+  headSlot?: HTMLElement | null
   onAddRecipe: () => void
   /** The grocery list the ingredients actually landed on — may not be the one
    *  you were standing on, so the caller switches you to it. */
@@ -80,10 +85,11 @@ export function RecipesView({
 
   if (selected) {
     return (
-      <div className="view">
+      <div className="view recipe-view">
         <RecipeDetail
           recipe={selected}
           activeListId={activeListId}
+          headSlot={headSlot ?? null}
           onBack={() => setSelected(null)}
           onToast={onToast}
           onDone={(listId) => {
@@ -142,15 +148,22 @@ export function RecipesView({
   )
 }
 
+/** In the slot when there is one, else in place. */
+function portalTo(slot: HTMLElement | null, node: React.ReactNode) {
+  return slot ? createPortal(node, slot) : node
+}
+
 function RecipeDetail({
   recipe,
   activeListId,
+  headSlot,
   onBack,
   onDone,
   onToast,
 }: {
   recipe: Recipe
   activeListId: number
+  headSlot: HTMLElement | null
   onBack: () => void
   onDone: (listId: number) => void
   /** With `undo`, the toast offers Undo (App's showToast). */
@@ -315,18 +328,21 @@ ${url}`)
 
   return (
     <>
-      <div className="detail-head">
-        <button className="icon-back" onClick={onBack} aria-label="Back to recipes">
-          <Icon name="back" size={22} />
-        </button>
-        <h2 className="detail-title">{titleCase(recipe.title)}</h2>
-        <button className="icon-share" onClick={() => setEditing(true)} aria-label="Edit recipe">
-          <Icon name="edit" size={20} />
-        </button>
-        <button className="icon-share" onClick={() => setSharing(true)} aria-label="Share recipe">
-          <Icon name="share" size={20} />
-        </button>
-      </div>
+      {portalTo(
+        headSlot,
+        <div className="detail-head">
+          <button className="icon-back" onClick={onBack} aria-label="Back to recipes">
+            <Icon name="back" size={22} />
+          </button>
+          <h1 className="detail-title">{titleCase(recipe.title)}</h1>
+          <button className="icon-share" onClick={() => setEditing(true)} aria-label="Edit recipe">
+            <Icon name="edit" size={20} />
+          </button>
+          <button className="icon-share" onClick={() => setSharing(true)} aria-label="Share recipe">
+            <Icon name="share" size={20} />
+          </button>
+        </div>,
+      )}
 
       {methods.length >= 2 && view.method && (
         <div className="method-pick">

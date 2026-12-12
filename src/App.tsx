@@ -96,6 +96,8 @@ export default function App() {
   // Tapping the tab you are already on takes you to its top, like most phone
   // apps: on Recipes it closes the open recipe.
   const [recipesHome, setRecipesHome] = useState(0)
+  // The top bar's slot an open recipe portals its head into (#1121).
+  const [headSlot, setHeadSlot] = useState<HTMLElement | null>(null)
   const pickTab = (t: Tab) => {
     if (t === tab && t === 'recipes') setRecipesHome((n) => n + 1)
     setTab(t)
@@ -634,6 +636,10 @@ export default function App() {
         ) : (
           <h1 className="brand">{tab === 'recipes' ? 'Recipes' : 'Settings'}</h1>
         )}
+        {/* An open recipe puts its own head (Back, title, Edit, Share) here, so
+            it stays pinned while the recipe scrolls; CSS then hides the brand
+            and New beside it (#1121). */}
+        {tab === 'recipes' && <div className="topbar-slot" ref={setHeadSlot} />}
         {tab === 'list' && (
           <button className="icon-btn" aria-label="List actions" onClick={() => setMenuOpen(true)}>
             <Icon name="dots" size={22} />
@@ -872,6 +878,7 @@ export default function App() {
           <RecipesView
             activeListId={activeId}
             home={recipesHome}
+            headSlot={headSlot}
             // With AI on, offer all the capture methods; in Lite, straight to
             // the manual form (it'd be the menu's only option).
             onAddRecipe={() =>

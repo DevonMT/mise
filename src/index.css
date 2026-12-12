@@ -1479,6 +1479,21 @@
   overflow-wrap: anywhere;
   line-height: 1.2;
 }
+/* An open recipe's head in the top bar (#1121): it takes the row, and the
+   brand and New step aside so Back, the title, Edit and Share stay pinned. */
+.topbar-slot {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.topbar-slot:empty {
+  display: none;
+}
+.topbar-slot > .detail-head {
+  margin: 0;
+}
+.topbar:has(.topbar-slot > .detail-head) > :not(.topbar-slot) {
+  display: none;
+}
 .icon-share {
   flex: 0 0 auto;
   width: var(--tap);
@@ -1613,9 +1628,10 @@
 }
 /* On the recipe page the list is part of the page: capped, it scrolled inside
    the scrolling page and a thumb on it stopped moving the page (#1035). The
-   cap stays for the import sheet's lists. */
-.detail-head ~ .ing-list,
-.detail-head ~ .opt-block .ing-list {
+   cap stays for the import sheet's lists. Child combinators, because the
+   recipe's head now sits in the top bar (#1121) and a sheet can render in here. */
+.recipe-view > .ing-list,
+.recipe-view > .opt-block .ing-list {
   max-height: none;
   /* Still clipped to the rounded corners, but not a scroller. */
   overflow: clip;
