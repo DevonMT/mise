@@ -3039,7 +3039,8 @@
 
   .fab { right: 34px; bottom: 30px; }
   .clear-pill { left: auto; right: calc(34px + var(--fab-lane)); bottom: 34px; margin: 0; }
-  .toast { left: auto; right: 34px; bottom: 30px; width: min(420px, calc(100% - 68px)); }
+  /* Above the add button (30px inset + 60px button + 12px gap), not on top of it. */
+  .toast { left: auto; right: 34px; bottom: 102px; width: min(420px, calc(100% - 68px)); }
   .bottom-space { height: 24px; }
 }
 
