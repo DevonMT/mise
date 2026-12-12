@@ -215,7 +215,7 @@
   padding: 0 6px;
   border-radius: 10px;
   background: var(--badge-bg);
-  color: var(--accent-ink);
+  color: var(--ink);
   font-size: 0.74rem;
   font-weight: 800;
   display: inline-flex;
@@ -224,6 +224,7 @@
 }
 .tab.active .badge {
   background: var(--accent);
+  color: var(--accent-ink);
 }
 
 /* ---- List ---- */
