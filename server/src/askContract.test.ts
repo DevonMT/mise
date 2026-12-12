@@ -249,7 +249,7 @@ test('the prompt gives a word budget, and the token cap is only a backstop above
 test('the prompt opens with the estate voice block, word for word', () => {
   assert.ok(ASK_SYSTEM.startsWith(`${VOICE}\n`))
   assert.match(VOICE, /^VOICE\nYou answer inside Mise, a cooking and grocery app\./)
-  for (let n = 1; n <= 12; n++) assert.match(VOICE, new RegExp(`\\n${n}\\. `), `rule ${n}`)
+  for (let n = 1; n <= 13; n++) assert.match(VOICE, new RegExp(`\\n${n}\\. `), `rule ${n}`)
   assert.match(VOICE, /No dashes as punctuation\. Use commas and periods\./)
   assert.ok(VOICE.endsWith("\nQ: How do I know it's done? A: The thickest part reads 165°F on a thermometer. Color and clear juices are not a safe test."))
   // Where the guide is on disk (Devon's machines), the block must match it exactly.
