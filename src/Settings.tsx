@@ -269,8 +269,7 @@ export function SettingsView() {
             lists. Mise never changes a price you set.
           </p>
           <p className="group-hint">
-            <b>Your store:</b> {store || 'a typical store'}
-            {area ? ` · ${area}` : ''}. Change it with Refine Prices &amp; Sizes in a grocery
+            {store ? `Prices are for ${store}${area ? ` in ${area}` : ''}.` : 'No store is set, so prices are for a typical grocery store.'} Change it with Refine Prices &amp; Sizes in a grocery
             list’s menu.
           </p>
           <div className="two-btn">
@@ -278,7 +277,7 @@ export function SettingsView() {
               Price New Items
             </button>
             <button className="ghost" onClick={() => estimate('all')} disabled={busy || !priceCount}>
-              Re-Price {priceCount || 'All'}
+              Re-Price All{priceCount ? ` ${priceCount}` : ''}
             </button>
           </div>
           {priceMsg && (

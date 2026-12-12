@@ -410,8 +410,8 @@ export default function App() {
     const restocked = kind.kind === 'grocery' ? await restockFromPurchase(rows) : []
     await db.items.bulkDelete(rows.map((r) => r.id!))
     const msg = restocked.length
-      ? `Cleared ${rows.length} · restocked ${restocked.length} in your pantry`
-      : `Cleared ${rows.length} checked-off`
+      ? `Cleared ${rows.length} checked items, restocked ${restocked.length} in your pantry`
+      : `Cleared ${rows.length} checked ${rows.length === 1 ? 'item' : 'items'}`
     showToast(msg, async () => {
       await db.items.bulkAdd(rows)
       await undoRestock(restocked)
@@ -663,7 +663,7 @@ export default function App() {
               <button className="subtotal" onClick={() => setTab('settings')}>
                 <span className="subtotal-amt">~${total.toFixed(2)}</span>
                 <span className="subtotal-sub">
-                  est. · {pricedCount}/{active.length} priced
+                  {pricedCount} of {active.length} priced
                 </span>
               </button>
             )}

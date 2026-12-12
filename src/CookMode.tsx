@@ -504,7 +504,7 @@ export function CookMode({
                       </button>
                     ))}
                 </div>
-                <p className="cook-lead">Tap to include. Steps mark the ones you leave out.</p>
+                <p className="cook-lead">Tap to include an ingredient. The steps show which ones you left out.</p>
                 <div className="cook-gather">
                   {optional.map(({ ing, i }) => {
                     const on = includeOptional.has(i)

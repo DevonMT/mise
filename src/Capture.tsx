@@ -258,9 +258,7 @@ export function CaptureSheet({
     mode === 'url'
       ? 'Paste a Recipe Link'
       : mode === 'image'
-        ? forRecipe
-          ? 'Snap a Recipe'
-          : 'Snap a List or Recipe'
+        ? 'Snap a Photo'
         : forRecipe
           ? 'Paste a Recipe'
           : 'Paste or Type a List'
@@ -548,7 +546,7 @@ export function AddRecipeMenu({
   return (
     <Sheet className="menu" label="Menu" onClose={onClose}>
       <button className="menu-item" onClick={() => onPick('image')}>
-        <Icon name="camera" size={20} /> Snap a Recipe
+        <Icon name="camera" size={20} /> Snap a Photo
       </button>
       <button className="menu-item" onClick={() => onPick('text')}>
         <Icon name="clipboard" size={20} /> Paste a Recipe
