@@ -6,7 +6,8 @@
  *   npx tsx scripts/ask-gate.ts            every question once
  *   npx tsx scripts/ask-gate.ts bacon 3    questions whose name starts with "bacon", 3 times each
  *
- * The model is the broker's default for Mise; pass another in ASK_GATE_MODEL.
+ * The model is the broker's default for Mise; pass another in ASK_GATE_MODEL. Thinking
+ * is off, as it is on /api/ask.
  * Each answer goes through askReply, so it is checked as the phone shows it.
  */
 import { spawn } from 'node:child_process'
@@ -128,7 +129,7 @@ writeFileSync(systemFile, `${ASK_SYSTEM}\n\nReply with one JSON object matching 
 function ask(prompt: string): Promise<string> {
   return new Promise((resolve, reject) => {
     // One command line through the shell: on Windows `claude` is a .cmd file. Nothing in it comes from a recipe.
-    const p = spawn(`claude -p --model ${MODEL} --system-prompt-file "${systemFile}" --tools "" --setting-sources "" --strict-mcp-config --no-session-persistence`, { cwd, shell: true })
+    const p = spawn(`claude -p --model ${MODEL} --system-prompt-file "${systemFile}" --tools "" --setting-sources "" --strict-mcp-config --no-session-persistence`, { cwd, shell: true, env: { ...process.env, MAX_THINKING_TOKENS: '0' } })
     let out = ''
     let err = ''
     p.stdout.on('data', (d) => (out += d))
