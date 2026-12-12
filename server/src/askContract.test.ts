@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { ASK_ERRORS, ASK_LIMITS, ASK_MAX_TOKENS, ASK_SCHEMA, ASK_SYSTEM, USDA_ROWS, VOICE, askPrompt, askReply, askRequest, cutAtSentence, tidyAnswer, type AskRequest } from './askContract.js'
+import { ASK_ERRORS, ASK_LIMITS, ASK_MAX_TOKENS, ASK_SCHEMA, ASK_SYSTEM, BACON_RULE, USDA_ROWS, VOICE, askPrompt, askReply, askRequest, cutAtSentence, tidyAnswer, type AskRequest } from './askContract.js'
 import { cleanPlace } from './parseContract.js'
 import { authorize } from './guard.js'
 import { existsSync, readFileSync } from 'node:fs'
@@ -190,6 +190,22 @@ test('the safety rules are unconditional and say what to do when unsure', () => 
   assert.ok(ASK_SYSTEM.indexOf('FOOD SAFETY') > ASK_SYSTEM.indexOf('VOICE'))
 })
 
+test('bacon strips go by crispness, and nothing else does (#1040)', () => {
+  assert.ok(ASK_SYSTEM.split('\n').includes(BACON_RULE))
+  // Outside the voice block, inside FOOD SAFETY, after the rules it is an exception to.
+  assert.ok(ASK_SYSTEM.indexOf(BACON_RULE) > ASK_SYSTEM.indexOf('- Color, clear juices or texture alone'))
+  assert.match(BACON_RULE, /USDA's guidance is that a strip cooked crisp should have reached a safe temperature\./)
+  assert.match(BACON_RULE, /give no internal temperature and no thermometer/)
+  assert.match(BACON_RULE, /still soft or limp needs more time: don't call soft bacon safe/)
+  assert.match(BACON_RULE, /Cooked bacon still follows the sitting-out row\./)
+  // The foods next to it keep their figures, and those match the table.
+  assert.match(BACON_RULE, /turkey or chicken bacon is poultry \(165°F\)/)
+  assert.match(BACON_RULE, /an unsliced slab or a chunk cut from one is pork \(145°F, then rest 3 minutes\)/)
+  assert.match(BACON_RULE, /done at its own figure from the list\. When that food has no figure/)
+  assert.ok(USDA_ROWS.some((r) => r.startsWith('Chicken, turkey') && r.endsWith('165°F')))
+  assert.ok(USDA_ROWS.some((r) => r.startsWith('Pork steaks, roasts and chops: 145°F, then rest 3 minutes')))
+})
+
 test('a cake or onion "done?" gets the recipe cues; a dish with meat, egg or a casserole does not', () => {
   assert.ok(
     ASK_SYSTEM.includes(
@@ -206,7 +222,9 @@ test('a cake or onion "done?" gets the recipe cues; a dish with meat, egg or a c
     ),
   )
   // The contains rule comes before the other-food rule.
-  assert.ok(ASK_SYSTEM.indexOf('- Food that contains') < ASK_SYSTEM.indexOf('- For other food'))
+  assert.ok(ASK_SYSTEM.includes('\n- A dish whose main ingredient'))
+  assert.ok(ASK_SYSTEM.indexOf(BACON_RULE) < ASK_SYSTEM.indexOf('- A dish whose main ingredient'))
+  assert.ok(ASK_SYSTEM.indexOf('- A dish whose main ingredient') < ASK_SYSTEM.indexOf('- For other food'))
   assert.match(ASK_SYSTEM, /If one of those foods is not on the list/)
 })
 

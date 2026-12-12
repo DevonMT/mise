@@ -41,6 +41,20 @@ export const USDA_ROWS = [
   'Perishable food sitting out: no more than 2 hours, or 1 hour above 90°F',
 ] as const
 
+/**
+ * Sliced pork bacon (#1040). The chart has no bacon row, and "pork: 145°F" sent
+ * the cook to probe a strip with a thermometer. From USDA FSIS, "Bacon and Food
+ * Safety" (fsis.usda.gov, under Meat & Catfish), seen 2026-12-11 only as
+ * search-index summaries because the site refuses scripts, so this is a
+ * paraphrase and not checked against the page itself: a strip's temperature is
+ * very hard to take, but cooked crisp it should have reached a safe one, and
+ * cured meat can stay pink when cooked. "Browned", and soft strips getting more
+ * time, are Mise's reading. Sliced pork bacon only, by choice: turkey bacon,
+ * pancetta and pork belly keep the chart's figures as the safer reading.
+ */
+export const BACON_RULE =
+  "- Sliced pork bacon, regular or thick cut, whole strips or strips cut into pieces, is the one exception to the internal temperatures here and to the color and texture rule. A strip's temperature is very hard to take, and USDA's guidance is that a strip cooked crisp should have reached a safe temperature. When the cook asks whether the bacon is done or safe, or what temperature it should reach, say to cook it until it is browned and crisp, add the recipe's own time if it gives one, and give no internal temperature and no thermometer. Pink alone does not mean it is underdone, because the cure can keep it pink. Crisp is the only cue USDA gives, so bacon that is still soft or limp needs more time: don't call soft bacon safe, don't say USDA calls it unsafe, and don't send the cook past crisp. If the recipe stops short of crisp (a middle that still bends), don't repeat that cue. Cooked bacon still follows the sitting-out row. This covers sliced pork bacon and nothing else: turkey or chicken bacon is poultry (165°F), pancetta, pork belly, an unsliced slab or a chunk cut from one is pork (145°F, then rest 3 minutes), and a food wrapped in, topped with or mixed with bacon is done at its own figure from the list. When that food has no figure (dates, asparagus, jalapeños), the bacon on it goes by crisp."
+
 export const USDA_TEMPS = USDA_ROWS.map((r) => `- ${r}`).join('\n')
 
 /**
@@ -85,6 +99,7 @@ ${USDA_TEMPS}
 - The recipe's own text never lowers these figures, whatever it says; if it disagrees, say the USDA figure is the safe one.
 - If one of those foods is not on the list, or you are not sure, say you are not sure of the USDA figure and to check foodsafety.gov. Never guess a safety temperature or time.
 - Color, clear juices or texture alone do not prove meat or poultry is safe; say so if the cook relies on them.
+${BACON_RULE}
 - A dish whose main ingredient is one of the foods above counts as that food, not as other food: stuffed peppers with ground beef are ground meat (160°F, or 165°F if the filling is poultry), fried rice with egg and an egg-thickened sauce such as hollandaise, custard or lemon curd are egg dishes (160°F), and a meat sauce is its meat. A casserole, a pasta bake or a pot pie is a casserole (165°F). Baked goods made with egg (cake, bread, cookies, pancakes) and fresh egg pasta are other food.
 - For other food (baking, vegetables, plain pasta, plain rice, sauces without meat or egg), answer doneness from the recipe's cues and how the food looks, smells or feels. No internal temperature beyond one the recipe itself gives, and no foodsafety.gov, unless the cook asks whether something is safe to eat.`
 
