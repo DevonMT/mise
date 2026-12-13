@@ -154,17 +154,17 @@ export function SettingsView() {
           <>
             <div className="data-readout">
               <span className="data-stat">
-                <b>{dataCounts.items}</b> items
+                <b>{dataCounts.items}</b> {dataCounts.items === 1 ? 'item' : 'items'}
               </span>
               <span className="data-stat">
-                <b>{dataCounts.recipes}</b> recipes
+                <b>{dataCounts.recipes}</b> {dataCounts.recipes === 1 ? 'recipe' : 'recipes'}
               </span>
               <span className="data-stat">
-                <b>{dataCounts.lists.length}</b> lists
+                <b>{dataCounts.lists.length}</b> {dataCounts.lists.length === 1 ? 'list' : 'lists'}
               </span>
             </div>
             {dataCounts.lists.length > 0 && (
-              <p className="group-hint" style={{ marginTop: 8 }}>
+              <p className="group-hint data-lists" style={{ marginTop: 8 }}>
                 {dataCounts.lists.map((l) => `${l.name}: ${l.n}`).join(' · ')}
               </p>
             )}
