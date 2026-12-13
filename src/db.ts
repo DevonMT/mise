@@ -82,6 +82,13 @@ export interface List {
    * Optional and unindexed: no Dexie migration.
    */
   parentUid?: string
+  /**
+   * On `default:list` only: the uid of the list its groceries moved to when
+   * the main list was shared (#719, shareMain.ts). The main list stays, live
+   * and empty; this is how the account's other devices follow the groceries,
+   * and how recipe adds find them. Ignored when that list is gone or hidden.
+   */
+  movedTo?: string
 }
 
 /** Every list the app opens on or adds to: all but the folded leftovers. */

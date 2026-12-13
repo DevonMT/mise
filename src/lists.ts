@@ -164,8 +164,20 @@ export async function mergeInto(sourceId: number, targetId: number): Promise<num
 export async function defaultGroceryListId(preferred: number): Promise<number | null> {
   const p = await db.lists.get(preferred)
   if (p?.kind === 'grocery' && isLive(p)) return preferred
+  // The list the main list's groceries moved to when it was shared (#719):
+  // the main list is still first by id, and empty.
+  const moved = await movedMainList()
+  if (moved?.id != null) return moved.id
   const first = await db.lists.filter((l) => l.kind === 'grocery' && isLive(l)).first()
   return first?.id ?? null
+}
+
+/** The live grocery list the main list's rows moved to (#719), if any. */
+export async function movedMainList(): Promise<List | undefined> {
+  const main = await db.lists.where('uid').equals(DEFAULT_LIST_UID).first()
+  if (!main?.movedTo || main.movedTo.startsWith('default:')) return undefined
+  const to = await db.lists.where('uid').equals(main.movedTo).first()
+  return to && isLive(to) && to.kind === main.kind && !to.parentUid ? to : undefined
 }
 
 /* ---- The pantry loop ------------------------------------------------ */

@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import { Sheet } from './Sheet'
 import * as people from './people'
 import type { SharePayload } from './share'
-import { inboxIsMine } from './sync'
+import { inboxIsMine, sync, syncEnabled } from './sync'
+import { isMainList, shareMainList } from './shareMain'
 
 /**
  * One person, one picture.
@@ -27,18 +28,24 @@ function Avatar({ id, sm }: { id: string; sm?: boolean }) {
  * expecting it to update and finds out on the way home that it did not.
  */
 export function SharePeople({
-  listUid, listName, payload, onClose, onToast,
+  listId, listUid, listName, payload, onClose, onToast, onMoved,
 }: {
+  listId: number | null
   listUid: string | null
   listName: string
   payload: SharePayload | null
   onClose: () => void
   onToast: (s: string) => void
+  /** The main list's items went to a new list (#719): open that one. */
+  onMoved: (listId: number, uid: string) => void
 }) {
   // A seeded list has the same uid in every account, so the platform cannot
-  // tell your copy from theirs and refuses to keep one in step (#682). Not
-  // offered, rather than offered and refused.
-  const inStep = !!listUid && !listUid.startsWith('default:')
+  // tell your copy from theirs and refuses to keep one in step (#682). The
+  // main list gets around that by moving its items to a list with a uid of
+  // its own (shareMain.ts, #719). The pantry is not offered, rather than
+  // offered and refused.
+  const main = isMainList(listUid) && listId != null
+  const inStep = !!listUid && (main || !listUid.startsWith('default:'))
   const [friends, setFriends] = useState<people.Person[] | null>(null)
   // The platform could not be asked: not the same as having nobody (#617).
   const [failed, setFailed] = useState(false)
@@ -63,6 +70,32 @@ export function SharePeople({
   const keep = async (p: people.Person) => {
     if (!listUid) return
     setBusy(p.id)
+    if (main) {
+      const m = await shareMainList(listId, p.id)
+      setBusy(null)
+      // Moved even when the share itself failed: this sheet and the app now
+      // stand on the new list, where Edit Together is the ordinary kind.
+      const moved = m.ok ? m : m.moved
+      if (moved) onMoved(moved.listId, moved.uid)
+      const who = p.name || p.email
+      onToast(!m.ok
+        ? m.message
+        : m.reused
+          ? `Moved your items to “${m.name}”. ${who} is on it now.`
+          : `Moved your items to a new “${m.name}”. ${who} is on it now.`)
+      if (m.ok) onClose()
+      return
+    }
+    // The platform only shares a list it holds, and a list made a moment ago
+    // may not have been sent yet.
+    if (syncEnabled()) {
+      const s = await sync()
+      if (!s.ok) {
+        setBusy(null)
+        onToast(s.message)
+        return
+      }
+    }
     const r = await people.subscribe(listUid, p.id)
     setBusy(null)
     const ok = 'ok' in r
@@ -97,16 +130,22 @@ export function SharePeople({
           <div className="person" key={p.id}>
             <Avatar id={p.id} />
             <span className="person-name">{p.name || p.email}</span>
-            <button className="mini ghost" disabled={busy === p.id}
+            <button className="mini ghost" disabled={busy !== null}
                     onClick={() => void send(p)}>Send a Copy</button>
             {inStep && (
-              <button className="mini" disabled={busy === p.id}
+              <button className="mini" disabled={busy !== null}
                       onClick={() => void keep(p)}>Edit Together</button>
             )}
           </div>
         ))}
 
-        {!!friends?.length && (inStep ? (
+        {!!friends?.length && (main ? (
+          <p className="hint">
+            Send a Copy gives them the list as it is now, to keep. Edit Together moves these
+            items to a new “{listName}” list that you both edit. The “{listName}” you have
+            now stays in Your Lists, empty.
+          </p>
+        ) : inStep ? (
           <p className="hint">
             Send a Copy gives them the list as it is now, to keep. Edit Together makes it one
             list you both edit.

@@ -97,6 +97,13 @@ export async function listsSharedWithMe(): Promise<Set<string> | null> {
   return new Set(d.shares.filter((x) => !x.mine).map((x) => x.list_uid))
 }
 
+/** Every share this account is part of: the list, whether this account owns
+ *  it, and the other person's id. Null when the server could not be asked. */
+export async function shareRows(): Promise<Array<{ list_uid: string; mine: boolean; id: string }> | null> {
+  const d = await get<{ shares: Array<{ list_uid: string; mine: boolean; id: string }> }>(`${ENDPOINT}/shares`, 5_000)
+  return d && Array.isArray(d.shares) ? d.shares : null
+}
+
 export async function sendTo(to: string, label: string, payload: unknown) {
   return post<{ ok: boolean }>(`${ENDPOINT}/send`, { to, label, payload })
 }

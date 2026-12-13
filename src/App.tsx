@@ -54,10 +54,12 @@ import { AisleOrderSheet } from './AisleOrderSheet'
 import { ImportSheet, ImportLinkSheet } from './ImportSheet'
 import { decodeShare, encodeShare, shareLink, shareListPayload, type SharePayload } from './share'
 import { SharePeople, Handoffs } from './SharePeople'
+import { followMainMove } from './shareMain'
 import { useAiEnabled, editionKnown } from './edition'
 import { isShareQuery, sharedLink } from './shareTarget'
 import { startAutoSync, syncEnabled } from './sync'
-import { useBackLayer } from './back'
+import { openLayers, useBackLayer } from './back'
+import { pageBusy } from './update'
 import { listAlt, say } from './measures'
 import { usePointer } from './ds/usePointer'
 import { RecipePickSheet } from './RecipePick'
@@ -82,7 +84,7 @@ export default function App() {
   const [storageBlocked, setStorageBlocked] = useState(false)
   const [pending, setPending] = useState<SharePayload | null>(null)
   // The share sheet, when it is open: the list it is for and its snapshot.
-  const [sharing, setSharing] = useState<{ uid: string | null; name: string; payload: SharePayload | null } | null>(null)
+  const [sharing, setSharing] = useState<{ id: number; uid: string | null; name: string; payload: SharePayload | null } | null>(null)
 
   // Left undefined while loading, so we can tell "not loaded yet" from "none".
   // Live lists only: a folded leftover (fold.ts) is hidden, so standing on one
@@ -186,6 +188,10 @@ export default function App() {
         // already has lists, so seeding is decided here rather than at mount.
         // Next time / Someday retire inside sync() itself (#821).
         if (r.ok) void ensureDefaultLists().then(() => dedupeDefaultLists())
+        // Another device shared the main list (#719): go where the groceries went.
+        // Not under an open sheet or a focused field: they save to the list
+        // they opened on. The next sync asks again.
+        if (r.ok && !pageBusy(openLayers)) void followMainMove().then((id) => id != null && setActiveId(id))
         if (!r.ok || !r.editionChanged) return
         showToast(
           r.edition === 'personal'
@@ -441,7 +447,7 @@ export default function App() {
     if (!activeList?.id) return
     setMenuOpen(false)
     const payload = await shareListPayload(activeList.id, activeList.name, activeList.kind)
-    setSharing({ uid: activeList.uid ?? null, name: activeList.name, payload })
+    setSharing({ id: activeList.id, uid: activeList.uid ?? null, name: activeList.name, payload })
   }
 
   /** A copy as a link. It opens the app, which sits behind the sign-in wall
@@ -1240,7 +1246,12 @@ export default function App() {
       )}
         {sharing && (
           <SharePeople
+            listId={sharing.id}
             listUid={sharing.uid}
+            onMoved={(id, uid) => {
+              setActiveId(id)
+              setSharing((s) => s && { ...s, id, uid })
+            }}
             listName={sharing.name}
             payload={sharing.payload}
             onClose={() => setSharing(null)}
