@@ -565,7 +565,7 @@ export default function App() {
   useBackLayer(aislesOpen, () => setAislesOpen(false))
   useBackLayer(importLinkOpen, () => setImportLinkOpen(false))
   useBackLayer(recipeMenuOpen, () => setRecipeMenuOpen(false))
-  useBackLayer(recipeFormOpen, () => setRecipeFormOpen(false))
+  // New Recipe holds its own layer, so Back can ask before a typed recipe goes (#1117).
   useBackLayer(quickAddOpen, () => setQuickAddOpen(false))
   useBackLayer(refineOpen, () => setRefineOpen(false))
   useBackLayer(capture !== null, () => {

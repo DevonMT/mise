@@ -5,8 +5,10 @@ import { methodsOf, newMethodId, settleMethods } from './methods'
 import { SECTIONS } from './sections'
 import { Icon } from './Icon'
 import { useDialog } from './ds/useDialog'
-import { useBackLayer } from './back'
+import { BackLayer } from './BackLayer'
+import { Sheet } from './Sheet'
 import { SplitStepsSheet } from './SplitStepsSheet'
+import { draftKey } from './draft'
 
 /**
  * Edit a saved recipe in place.
@@ -124,7 +126,6 @@ export function RecipeEditor({ recipe, onClose }: { recipe: Recipe; onClose: () 
   const escRef = useRef(onClose)
   const onEscape = useCallback(() => escRef.current(), [])
   const dialogRef = useDialog(onEscape)
-  useBackLayer(true, onClose)
   const had = methodsOf(recipe)
   const [title, setTitle] = useState(recipe.title)
   const [servings, setServings] = useState(recipe.servings ? String(recipe.servings) : '')
@@ -148,10 +149,29 @@ export function RecipeEditor({ recipe, onClose }: { recipe: Recipe; onClose: () 
   const [saving, setSaving] = useState(false)
   // Which steps Split Steps is open on (#1002): the plain recipe's, or a method's id.
   const [splitting, setSplitting] = useState<{ method?: string } | null>(null)
-  const behind = splitting !== null
+  // Leaving with changes asks first (#1117): the back arrow, Escape and the
+  // phone's Back all used to drop the draft without a word. Unchanged means
+  // the same as when the editor opened, so typing a letter and deleting it
+  // leaves without a question.
+  const draft = draftKey({ title, servings, rows, instructions, tips, methods })
+  const [opened] = useState(draft)
+  const dirty = draft !== opened
+  const [asking, setAsking] = useState(false)
+  const leave = () => (dirty ? setAsking(true) : onClose())
+  const behind = splitting !== null || asking
   useEffect(() => {
-    escRef.current = splitting ? () => setSplitting(null) : onClose
+    escRef.current = splitting ? () => setSplitting(null) : asking ? () => setAsking(false) : leave
   })
+  // Back takes the editor's history entry even when it only asks, so the
+  // layer is mounted again (`backGen`) to get a new one, as in Cook Mode.
+  // Split Steps has its own layer on top, so Back closes it first.
+  const [backGen, setBackGen] = useState(0)
+  const onBack = () => {
+    if (asking) setAsking(false)
+    else if (dirty) setAsking(true)
+    else return onClose()
+    setBackGen((g) => g + 1)
+  }
 
   const patchMethod = (id: string, p: Partial<MethodDraft>) =>
     setMethods((ms) => ms.map((m) => (m.id === id ? { ...m, ...p } : m)))
@@ -377,8 +397,9 @@ export function RecipeEditor({ recipe, onClose }: { recipe: Recipe; onClose: () 
     >
       {/* While Split Steps is open, everything behind it is inert, so Tab can't
           leave the sheet for a control under the scrim (#1002). */}
+      <BackLayer key={backGen} onBack={onBack} />
       <div className="fullview-head" inert={behind}>
-        <button className="icon-back" onClick={onClose} aria-label="Cancel editing">
+        <button className="icon-back" onClick={leave} aria-label="Cancel editing">
           <Icon name="back" size={22} />
         </button>
         <h2 className="detail-title" id="editor-title">
@@ -507,6 +528,18 @@ export function RecipeEditor({ recipe, onClose }: { recipe: Recipe; onClose: () 
           }
           onClose={() => setSplitting(null)}
         />
+      )}
+      {asking && (
+        <Sheet className="leave-sheet" label="Discard your changes" onClose={() => setAsking(false)}>
+          <h3 className="sheet-title">Discard Your Changes?</h3>
+          <p className="review-hint">Your changes to this recipe aren't saved yet.</p>
+          <button className="primary" onClick={() => setAsking(false)}>
+            Keep Editing
+          </button>
+          <button className="ghost" onClick={onClose}>
+            Discard Changes
+          </button>
+        </Sheet>
       )}
     </div>,
     document.body,
