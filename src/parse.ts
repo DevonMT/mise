@@ -19,6 +19,8 @@ import { refreshLearnedSizes } from './learnedSizes'
  *
  * VITE_PARSE_URL still wins where it is set, for a build served from somewhere
  * other than the server it talks to.
+ * That origin must be in the server's ALLOWED_ORIGINS, or its preflight
+ * refuses the x-mise header every write sends (#1418).
  */
 const envUrl = (import.meta.env?.VITE_PARSE_URL as string | undefined)?.trim()
 export const PARSE_URL = envUrl

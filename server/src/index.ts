@@ -146,13 +146,6 @@ app.use('/api/*', async (c, next) => {
   return next()
 })
 
-// The gateway lets 50 MB through. A photo is the biggest thing Mise is sent:
-// the model takes an image up to 5 MB, which is about 6.7 MB as base64.
-const tooLarge = (c: Context) => c.json({ error: 'That is too large to send. Try a smaller photo or less text.' }, 413)
-app.use('/api/parse', bodyLimit({ maxSize: MAX_PARSE_BODY, onError: tooLarge }))
-app.use('/api/*', async (c, next) =>
-  c.req.path === '/api/parse' ? next() : bodyLimit({ maxSize: MAX_BODY, onError: tooLarge })(c, next),
-)
 
 app.use(
   '/api/*',
@@ -165,7 +158,11 @@ app.use(
         : ALLOWED_ORIGINS.includes(origin)
           ? origin
           : null,
-    allowHeaders: ['content-type'],
+    // x-mise is what marks a write as Mise's own (crossSiteWrite, guard.ts),
+    // so only a listed origin may send it. With no list (open CORS) any page
+    // could, so it stays off: a dev build on another port then needs
+    // ALLOWED_ORIGINS=http://localhost:5173 in server/.env.
+    allowHeaders: ALLOWED_ORIGINS.length ? ['content-type', 'x-mise'] : ['content-type'],
     allowMethods: ['GET', 'POST', 'OPTIONS'],
   }),
 )
@@ -219,6 +216,15 @@ app.use('/api/*', async (c, next) => {
 
   return next()
 })
+
+// After the door, so an unsigned caller never gets a body read into memory.
+// The gateway lets 50 MB through. A photo is the biggest thing Mise is sent:
+// the model takes an image up to 5 MB, which is about 6.7 MB as base64.
+const tooLarge = (c: Context) => c.json({ error: 'That is too large to send. Try a smaller photo or less text.' }, 413)
+app.use('/api/parse', bodyLimit({ maxSize: MAX_PARSE_BODY, onError: tooLarge }))
+app.use('/api/*', async (c, next) =>
+  c.req.path === '/api/parse' ? next() : bodyLimit({ maxSize: MAX_BODY, onError: tooLarge })(c, next),
+)
 
 // Public (Access bypass) so the tunnel and Mission Control can probe it.
 // Liveness ONLY — anything about how this server is configured belongs behind

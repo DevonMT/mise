@@ -19,6 +19,7 @@ import { lookup as dnsLookup, type LookupAddress } from 'node:dns'
 import http from 'node:http'
 import https from 'node:https'
 import { isIP } from 'node:net'
+import { pipeline } from 'node:stream'
 import zlib from 'node:zlib'
 
 const MAX_REDIRECTS = 5
@@ -59,7 +60,8 @@ export function isPublicAddress(ip: string): boolean {
     if (a === 169 && b === 254) return false                     // link-local, cloud metadata
     if (a === 172 && b >= 16 && b <= 31) return false            // private, incl. the docker bridges
     if (a === 192 && b === 168) return false                     // private, the LAN
-    if (a === 192 && b === 0) return false                       // IETF protocol assignments
+    const c = Number(ip.split('.')[2])
+    if (a === 192 && b === 0 && (c === 0 || c === 2)) return false // IETF assignments, documentation (192.0.78.x is WordPress.com)
     if (a === 198 && (b === 18 || b === 19)) return false        // benchmarking
     if (a >= 224) return false                                   // multicast, reserved, broadcast
     return true
@@ -71,11 +73,10 @@ export function isPublicAddress(ip: string): boolean {
   if (!g) return false
   const v4 = () => `${g[6] >> 8}.${g[6] & 0xff}.${g[7] >> 8}.${g[7] & 0xff}`
   if (g.slice(0, 5).every((x) => x === 0)) {
-    // IPv4-mapped (::ffff:a.b.c.d) and IPv4-compatible (::a.b.c.d, which also
-    // covers :: and ::1) are judged as the IPv4 they carry.
-    if (g[5] === 0xffff) return isPublicAddress(v4())
-    if (g[5] === 0) return isPublicAddress(v4())
-    return false
+    // IPv4-mapped (::ffff:a.b.c.d) is judged as the IPv4 it carries. The
+    // rest of ::/80 (::, ::1, the deprecated IPv4-compatible ::a.b.c.d) is
+    // never public.
+    return g[5] === 0xffff && isPublicAddress(v4())
   }
   // Only global unicast (2000::/3) is public. This leaves out unique local
   // (fc00::/7), link-local and site-local (fe80::/9), multicast (ff00::/8),
@@ -94,7 +95,10 @@ function guardedLookup(
   options: object,
   callback: (err: NodeJS.ErrnoException | null, address: string | LookupAddress[], family?: number) => void,
 ): void {
-  dnsLookup(hostname, { ...options, all: true }, (err, addresses) => {
+  // IPv4 only. The mini has global IPv6 addresses, and an address inside its
+  // own /64 (its own, or a neighbor's router or NAS) looks public by range
+  // but is the LAN. Recipe sites all answer on IPv4.
+  dnsLookup(hostname, { ...options, family: 4, all: true }, (err, addresses) => {
     if (err) return callback(err, '')
     const list = addresses as LookupAddress[]
     // Every answer must be public, not just the first: the socket may try any.
@@ -112,7 +116,9 @@ export type SafeResponse = { status: number; contentType: string; body: string }
 function once(url: URL, headers: Record<string, string>, signal: AbortSignal): Promise<http.IncomingMessage> {
   // A literal IP skips DNS entirely, so it is checked here instead.
   const host = url.hostname.replace(/^\[|\]$/g, '')
-  if (isIP(host) && !isPublicAddress(host)) {
+  // An IPv6 literal is refused outright, for the reason guardedLookup asks
+  // for IPv4 only.
+  if (isIP(host) === 6 || (isIP(host) && !isPublicAddress(host))) {
     return Promise.reject(new BlockedAddressError(`${host} is not a public address`))
   }
   const mod = url.protocol === 'https:' ? https : http
@@ -127,24 +133,39 @@ function once(url: URL, headers: Record<string, string>, signal: AbortSignal): P
 
 function readBody(res: http.IncomingMessage): Promise<string> {
   const enc = String(res.headers['content-encoding'] ?? '').toLowerCase()
-  const stream =
-    enc === 'gzip' ? res.pipe(zlib.createGunzip())
-    : enc === 'deflate' ? res.pipe(zlib.createInflate())
-    : enc === 'br' ? res.pipe(zlib.createBrotliDecompress())
-    : res
+  const decoder =
+    enc === 'gzip' ? zlib.createGunzip()
+    : enc === 'deflate' ? zlib.createInflate()
+    : enc === 'br' ? zlib.createBrotliDecompress()
+    : null
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = []
     let size = 0
-    let cut = false
-    stream.on('data', (c: Buffer) => {
-      if (cut) return
+    let done = false
+    const finish = (err: Error | null) => {
+      if (done) return
+      done = true
+      if (err) reject(err)
+      else resolve(Buffer.concat(chunks).toString('utf8'))
+    }
+    const onData = (c: Buffer) => {
+      if (done) return
       size += c.length
       // A recipe page is never megabytes; a stream that is gets cut off.
-      if (size > MAX_BYTES) { cut = true; res.destroy(); resolve(Buffer.concat(chunks).toString('utf8')); return }
+      if (size > MAX_BYTES) { finish(null); res.destroy(); return }
       chunks.push(c)
-    })
-    stream.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')))
-    stream.on('error', reject)
+    }
+    // pipeline, not pipe: an abort (the 12 s timeout) or a dropped socket
+    // must reach the decoder too, or a compressed body never settles.
+    if (decoder) {
+      decoder.on('data', onData)
+      pipeline(res, decoder, (err) => finish(err ?? null))
+    } else {
+      res.on('data', onData)
+      res.on('end', () => finish(null))
+      res.on('error', finish)
+      res.on('close', () => { if (!res.complete) finish(new Error('the connection closed early')) })
+    }
   })
 }
 
@@ -167,3 +188,5 @@ export async function safeGet(start: URL, headers: Record<string, string>, signa
   }
   throw new Error('the link redirected too many times')
 }
+/** For tests only. */
+export const readBodyForTest = readBody
