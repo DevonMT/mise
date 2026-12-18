@@ -139,3 +139,23 @@ test('a bad cap value falls back instead of switching the cap off', () => {
   assert.equal(capFrom('50', 200), 50)
   assert.equal(capFrom('0', 200), 0)
 })
+
+test('a write to /api needs x-mise or a same-origin fetch (#1418)', async () => {
+  const { crossSiteWrite } = await import('./guard.js')
+  assert.equal(crossSiteWrite('GET', {}), null)
+  assert.equal(crossSiteWrite('OPTIONS', {}), null)
+  assert.equal(crossSiteWrite('POST', { mise: '1' }), null)
+  assert.equal(crossSiteWrite('POST', { fetchSite: 'same-origin' }), null)
+  // rumpus.devondoes.dev posting text/plain on the shared cookie
+  assert.ok(crossSiteWrite('POST', { fetchSite: 'same-site' }))
+  assert.ok(crossSiteWrite('POST', { fetchSite: 'cross-site' }))
+  assert.ok(crossSiteWrite('post', {}))
+  assert.ok(crossSiteWrite('POST', { mise: 'yes' }))
+})
+
+test('the CSP allows only this origin to run script', async () => {
+  const { CSP } = await import('./guard.js')
+  assert.match(CSP, /script-src 'self';/)
+  assert.doesNotMatch(CSP, /unsafe-inline|unsafe-eval/)
+  assert.match(CSP, /frame-ancestors 'none'/)
+})

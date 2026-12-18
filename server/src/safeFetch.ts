@@ -26,6 +26,30 @@ const MAX_BYTES = 3 * 1024 * 1024
 
 export class BlockedAddressError extends Error {}
 
+/**
+ * An IPv6 address as its eight 16-bit groups, or null when it is not one.
+ * Handles "::" and a trailing dotted quad ("::ffff:127.0.0.1"). A zone id
+ * ("fe80::1%eth0") is refused: only link-local addresses carry one.
+ */
+export function ipv6Groups(ip: string): number[] | null {
+  if (isIP(ip) !== 6 || ip.includes('%')) return null
+  let v = ip.toLowerCase()
+  const quad = v.match(/(\d+)\.(\d+)\.(\d+)\.(\d+)$/)
+  if (quad) {
+    const [a, b, c, d] = quad.slice(1).map(Number)
+    v = v.slice(0, quad.index) + ((a << 8) | b).toString(16) + ':' + ((c << 8) | d).toString(16)
+  }
+  const halves = v.split('::')
+  if (halves.length > 2) return null
+  const head = halves[0] ? halves[0].split(':') : []
+  const tail = halves.length === 2 && halves[1] ? halves[1].split(':') : []
+  const fill = halves.length === 2 ? 8 - head.length - tail.length : 0
+  if (fill < 0) return null
+  const groups = [...head, ...Array(fill).fill('0'), ...tail].map((g) => parseInt(g, 16))
+  if (groups.length !== 8 || groups.some((g) => !(g >= 0 && g <= 0xffff))) return null
+  return groups
+}
+
 /** Whether an address is somewhere on the public internet. */
 export function isPublicAddress(ip: string): boolean {
   if (isIP(ip) === 4) {
@@ -40,18 +64,28 @@ export function isPublicAddress(ip: string): boolean {
     if (a >= 224) return false                                   // multicast, reserved, broadcast
     return true
   }
-  if (isIP(ip) === 6) {
-    const v = ip.toLowerCase()
-    if (v === '::' || v === '::1') return false
-    // IPv4 written as IPv6 (::ffff:127.0.0.1) is judged as the IPv4 it is.
-    const mapped = v.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/)
-    if (mapped) return isPublicAddress(mapped[1])
-    if (/^f[cd]/.test(v)) return false                           // unique local
-    if (/^fe[89ab]/.test(v)) return false                        // link-local
-    if (v.startsWith('ff')) return false                         // multicast
-    return true
+  // Judged on the parsed groups, never on the text: Node's URL writes
+  // [::ffff:127.0.0.1] as [::ffff:7f00:1], and a text match on the dotted form
+  // let that reach loopback (#1418).
+  const g = ipv6Groups(ip)
+  if (!g) return false
+  const v4 = () => `${g[6] >> 8}.${g[6] & 0xff}.${g[7] >> 8}.${g[7] & 0xff}`
+  if (g.slice(0, 5).every((x) => x === 0)) {
+    // IPv4-mapped (::ffff:a.b.c.d) and IPv4-compatible (::a.b.c.d, which also
+    // covers :: and ::1) are judged as the IPv4 they carry.
+    if (g[5] === 0xffff) return isPublicAddress(v4())
+    if (g[5] === 0) return isPublicAddress(v4())
+    return false
   }
-  return false
+  // Only global unicast (2000::/3) is public. This leaves out unique local
+  // (fc00::/7), link-local and site-local (fe80::/9), multicast (ff00::/8),
+  // discard (100::/64), and the NAT64 prefixes (64:ff9b::/96, 64:ff9b:1::/48),
+  // which a translator on the path would turn into any IPv4 at all.
+  if ((g[0] & 0xe000) !== 0x2000) return false
+  if (g[0] === 0x2002) return false                              // 6to4: carries an IPv4
+  if (g[0] === 0x2001 && g[1] === 0) return false                // Teredo: carries an IPv4
+  if (g[0] === 0x2001 && g[1] === 0x0db8) return false           // documentation
+  return true
 }
 
 /** dns.lookup, refusing to hand back any address that is not public. */

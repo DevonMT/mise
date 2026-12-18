@@ -127,7 +127,10 @@ async function sendJson<T>(
       // session cookie rides along. Stated explicitly because authentication
       // now depends on it, rather than on a key the user pasted in.
       credentials: 'same-origin',
-      headers: { 'content-type': 'application/json' },
+      // x-mise marks the request as Mise's own page: the server refuses a
+      // write without it (or the browser's same-origin mark), so another
+      // devondoes.dev app can't post here on the cookie (#1418).
+      headers: { 'content-type': 'application/json', 'x-mise': '1' },
       body: JSON.stringify(body),
       signal: ctrl.signal,
     })

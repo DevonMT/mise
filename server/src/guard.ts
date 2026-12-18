@@ -148,3 +148,53 @@ export function brokerFailure(
 export function unexpectedFailure(what: string): { status: 500; error: string } {
   return { status: 500, error: `Mise couldn't ${what} just now. Try again in a moment.` }
 }
+
+/** Largest /api/parse body: an image the model takes (5 MB) as base64, plus room. */
+export const MAX_PARSE_BODY = 8 * 1024 * 1024
+/** Largest body for every other /api route: text only (an Ask recipe is at most 24,000 characters). */
+export const MAX_BODY = 1024 * 1024
+
+/**
+ * Whether a write to /api/* came from somewhere other than Mise's own page
+ * (#1418). Every estate app shares the site devondoes.dev, so the session
+ * cookie rides along on a POST from rumpus or settle, and a text/plain body
+ * needs no preflight. A write must carry `x-mise: 1` (a custom header forces
+ * a preflight, which CORS answers without it) or the browser's own
+ * Sec-Fetch-Site: same-origin. The second keeps installed builds from before
+ * the header working. Returns the refusal, or null to let it through.
+ */
+export function crossSiteWrite(
+  method: string,
+  h: { mise?: string; fetchSite?: string },
+): string | null {
+  const m = method.toUpperCase()
+  if (m === 'GET' || m === 'HEAD' || m === 'OPTIONS') return null
+  if (h.mise === '1') return null
+  if (h.fetchSite === 'same-origin') return null
+  return 'Open Mise to do that.'
+}
+
+/** What a page from Mise may load: its own files, the hub's images, and the platform. */
+export const CSP = [
+  "default-src 'none'",
+  "script-src 'self'",
+  "style-src 'self'",
+  // The estate bar and share sheet draw emblems and avatars from the hub; a
+  // picked photo previews as a data: URL.
+  "img-src 'self' data: blob: https://devondoes.dev",
+  "font-src 'self'",
+  // Sync, live updates and friends go straight to the platform (sync.ts ENDPOINT).
+  "connect-src 'self' https://id.devondoes.dev https://devondoes.dev",
+  "worker-src 'self'",
+  "manifest-src 'self'",
+  "base-uri 'none'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+  "object-src 'none'",
+].join('; ')
+
+export const SECURITY_HEADERS: Record<string, string> = {
+  'Content-Security-Policy': CSP,
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+}

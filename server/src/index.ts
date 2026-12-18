@@ -1,6 +1,7 @@
 import { serve } from '@hono/node-server'
 import { serveStatic } from '@hono/node-server/serve-static'
 import { Hono, type Context } from 'hono'
+import { bodyLimit } from 'hono/body-limit'
 import { cors } from 'hono/cors'
 import * as jose from 'jose'
 import { askStructured, BrokerError } from './broker.js'
@@ -30,7 +31,7 @@ import {
   splitRequest,
 } from './parseContract.js'
 import { ASK_MAX_TOKENS, ASK_SCHEMA, ASK_SYSTEM, askPrompt, askReply, askRequest } from './askContract.js'
-import { authorize, brokerFailure, capFrom, createCallCap, unexpectedFailure } from './guard.js'
+import { authorize, brokerFailure, capFrom, createCallCap, crossSiteWrite, MAX_BODY, MAX_PARSE_BODY, SECURITY_HEADERS, unexpectedFailure } from './guard.js'
 import { timingSafeEqual } from 'node:crypto'
 
 const IMAGE_MEDIA = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'] as const
@@ -125,6 +126,33 @@ const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS ?? '')
 const DAILY_CALL_CAP = capFrom(process.env.DAILY_CALL_CAP, 200)
 
 const app = new Hono<{ Variables: { caller: string } }>()
+
+// Security headers on every answer, the page and the API alike (#1418). The
+// session cookie is scoped to all of .devondoes.dev, so script running here
+// could reach every estate app: the CSP allows only this origin's scripts.
+app.use('*', async (c, next) => {
+  await next()
+  for (const [k, v] of Object.entries(SECURITY_HEADERS)) c.header(k, v)
+})
+
+// A POST from another estate host (same site, so the cookie rides along) must
+// not reach a model on the caller's allowance. See crossSiteWrite in guard.ts.
+app.use('/api/*', async (c, next) => {
+  const refused = crossSiteWrite(c.req.method, {
+    mise: c.req.header('x-mise'),
+    fetchSite: c.req.header('sec-fetch-site'),
+  })
+  if (refused) return c.json({ error: refused }, 403)
+  return next()
+})
+
+// The gateway lets 50 MB through. A photo is the biggest thing Mise is sent:
+// the model takes an image up to 5 MB, which is about 6.7 MB as base64.
+const tooLarge = (c: Context) => c.json({ error: 'That is too large to send. Try a smaller photo or less text.' }, 413)
+app.use('/api/parse', bodyLimit({ maxSize: MAX_PARSE_BODY, onError: tooLarge }))
+app.use('/api/*', async (c, next) =>
+  c.req.path === '/api/parse' ? next() : bodyLimit({ maxSize: MAX_BODY, onError: tooLarge })(c, next),
+)
 
 app.use(
   '/api/*',
