@@ -1,5 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from './db'
+import { countOf } from './count'
 import { allLines } from './methods'
 import { Sheet } from './Sheet'
 import { Icon } from './Icon'
@@ -40,7 +41,7 @@ export function RecipePickSheet({
             <span className="menu-item-body">
               <span>{titleCase(r.title)}</span>
               <span className="menu-item-sub">
-                {allLines(r).length} ingredients
+                {countOf(allLines(r).length, 'ingredient')}
                 {r.servings ? ` · serves ${r.servings}` : ''}
               </span>
             </span>

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { liveLists, type ListKind, type RecipeIngredient } from './db'
+import { countOf } from './count'
 import { KINDS, listIcon } from './kinds'
 import { addItem, formatBuy, type NewItem } from './list'
 import { createList } from './lists'
@@ -169,8 +170,8 @@ export function ImportSheet({
         <h3 className="sheet-title">{titleCase(payload.title)}</h3>
         <p className="review-hint">
           {payload.servings ? `Serves ${payload.servings} · ` : ''}
-          {shared.length + (linkMethods?.reduce((n, m) => n + m.ingredients.length, 0) ?? 0)} ingredients
-          {linkMethods ? ` · ${linkMethods.length} methods` : payload.instructions ? ' · includes steps' : ''}
+          {countOf(shared.length + (linkMethods?.reduce((n, m) => n + m.ingredients.length, 0) ?? 0), 'ingredient')}
+          {linkMethods ? ` · ${countOf(linkMethods.length, 'method')}` : payload.instructions ? ' · includes steps' : ''}
         </p>
         {linkMethods && shared.length > 0 && <h4 className="steps-head">Every Method</h4>}
         {shared.length > 0 && (
@@ -213,13 +214,13 @@ export function ImportSheet({
     setBusy(true)
     const id = await createList(payload.name, payload.kind)
     for (const s of payload.items) await addItem(toNewItem(s, id))
-    onDone(`Added “${payload.name}” with ${payload.items.length} items`, id)
+    onDone(`Added “${payload.name}” with ${countOf(payload.items.length, 'item')}`, id)
   }
 
   const mergeIntoExisting = async (listId: number, listName: string) => {
     setBusy(true)
     for (const s of payload.items) await addItem(toNewItem(s, listId))
-    onDone(`Merged ${payload.items.length} items into “${listName}”`, listId)
+    onDone(`Merged ${countOf(payload.items.length, 'item')} into “${listName}”`, listId)
   }
 
   return (
@@ -228,7 +229,7 @@ export function ImportSheet({
         <Icon name={meta.icon} size={15} /> Shared {meta.label} List
       </div>
       <h3 className="sheet-title">{payload.name}</h3>
-      <p className="review-hint">{payload.items.length} items</p>
+      <p className="review-hint">{countOf(payload.items.length, 'item')}</p>
 
       <div className="ing-list">
         {payload.items.map((i, idx) => (
