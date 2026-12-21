@@ -38,9 +38,11 @@ ssh "$HOST" "sudo install -m 0644 '$ROOT/server/mise.service' /etc/systemd/syste
   && sudo systemctl daemon-reload && sudo systemctl restart mise"
 
 echo "==> verify"
+# Mise refuses callers from the bridge address (#1427), so ask from the LAN address.
 ssh "$HOST" '
+  lan=$(ip -4 route get 1.1.1.1 | grep -oP "(?<= src )[0-9.]+" | head -1)
   for i in 1 2 3 4 5 6 7 8 9 10; do
-    code=$(curl -s -m 5 -o /dev/null -w "%{http_code}" http://172.30.21.1:8787/api/health) && [ "$code" = 200 ] && break
+    code=$(curl -s ${lan:+--interface $lan} -m 5 -o /dev/null -w "%{http_code}" http://172.30.21.1:8787/api/health) && [ "$code" = 200 ] && break
     sleep 1
   done
   printf "    %-40s %s\n" "/api/health on 172.30.21.1:8787" "$code"

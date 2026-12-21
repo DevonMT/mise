@@ -48,9 +48,10 @@ ssh "$HOST" "cd '$ROOT' \
 
 echo "==> verify from the origin"
 ssh "$HOST" "
+  lan=\$(ip -4 route get 1.1.1.1 | grep -oP '(?<= src )[0-9.]+' | head -1)
   fail=0
   for path in '' '$ENTRY' '$SHEET' 'sw.js' 'manifest.webmanifest'; do
-    code=\$(curl -s -m 5 -o /dev/null -w '%{http_code}' \"http://172.30.21.1:8787/\$path\")
+    code=\$(curl -s \${lan:+--interface \$lan} -m 5 -o /dev/null -w '%{http_code}' \"http://172.30.21.1:8787/\$path\")
     printf '    %-40s %s\n' \"/\$path\" \"\$code\"
     [ \"\$code\" = 200 ] || fail=1
   done
