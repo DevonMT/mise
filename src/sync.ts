@@ -207,6 +207,14 @@ function touched(): void {
  */
 const deletedHere = new Map<string, number>()
 
+/**
+ * Each row somebody edited on this page since the last push was read,
+ * `kind|uid` -> the edit's stamp (#1066). A merge uses it to tell an edit made
+ * while the push was out, which must survive a tie, from a repair the app made
+ * then (keepingStamps), which must lose one. Emptied as each push is read.
+ */
+const editedHere = new Map<string, number>()
+
 for (const { kind, table } of TABLES) {
   table.hook('creating', (_pk, obj, tx) => {
     if (fromRemote(tx)) return
@@ -227,6 +235,7 @@ for (const { kind, table } of TABLES) {
     // newer than the version it carries, and than its own delete.
     const gone = deletedHere.get(`${kind}|${obj.uid}`) ?? 0
     obj.updatedAt = stampAfter(Math.max(Number(obj.updatedAt) || 0, gone))
+    editedHere.set(`${kind}|${obj.uid}`, obj.updatedAt as number)
     touched()
   })
 
@@ -237,7 +246,9 @@ for (const { kind, table } of TABLES) {
     // Returning a patch merges it into the update Dexie is already doing, so
     // this costs no extra write.
     const updatedAt = stampAfter(obj.updatedAt)
-    return obj.uid ? { updatedAt } : { uid: newUid(), updatedAt }
+    if (!obj.uid) return { uid: newUid(), updatedAt }
+    editedHere.set(`${kind}|${obj.uid}`, updatedAt)
+    return { updatedAt }
   })
 
   table.hook('deleting', function (_pk, obj, tx) {
@@ -341,6 +352,8 @@ function fromWire(rec: WireRecord, listIdByUid: Map<string, number>): AnyRow | n
 const isSingleton = (uid: string) => uid.startsWith('default:')
 
 async function localState(): Promise<State> {
+  // Before the first read: an edit from here on may miss this push.
+  editedHere.clear()
   const lists = (await db.lists.toArray()) as unknown as Array<List & AnyRow>
   const listUidById = new Map<number, string>()
   for (const l of lists) if (l.id != null && l.uid) listUidById.set(l.id, l.uid)
@@ -363,6 +376,30 @@ async function localState(): Promise<State> {
   return { records, tombstones }
 }
 
+/** The stamp each record was pushed with, `kind|uid` -> updatedAt. */
+export type Pushed = Map<string, number>
+
+/**
+ * Who wins when a row here and the server's word on it carry the same stamp
+ * (#1066). Two devices that edit a row stamped ahead of both clocks each stamp
+ * it one past that (stampAfter), so the same stamp can name two versions. The
+ * server keeps the first one pushed, and "ours is not older" left the second
+ * device on its own copy for good.
+ *
+ * - `theirs`: this stamp was in the push being answered, so the server has seen
+ *   this version and kept the other. Its copy stands on every device.
+ * - `ours`: edited since the push was read. The server has not seen it, and it
+ *   would lose the same tie on the next push, so it is stamped one past.
+ * - `wait`: neither. A repair made since the push, or no push at all. The next
+ *   push settles it.
+ */
+function tie(kind: Kind, row: AnyRow, pushed: Pushed | undefined): 'theirs' | 'ours' | 'wait' {
+  if (!pushed) return 'wait'
+  const k = `${kind}|${row.uid}`
+  if (pushed.get(k) === row.updatedAt) return 'theirs'
+  return editedHere.get(k) === row.updatedAt ? 'ours' : 'wait'
+}
+
 /**
  * Fold the server's answer into the local database.
  *
@@ -373,10 +410,13 @@ async function localState(): Promise<State> {
  *
  * The server has already merged this device's push into its own copy, so what
  * comes back is the agreed state; the job here is only to make local match it
- * without disturbing rows the server has not heard about yet.
+ * without disturbing rows the server has not heard about yet. `pushed` is what
+ * that push carried, which settles equal stamps (tie); without it a row here
+ * keeps its place on one.
  */
 export async function applyRemote(
   state: State,
+  pushed?: Pushed,
 ): Promise<{ added: number; updated: number; removed: number; failed: number }> {
   let added = 0
   let updated = 0
@@ -446,7 +486,14 @@ export async function applyRemote(
           }
           try {
             await remoteWrite([table], async () => {
-              if (!(await unchanged())) return
+              const cur = await table.get(id)
+              if (!cur || (cur.updatedAt ?? 0) > deletedAt) return
+              // A delete wins a tie, except with an edit it was never up against.
+              if (cur.updatedAt === deletedAt && tie(kind, cur, pushed) === 'ours') {
+                await table.update(id, { updatedAt: deletedAt + 1 })
+                restored = true
+                return
+              }
               await table.delete(id)
               removed++
             })
@@ -464,7 +511,7 @@ export async function applyRemote(
       if (!incoming.length) continue
 
       if (kind === 'catalog') {
-        const c = await applyCatalog(table, incoming)
+        const c = await applyCatalog(table, incoming, pushed)
         added += c.added
         updated += c.updated
         removed += c.removed
@@ -486,9 +533,11 @@ export async function applyRemote(
 
       for (const rec of incoming) {
         const local = localByUid.get(rec.uid)
-        if (local && (local.updatedAt ?? 0) >= rec.updatedAt) continue // ours is newer or the same
+        if (local && (local.updatedAt ?? 0) > rec.updatedAt) continue // ours is newer
         const row = fromWire(rec, listIdByUid)
         if (!row) continue
+        // The usual case, every row on every sync: nothing to write.
+        if (local?.updatedAt === rec.updatedAt && (!pushed || sameRow(local, row))) continue
         try {
           await remoteWrite([table], async () => {
             if (local?.id != null) {
@@ -496,7 +545,15 @@ export async function applyRemote(
               // started, and an edit made here since is newer than the
               // server's copy, or a delete here since is (#1059).
               const cur = await table.get(local.id)
-              if (!cur || (cur.updatedAt ?? 0) >= rec.updatedAt) return
+              if (!cur || (cur.updatedAt ?? 0) > rec.updatedAt) return
+              if (cur.updatedAt === rec.updatedAt) {
+                const wins = tie(kind, cur, pushed)
+                if (wins === 'ours') {
+                  await table.update(local.id, { updatedAt: rec.updatedAt + 1 })
+                  restored = true
+                }
+                if (wins !== 'theirs') return
+              }
               // put, not update: the server's copy is the whole row, and a partial
               // update would leave fields the other device cleared still set here.
               await table.put({ ...row, id: local.id })
@@ -548,8 +605,8 @@ export async function applyRemote(
   }
   // The merge's own writes skip the hooks, so nothing scheduled a push for a
   // list put back above (until one goes, the server and the hub have no
-  // forwarding list), or for a merged catalog row and the tombstone of the
-  // copy it retired.
+  // forwarding list), for an edit stamped past a tie, or for a merged catalog
+  // row and the tombstone of the copy it retired.
   if (restored) touched()
 
   return { added, updated, removed, failed }
@@ -586,11 +643,14 @@ export function serverDeletedAt(kind: Kind, uid: string): number | undefined {
 async function applyCatalog(
   table: Dexie.Table<AnyRow, number>,
   incoming: WireRecord[],
+  pushed?: Pushed,
 ): Promise<{ added: number; updated: number; removed: number; failed: number; push: boolean }> {
   const out = { added: 0, updated: 0, removed: 0, failed: 0, push: false }
   const local = await table.toArray()
   const localByUid = new Map<string, AnyRow>()
   for (const r of local) if (r.uid) localByUid.set(r.uid, r)
+
+  const stamps = new Map(incoming.map((r) => [r.uid, r.updatedAt]))
 
   // What each uid holds after this pull: the newer of ours and the server's,
   // with the learned sizes of both merged entry by entry (#870).
@@ -601,8 +661,14 @@ async function applyCatalog(
     try {
       const theirs = fromWire(rec, new Map())
       if (!theirs) continue
-      const cur = next.get(rec.uid)
-      const row = cur ? mergeSameRow(cur, theirs) : theirs
+      let cur = next.get(rec.uid)
+      let row: AnyRow | null
+      if (cur && cur.updatedAt === rec.updatedAt && !sameRow(cur, theirs) && tie('catalog', cur, pushed) === 'ours') {
+        cur = { ...cur, updatedAt: rec.updatedAt + 1 }
+        row = mergeSameRow(cur, theirs) ?? cur
+      } else {
+        row = cur ? mergeSameRow(cur, theirs) : theirs
+      }
       if (!row) continue
       // Stamped past the server's copy: this device holds something it lacks.
       if (row !== theirs) pushBack = true
@@ -634,7 +700,13 @@ async function applyCatalog(
           const was = localByUid.get(r.uid!)
           if (was?.id == null) continue
           const cur = await table.get(was.id)
-          if (!cur || cur.updatedAt !== was.updatedAt) return
+          if (cur && cur.updatedAt === was.updatedAt) continue
+          // That edit can tie with the server's copy too, and would lose on the next push.
+          if (cur && cur.updatedAt === stamps.get(r.uid!) && tie('catalog', cur, pushed) === 'ours') {
+            await table.update(was.id, { updatedAt: cur.updatedAt! + 1 })
+            out.push = true
+          }
+          return
         }
         const { winner, losers } = rows.length > 1 ? mergeDuplicates(rows) : { winner: rows[0], losers: [] }
         // Losers out first: the key is unique, so the winner cannot land while one holds it.
@@ -1070,7 +1142,10 @@ async function exchange(signal: AbortSignal, retried = false): Promise<SyncResul
   setGrantedVariant(state.variant)
   const editionChanged = tierActuallyChanged()
 
-  const counts = await applyRemote(state)
+  const counts = await applyRemote(
+    state,
+    new Map(payload.records.map((r) => [`${r.kind}|${r.uid}`, r.updatedAt])),
+  )
   // Legacy duplicate lists fold here and only here: after this device holds the
   // agreed state, never on a stale one at launch (fold.ts). Before filePending,
   // so a hub add that landed on a folded list is filed on the list it moved to.

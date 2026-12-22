@@ -784,3 +784,249 @@ test('an existing pantry list is reused, not duplicated', async () => {
   assert.equal(pantries[0].name, 'Larder', 'theirs was used')
   db.close()
 })
+
+// ---------------------------------------------------------------------------
+// Two devices and one stamp (#1066). A row stamped ahead of both clocks gets
+// the same next stamp, A+1, from an edit on either device. The platform keeps
+// the first and used to be alone in that: the second device saw "not newer"
+// and kept its own copy for good. These run the real sync() against the merge
+// rules of devondoes platform/src/mise.ts POST /state, swapping the one
+// IndexedDB between devices as catalogDupes.test.ts does.
+// ---------------------------------------------------------------------------
+
+const S = await import('./sync')
+type Rec = import('./sync').WireRecord
+type Tomb = import('./sync').WireTombstone
+
+const platform = { records: new Map<string, Rec>(), tombs: new Map<string, Tomb>() }
+/** Runs once while the next push is out: after it was read, before its answer. */
+let midPush: (() => Promise<unknown>) | null = null
+let lastPush: { records: Rec[]; tombstones: Tomb[] } = { records: [], tombstones: [] }
+
+/** Postgres jsonb hands keys back in its own order. */
+const jsonb = (r: Rec): Rec => ({ ...r, body: Object.fromEntries(Object.entries(r.body).sort(([a], [b]) => (a < b ? -1 : 1))) })
+
+function merge(body: { records: Rec[]; tombstones: Tomb[] }) {
+  for (const r of body.records) {
+    const k = `${r.kind}|${r.uid}`
+    if (r.updatedAt > (platform.records.get(k)?.updatedAt ?? -1)) platform.records.set(k, jsonb(r))
+  }
+  for (const t of body.tombstones) {
+    const k = `${t.kind}|${t.uid}`
+    if (t.deletedAt > (platform.tombs.get(k)?.deletedAt ?? -1)) platform.tombs.set(k, t)
+  }
+  for (const [k, t] of platform.tombs) if (t.deletedAt >= (platform.records.get(k)?.updatedAt ?? Infinity)) platform.records.delete(k)
+}
+
+function usePlatform() {
+  platform.records.clear()
+  platform.tombs.clear()
+  midPush = null
+  store.clear()
+  store.set('mise.sync.enabled', '1')
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { onLine: true } })
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: { dispatchEvent: () => true, addEventListener() {}, removeEventListener() {} } })
+  Object.defineProperty(globalThis, 'fetch', {
+    configurable: true,
+    value: async (url: string, init?: RequestInit) => {
+      if (String(url).endsWith('/shares')) return new Response(JSON.stringify({ shares: [] }))
+      if (!String(url).endsWith('/state')) return new Response(JSON.stringify({ variant: null }))
+      lastPush = JSON.parse(String(init!.body))
+      merge(lastPush)
+      const answer = JSON.stringify({ records: [...platform.records.values()], tombstones: [...platform.tombs.values()], variant: null })
+      const during = midPush
+      midPush = null
+      await during?.()
+      return new Response(answer)
+    },
+  })
+}
+
+const DEVICE_TABLES = () => [db.lists, db.items, db.recipes, db.staples, db.catalog, db.settings, db.tombstones]
+type Device = Record<string, unknown[]>
+async function snapshot(): Promise<Device> {
+  // A tombstone is written a tick after the delete commits.
+  await new Promise((r) => setTimeout(r, 10))
+  const out: Device = {}
+  for (const t of DEVICE_TABLES()) out[t.name] = await t.toArray()
+  return structuredClone(out)
+}
+async function become(d: Device) {
+  await S.keepingStamps(DEVICE_TABLES() as never, async () => {
+    for (const t of DEVICE_TABLES()) {
+      await t.clear()
+      await t.bulkAdd(structuredClone(d[t.name] ?? []) as never[])
+    }
+  })
+}
+async function synced() {
+  const r = await S.sync()
+  assert.ok(r.ok, JSON.stringify(r))
+  assert.equal(r.failed, 0)
+  return r
+}
+const milk = () => db.items.filter((i) => i.uid === 'milk').first()
+const say = (quantity: number) => async () => db.items.update((await milk())!.id!, { quantity })
+const remove = async () => {
+  await db.items.delete((await milk())!.id!)
+  await new Promise((r) => setTimeout(r, 10))
+}
+
+/** Two devices in step, holding a row stamped an hour ahead of both. */
+async function aheadOnBoth() {
+  usePlatform()
+  await become({})
+  const ahead = Date.now() + 3_600_000
+  const listId = await db.lists.add({ uid: 'trip', name: 'Trip', kind: 'grocery', createdAt: 1 })
+  await S.keepingStamps([db.items], () => db.items.add({
+    uid: 'milk', updatedAt: ahead, listId, displayName: 'Milk', canonicalKey: 'milk', section: 'dairy',
+    quantity: 1, unit: null, checked: false, backlog: false, createdAt: 1,
+  } as never))
+  await synced()
+  const both = await snapshot()
+  return { ahead, phone: both, laptop: structuredClone(both) }
+}
+/** What a device holds, without its local ids. */
+const holds = (d: Device) => (d.items as Array<Record<string, unknown>>).map(({ id: _i, listId: _l, ...r }) => r)
+async function settleBoth(phone: Device, laptop: Device) {
+  for (let i = 0; i < 2; i++) {
+    await become(phone)
+    await synced()
+    phone = await snapshot()
+    await become(laptop)
+    await synced()
+    laptop = await snapshot()
+  }
+  assert.deepEqual(holds(phone), holds(laptop), 'both devices hold the same')
+  return holds(phone)
+}
+
+test('an edit on each device with the same stamp: both end on the server copy', async () => {
+  const d = await aheadOnBoth()
+  await say(2)()
+  const phone = await snapshot()
+  await become(d.laptop)
+  await say(3)()
+  assert.equal((await milk())!.updatedAt, (phone.items[0] as { updatedAt: number }).updatedAt, 'the tie is real')
+  const laptop = await snapshot()
+
+  await become(phone)
+  await synced()
+  const phoneAfter = await snapshot()
+  await become(laptop)
+  const r = await synced()
+  assert.equal(r.updated, 1)
+  assert.equal((await milk())!.quantity, 2, 'the first push stands, on the second device too')
+  const again = await synced()
+  assert.equal(again.updated, 0, 'and once settled nothing is rewritten')
+  assert.deepEqual((await settleBoth(phoneAfter, await snapshot())).map((i) => i.quantity), [2])
+})
+
+test('an edit and a delete with the same stamp: the delete wins on both, whichever was pushed first', async () => {
+  for (const deleteFirst of [true, false]) {
+    const d = await aheadOnBoth()
+    await remove()
+    const deleter = await snapshot()
+    await become(d.laptop)
+    await say(3)()
+    const editor = await snapshot()
+    assert.equal((deleter.tombstones[0] as { deletedAt: number }).deletedAt, (await milk())!.updatedAt, 'the tie is real')
+    const left = deleteFirst ? await settleBoth(deleter, editor) : await settleBoth(editor, deleter)
+    assert.deepEqual(left, [], `delete pushed ${deleteFirst ? 'first' : 'second'}`)
+  }
+})
+
+test('an edit made while the push is out survives a tie with the other device', async () => {
+  const d = await aheadOnBoth()
+  await say(2)()
+  await synced() // the phone's edit is on the server, at A+1
+  const phone = await snapshot()
+  await become(d.laptop) // still at A
+  midPush = say(3) // pushed at A, edited to A+1 before the answer
+  await synced()
+  assert.equal((await milk())!.quantity, 3, 'kept')
+  assert.equal((await milk())!.updatedAt, d.ahead + 2, 'and stamped past the copy it tied with')
+  assert.deepEqual((await settleBoth(phone, await snapshot())).map((i) => i.quantity), [3])
+})
+
+test('an edit made while the push is out survives a tie with the other device deleting it', async () => {
+  const d = await aheadOnBoth()
+  await remove()
+  await synced()
+  const phone = await snapshot()
+  await become(d.laptop)
+  // The laptop's own push of A is refused by the delete at A+1.
+  midPush = say(3)
+  await synced()
+  assert.equal((await milk())?.quantity, 3)
+  assert.deepEqual((await settleBoth(phone, await snapshot())).map((i) => i.quantity), [3])
+})
+
+test('a delete made while the push is out is not undone by a tie', async () => {
+  const d = await aheadOnBoth()
+  await say(2)()
+  await synced()
+  const phone = await snapshot()
+  await become(d.laptop)
+  midPush = remove
+  await synced()
+  assert.deepEqual(await settleBoth(phone, await snapshot()), [])
+})
+
+test('a row with a newer stamp here still wins', async () => {
+  const d = await aheadOnBoth()
+  await say(2)()
+  await synced()
+  const phone = await snapshot()
+  await become(d.laptop)
+  await say(3)()
+  await say(4)() // A+2
+  await synced()
+  assert.equal((await milk())!.quantity, 4)
+  assert.deepEqual((await settleBoth(phone, await snapshot())).map((i) => i.quantity), [4])
+})
+
+test('a repair the app makes while the push is out never beats a real edit it ties with', async () => {
+  const d = await aheadOnBoth()
+  await say(2)()
+  await synced()
+  const phone = await snapshot()
+  await become(d.laptop)
+  midPush = () => S.keepingStamps([db.items], async () => {
+    const m = (await milk())!
+    await db.items.update(m.id!, { quantity: 9, updatedAt: m.updatedAt! + 1 })
+  })
+  await synced()
+  assert.deepEqual((await settleBoth(phone, await snapshot())).map((i) => i.quantity), [2])
+})
+
+test('a catalog edit made while the push is out survives a tie too', async () => {
+  usePlatform()
+  await become({})
+  const ahead = Date.now() + 3_600_000
+  await S.keepingStamps([db.catalog], () => db.catalog.add({
+    uid: 'cat', updatedAt: ahead, canonicalKey: 'harissa', displayName: 'Harissa', section: 'condiments',
+    count: 0, favorite: false, lastAdded: 1,
+  } as never))
+  await synced()
+  const laptop = await snapshot()
+  const row = () => db.catalog.toCollection().first()
+  await db.catalog.update((await row())!.id!, { price: 2 })
+  await synced()
+  const phone = await snapshot()
+
+  await become(laptop)
+  midPush = async () => db.catalog.update((await row())!.id!, { price: 3 })
+  await synced()
+  assert.equal((await row())!.price, 3)
+  await synced()
+  await become(phone)
+  await synced()
+  assert.equal((await row())!.price, 3, 'and reaches the other device')
+})
+
+test('a tie with nothing pushed since is not a rewrite: the same row in another key order is left alone', async () => {
+  await aheadOnBoth()
+  const r = await synced()
+  assert.deepEqual([r.added, r.updated, r.removed], [0, 0, 0])
+})
