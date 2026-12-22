@@ -755,25 +755,40 @@ export default function App() {
                         kind.due && item.dueAt != null
                           ? formatDue(item.dueAt, Date.now())
                           : null
+                      // The pantry has no checkbox: a tick there read as "I have
+                      // this" and marked it out (#1118).
+                      const stock = kind.kind === 'pantry' && !selectMode
                       const content = (
                         <>
                           <button
-                            className="check"
+                            className={stock ? 'check stock' : 'check'}
+                            aria-pressed={stock ? item.checked : undefined}
+                            title={stock ? (out ? 'Mark as In Stock' : 'Mark as Out') : undefined}
                             // Names the item: fourteen buttons all called
                             // "Check off" tell a screen reader nothing (#1036).
+                            // A pantry toggle keeps one name, so the pressed
+                            // state is what says whether it is out.
                             aria-label={`${
                               selectMode
                                 ? 'Select'
-                                : item.checked
-                                  ? out
-                                    ? 'Back in stock'
-                                    : 'Uncheck'
-                                  : kind.checkVerb
+                                : stock
+                                  ? 'Out of stock'
+                                  : item.checked
+                                    ? 'Uncheck'
+                                    : kind.checkVerb
                             }: ${item.displayName}`}
                             onClick={() => (selectMode ? toggleSelect(item.id!) : toggle(item))}
                           >
-                            {(selectMode ? sel : item.checked) && (
-                              <Icon name="check" size={16} strokeWidth={3} className="check-mark" />
+                            {stock ? (
+                              out ? (
+                                <span className="out-pill">Out</span>
+                              ) : (
+                                <Icon name="pantry" size={22} />
+                              )
+                            ) : (
+                              (selectMode ? sel : item.checked) && (
+                                <Icon name="check" size={16} strokeWidth={3} className="check-mark" />
+                              )
                             )}
                           </button>
                           <button
@@ -864,6 +879,7 @@ export default function App() {
                           key={item.id}
                           rowClassName={cls}
                           onCheck={() => toggle(item)}
+                          checkIcon={kind.kind === 'pantry' ? 'pantry' : undefined}
                           onDelete={() =>
                             removeWithUndo([item], `Removed “${itemName(item.displayName, kind.kind)}”`)
                           }
