@@ -2559,13 +2559,21 @@
   color: var(--fav);
 }
 /* A pantry item that's out reads as a gap to fill, not a job done. */
-.row.out .check {
-  color: var(--accent-ink);
-  z-index: 1;
+/* No box on a pantry row (#1118): a jar while it's in, an Out pill when not. */
+.check.stock {
+  color: var(--muted);
 }
-.row.out .check::before {
+.check.stock::before {
+  content: none;
+}
+.out-pill {
+  font-size: 0.8rem;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--accent-ink);
   background: var(--fav);
-  border-color: var(--fav);
+  padding: 6px 9px;
+  border-radius: var(--radius-pill);
   animation: check-pop 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.5);
 }
 .row.out .name {

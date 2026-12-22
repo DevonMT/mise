@@ -10,11 +10,14 @@ export function SwipeRow({
   rowClassName,
   onCheck,
   onDelete,
+  checkIcon = 'check',
   children,
 }: {
   rowClassName: string
   onCheck: () => void
   onDelete: () => void
+  /** The pantry shows a jar: a tick there would read as "got it" (#1118). */
+  checkIcon?: string
   children: ReactNode
 }) {
   const [dx, setDx] = useState(0)
@@ -62,7 +65,7 @@ export function SwipeRow({
     <li className="swipe-row">
       <div className={`swipe-bg ${side} ${committed}`}>
         <span className="swipe-act check">
-          <Icon name="check" size={22} strokeWidth={2.6} />
+          <Icon name={checkIcon} size={22} strokeWidth={2.6} />
         </span>
         <span className="swipe-act del">
           <Icon name="trash" size={22} strokeWidth={2.2} />
