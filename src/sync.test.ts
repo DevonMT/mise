@@ -801,7 +801,8 @@ type Tomb = import('./sync').WireTombstone
 const platform = { records: new Map<string, Rec>(), tombs: new Map<string, Tomb>() }
 /** Runs once while the next push is out: after it was read, before its answer. */
 let midPush: (() => Promise<unknown>) | null = null
-let lastPush: { records: Rec[]; tombstones: Tomb[] } = { records: [], tombstones: [] }
+/** Records the answer carries beside the account's own: another owner's copies. */
+let shared: Rec[] = []
 
 /** Postgres jsonb hands keys back in its own order. */
 const jsonb = (r: Rec): Rec => ({ ...r, body: Object.fromEntries(Object.entries(r.body).sort(([a], [b]) => (a < b ? -1 : 1))) })
@@ -818,10 +819,11 @@ function merge(body: { records: Rec[]; tombstones: Tomb[] }) {
   for (const [k, t] of platform.tombs) if (t.deletedAt >= (platform.records.get(k)?.updatedAt ?? Infinity)) platform.records.delete(k)
 }
 
-function usePlatform() {
+function fakePlatform() {
   platform.records.clear()
   platform.tombs.clear()
   midPush = null
+  shared = []
   store.clear()
   store.set('mise.sync.enabled', '1')
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { onLine: true } })
@@ -831,9 +833,8 @@ function usePlatform() {
     value: async (url: string, init?: RequestInit) => {
       if (String(url).endsWith('/shares')) return new Response(JSON.stringify({ shares: [] }))
       if (!String(url).endsWith('/state')) return new Response(JSON.stringify({ variant: null }))
-      lastPush = JSON.parse(String(init!.body))
-      merge(lastPush)
-      const answer = JSON.stringify({ records: [...platform.records.values()], tombstones: [...platform.tombs.values()], variant: null })
+      merge(JSON.parse(String(init!.body)))
+      const answer = JSON.stringify({ records: [...platform.records.values(), ...shared], tombstones: [...platform.tombs.values()], variant: null })
       const during = midPush
       midPush = null
       await during?.()
@@ -874,7 +875,7 @@ const remove = async () => {
 
 /** Two devices in step, holding a row stamped an hour ahead of both. */
 async function aheadOnBoth() {
-  usePlatform()
+  fakePlatform()
   await become({})
   const ahead = Date.now() + 3_600_000
   const listId = await db.lists.add({ uid: 'trip', name: 'Trip', kind: 'grocery', createdAt: 1 })
@@ -1000,8 +1001,44 @@ test('a repair the app makes while the push is out never beats a real edit it ti
   assert.deepEqual((await settleBoth(phone, await snapshot())).map((i) => i.quantity), [2])
 })
 
+test('an edit made in another tab while the push is out survives a tie', async () => {
+  const d = await aheadOnBoth()
+  await say(2)()
+  await synced()
+  const phone = await snapshot()
+  await become(d.laptop)
+  // Another tab: the same database, but none of its writes run this page's hooks.
+  const tab = await new Dexie(db.name).open()
+  midPush = async () => tab.table('items').update((await milk())!.id!, { quantity: 3, updatedAt: d.ahead + 1 })
+  await synced()
+  tab.close()
+  assert.equal((await milk())!.quantity, 3)
+  assert.deepEqual((await settleBoth(phone, await snapshot())).map((i) => i.quantity), [3])
+})
+
+test('two copies of one row with the same stamp never flip it from sync to sync', async () => {
+  const d = await aheadOnBoth()
+  const theirs = structuredClone(platform.records.get('item|milk')!)
+  shared = [{ ...theirs, updatedAt: d.ahead + 1, body: { ...theirs.body, updatedAt: d.ahead + 1, quantity: 7 } }]
+  await say(2)() // the same stamp, on this account's own copy
+  for (let i = 0; i < 3; i++) {
+    const r = await synced()
+    assert.equal(r.updated, 0)
+    assert.equal((await milk())!.quantity, 2)
+  }
+  // A device that holds neither copy yet takes one and stays on it.
+  await become(d.laptop)
+  await synced()
+  const took = await milk()
+  assert.equal(took!.updatedAt, d.ahead + 1)
+  for (let i = 0; i < 3; i++) {
+    await synced()
+    assert.deepEqual(await milk(), took)
+  }
+})
+
 test('a catalog edit made while the push is out survives a tie too', async () => {
-  usePlatform()
+  fakePlatform()
   await become({})
   const ahead = Date.now() + 3_600_000
   await S.keepingStamps([db.catalog], () => db.catalog.add({

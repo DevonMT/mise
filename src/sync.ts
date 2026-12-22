@@ -208,17 +208,20 @@ function touched(): void {
 const deletedHere = new Map<string, number>()
 
 /**
- * Each row somebody edited on this page since the last push was read,
- * `kind|uid` -> the edit's stamp (#1066). A merge uses it to tell an edit made
- * while the push was out, which must survive a tie, from a repair the app made
- * then (keepingStamps), which must lose one. Emptied as each push is read.
+ * Each row the app itself wrote since the last push was read (a repair in
+ * keepingStamps, a seeded list), `kind|uid` -> its stamp (#1066). A merge uses
+ * it to tell such a write, which must lose a tie, from an edit made while the
+ * push was out, which must survive one. The app's writes are the ones noted,
+ * so an edit made in another tab, which this page never hears of, still counts
+ * as an edit. Emptied as each push is read.
  */
-const editedHere = new Map<string, number>()
+const repairedHere = new Map<string, number>()
 
 for (const { kind, table } of TABLES) {
   table.hook('creating', (_pk, obj, tx) => {
     if (fromRemote(tx)) return
     if (stampsOwn(tx)) {
+      repairedHere.set(`${kind}|${obj.uid}`, Number(obj.updatedAt))
       touched()
       return
     }
@@ -227,6 +230,7 @@ for (const { kind, table } of TABLES) {
     // "My list" must lose to the account's copy — stamped now, it would win the
     // merge and undo a rename made on the phone.
     if (obj.updatedAt === 0 && typeof obj.uid === 'string' && obj.uid.startsWith('default:')) {
+      repairedHere.set(`${kind}|${obj.uid}`, 0)
       touched()
       return
     }
@@ -235,20 +239,21 @@ for (const { kind, table } of TABLES) {
     // newer than the version it carries, and than its own delete.
     const gone = deletedHere.get(`${kind}|${obj.uid}`) ?? 0
     obj.updatedAt = stampAfter(Math.max(Number(obj.updatedAt) || 0, gone))
-    editedHere.set(`${kind}|${obj.uid}`, obj.updatedAt as number)
     touched()
   })
 
-  table.hook('updating', (_mods, _pk, obj, tx) => {
+  table.hook('updating', (mods, _pk, obj, tx) => {
     if (fromRemote(tx)) return
     touched()
-    if (stampsOwn(tx)) return
+    if (stampsOwn(tx)) {
+      const at = (mods as { updatedAt?: unknown }).updatedAt ?? obj.updatedAt
+      repairedHere.set(`${kind}|${obj.uid}`, Number(at))
+      return
+    }
     // Returning a patch merges it into the update Dexie is already doing, so
     // this costs no extra write.
     const updatedAt = stampAfter(obj.updatedAt)
-    if (!obj.uid) return { uid: newUid(), updatedAt }
-    editedHere.set(`${kind}|${obj.uid}`, updatedAt)
-    return { updatedAt }
+    return obj.uid ? { updatedAt } : { uid: newUid(), updatedAt }
   })
 
   table.hook('deleting', function (_pk, obj, tx) {
@@ -352,8 +357,8 @@ function fromWire(rec: WireRecord, listIdByUid: Map<string, number>): AnyRow | n
 const isSingleton = (uid: string) => uid.startsWith('default:')
 
 async function localState(): Promise<State> {
-  // Before the first read: an edit from here on may miss this push.
-  editedHere.clear()
+  // Before the first read: a repair from here on may miss this push.
+  repairedHere.clear()
   const lists = (await db.lists.toArray()) as unknown as Array<List & AnyRow>
   const listUidById = new Map<number, string>()
   for (const l of lists) if (l.id != null && l.uid) listUidById.set(l.id, l.uid)
@@ -390,14 +395,14 @@ export type Pushed = Map<string, number>
  *   this version and kept the other. Its copy stands on every device.
  * - `ours`: edited since the push was read. The server has not seen it, and it
  *   would lose the same tie on the next push, so it is stamped one past.
- * - `wait`: neither. A repair made since the push, or no push at all. The next
- *   push settles it.
+ * - `wait`: a repair made since the push, or no push at all. The next push
+ *   settles it.
  */
 function tie(kind: Kind, row: AnyRow, pushed: Pushed | undefined): 'theirs' | 'ours' | 'wait' {
   if (!pushed) return 'wait'
   const k = `${kind}|${row.uid}`
   if (pushed.get(k) === row.updatedAt) return 'theirs'
-  return editedHere.get(k) === row.updatedAt ? 'ours' : 'wait'
+  return repairedHere.get(k) === row.updatedAt ? 'wait' : 'ours'
 }
 
 /**
@@ -531,13 +536,24 @@ export async function applyRemote(
       const localByUid = new Map<string, AnyRow>()
       for (const row of await table.toArray()) if (row.uid) localByUid.set(row.uid, row)
 
+      // One uid can come twice: an item moved off a list shared with you leaves
+      // the owner's copy beside yours. When one of them is the row as it is
+      // here, or has just landed, an equal stamp on the other is no news.
+      // Taking it would flip the row between the two on every sync.
+      const settled = new Set<string>()
+      for (const rec of incoming) {
+        const local = localByUid.get(rec.uid)
+        const row = local?.updatedAt === rec.updatedAt ? fromWire(rec, listIdByUid) : null
+        if (local && row && sameRow(local, row)) settled.add(rec.uid)
+      }
+
       for (const rec of incoming) {
         const local = localByUid.get(rec.uid)
         if (local && (local.updatedAt ?? 0) > rec.updatedAt) continue // ours is newer
         const row = fromWire(rec, listIdByUid)
         if (!row) continue
         // The usual case, every row on every sync: nothing to write.
-        if (local?.updatedAt === rec.updatedAt && (!pushed || sameRow(local, row))) continue
+        if (local?.updatedAt === rec.updatedAt && (!pushed || settled.has(rec.uid))) continue
         try {
           await remoteWrite([table], async () => {
             if (local?.id != null) {
@@ -547,6 +563,7 @@ export async function applyRemote(
               const cur = await table.get(local.id)
               if (!cur || (cur.updatedAt ?? 0) > rec.updatedAt) return
               if (cur.updatedAt === rec.updatedAt) {
+                if (settled.has(rec.uid)) return
                 const wins = tie(kind, cur, pushed)
                 if (wins === 'ours') {
                   await table.update(local.id, { updatedAt: rec.updatedAt + 1 })
@@ -557,6 +574,7 @@ export async function applyRemote(
               // put, not update: the server's copy is the whole row, and a partial
               // update would leave fields the other device cleared still set here.
               await table.put({ ...row, id: local.id })
+              settled.add(rec.uid)
               updated++
             } else {
               await table.add(row)
