@@ -2,7 +2,7 @@ import { db, isLive, type Item, type List, type ListKind } from './db'
 import { asForwarding } from './fold'
 import { keepingStamps, lastSyncedAt, resolveSyncDefault, syncEnabled, withoutSync } from './sync'
 import { addItem } from './list'
-import { sharedListUids, unsubscribe } from './people'
+import { shareRows, sharedListUids, unsubscribe } from './people'
 import { itemKeys } from './match'
 
 const ACTIVE_KEY = 'mise.activeList'
@@ -133,19 +133,19 @@ export async function deleteList(id: number): Promise<{ list: List; items: Item[
  * How a list stands with sharing, for the Manage Lists buttons (#1560).
  * `theirs`: somebody else owns it and shares it with you, so Delete and Merge
  * would delete the owner's items for everyone; it gets Leave List instead.
- * `unknown`: sync is on and /shares hasn't answered (offline, or still
- * asking), so it could be theirs and nothing that deletes its items is offered.
+ * `unknown`: /shares hasn't answered (offline, or still asking) on a device
+ * that has had an account, so it could be theirs and nothing that deletes its items is offered.
  */
 export type ShareStanding = { kind: 'theirs'; owner: string } | { kind: 'unknown' } | { kind: 'mine' }
 
 export function shareStanding(
   list: Pick<List, 'uid'>,
   rows: Array<{ list_uid: string; mine: boolean; name?: string | null }> | null | undefined,
-  syncOn: boolean,
+  mayBeShared: boolean,
 ): ShareStanding {
   // A seeded list can never be shared (#682), and a row with no uid has never synced.
   if (!list.uid || list.uid.startsWith('default:')) return { kind: 'mine' }
-  if (rows == null) return syncOn ? { kind: 'unknown' } : { kind: 'mine' }
+  if (rows == null) return mayBeShared ? { kind: 'unknown' } : { kind: 'mine' }
   const theirs = rows.find((r) => r.list_uid === list.uid && !r.mine)
   return theirs ? { kind: 'theirs', owner: theirs.name || 'the owner' } : { kind: 'mine' }
 }
@@ -157,10 +157,13 @@ export function shareStanding(
  * (keepingStamps), since a tombstone would delete them from the owner's list.
  * All of it runs with no sync in flight (withoutSync): a push after the share
  * ends but before the rows are gone would file a copy of them under this
- * account. A refusal of "no such share" (the owner already stopped sharing)
- * still forgets the copy; only an unreachable platform keeps it, and says so.
+ * account. It checks /shares first, so it only ever leaves a list somebody
+ * else owns; an `ok: false` from /unshare after that (the owner stopped
+ * sharing in between) still forgets the copy. An unreachable platform keeps it.
  * A sub-list of yours under it stays, as a list of its own (subListParent).
  */
+const OFFLINE = 'Mise couldn’t connect. Check your connection and try again.'
+
 export async function leaveList(id: number): Promise<{ list: List } | { error: string }> {
   return withoutSync(async () => {
     const list = await db.lists.get(id)
@@ -168,8 +171,16 @@ export async function leaveList(id: number): Promise<{ list: List } | { error: s
     if (!list.uid || list.uid.startsWith('default:')) {
       return { error: 'Your own lists can’t be left. Delete it instead.' }
     }
+    // Asked again here, not taken from the sheet: a stale "theirs" on a list
+    // that is really yours would drop your own list without a tombstone, and
+    // the next pull would bring it straight back.
+    const rows = await shareRows()
+    if (!rows) return { error: OFFLINE }
+    if (!rows.some((x) => x.list_uid === list.uid && !x.mine)) {
+      return { error: 'This list isn’t shared with you anymore. Close Manage Lists and open it again.' }
+    }
     const r = await unsubscribe(list.uid, '')
-    if (!r) return { error: 'Mise couldn’t connect. Check your connection and try again.' }
+    if (!r) return { error: OFFLINE }
     await keepingStamps([db.lists, db.items], async () => {
       const ids = (await db.items.where('listId').equals(id).primaryKeys()) as number[]
       await db.items.bulkDelete(ids)

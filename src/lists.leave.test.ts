@@ -26,9 +26,12 @@ Object.defineProperty(globalThis, 'window', {
 // What the platform answers to the unshare POST: a share row deleted, none
 // (the owner already stopped sharing), or no answer at all.
 let answer: 'left' | 'none' | 'offline' = 'left'
+// What GET /shares answers: leaveList checks the list is somebody else's first.
+let shares: Array<{ list_uid: string; mine: boolean; id: string }> = []
 const posts: Array<{ url: string; body: unknown }> = []
 ;(globalThis as unknown as { fetch: unknown }).fetch = async (url: string, init?: RequestInit) => {
   if (answer === 'offline') throw new Error('offline')
+  if (String(url).endsWith('/shares')) return { ok: true, json: async () => ({ shares }) }
   posts.push({ url: String(url), body: init?.body ? JSON.parse(String(init.body)) : null })
   return { ok: true, json: async () => ({ ok: answer === 'left' }) }
 }
@@ -50,6 +53,7 @@ async function seedShared() {
 
 beforeEach(async () => {
   answer = 'left'
+  shares = [{ list_uid: 'theirs-1', mine: false, id: 'sam' }, { list_uid: 'mine-1', mine: true, id: 'sam' }]
   posts.length = 0
   await db.lists.clear()
   await db.items.clear()
@@ -85,6 +89,20 @@ test('offline: nothing is removed, and it says why', async () => {
   assert.ok('error' in r && /connect/.test(r.error))
   assert.ok(await db.lists.get(listId))
   assert.equal(await db.items.where('listId').equals(listId).count(), 2)
+})
+
+test('a list that is really yours is never left, whatever the sheet thought', async () => {
+  const { listId, mine } = await seedShared()
+  for (const id of [mine, listId]) {
+    // mine-1 is shared OUT by you; theirs-1 is gone from /shares (stale sheet).
+    shares = [{ list_uid: 'mine-1', mine: true, id: 'sam' }]
+    const r = await leaveList(id)
+    assert.ok('error' in r)
+  }
+  assert.equal(posts.length, 0, 'no unshare sent')
+  assert.ok(await db.lists.get(mine))
+  assert.ok(await db.lists.get(listId))
+  assert.equal(await db.items.count(), 3)
 })
 
 test('a seeded list is never left', async () => {

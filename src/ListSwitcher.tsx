@@ -5,6 +5,7 @@ import { KINDS, NEW_KINDS, listIcon } from './kinds'
 import * as people from './people'
 import { createList, deleteList, leaveList, mergeInto, renameList, shareStanding } from './lists'
 import { syncEnabled } from './sync'
+import { boundAccount } from './account'
 import { Icon } from './Icon'
 import { IconGrid } from './EditListSheet'
 import { Sheet } from './Sheet'
@@ -202,19 +203,17 @@ export function ManageLists({
   // undefined while asking, null when the platform couldn't be asked.
   type Row = { list_uid: string; mine: boolean; name?: string | null }
   const [shareRows, setShareRows] = useState<Row[] | null | undefined>(undefined)
-  const syncOn = syncEnabled()
+  // A device that has ever had an account can hold a list shared with it, even
+  // with sync switched off now; only one that never had one can't.
+  const mayBeShared = syncEnabled() || boundAccount() != null
   useEffect(() => {
     let live = true
-    if (!syncOn) {
-      setShareRows(null)
-      return
-    }
     void people.shareRows().then((r) => live && setShareRows(r as Row[] | null))
     return () => {
       live = false
     }
-  }, [syncOn])
-  const standing = (l: List) => shareStanding(l, shareRows, syncOn)
+  }, [])
+  const standing = (l: List) => shareStanding(l, shareRows, mayBeShared)
   const anyUnknown = lists.some((l) => standing(l).kind === 'unknown')
 
   const startRename = (l: List) => {
