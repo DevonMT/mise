@@ -3,7 +3,8 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { db, liveLists, listTree, type Item, type List, type ListKind } from './db'
 import { KINDS, NEW_KINDS, listIcon } from './kinds'
 import * as people from './people'
-import { createList, deleteList, mergeInto, renameList } from './lists'
+import { createList, deleteList, leaveList, mergeInto, renameList, shareStanding } from './lists'
+import { syncEnabled } from './sync'
 import { Icon } from './Icon'
 import { IconGrid } from './EditListSheet'
 import { Sheet } from './Sheet'
@@ -176,22 +177,45 @@ const KIND_DESC: Record<ListKind, string> = {
   routine: 'Things you do weekly or every few days.',
 }
 
-/** Rename / merge / delete. Kept out of the switcher so the common path stays one tap. */
+/** Rename / merge / delete / leave. Kept out of the switcher so the common path stays one tap. */
 export function ManageLists({
   activeId,
   onClose,
   onMerged,
   onDeleted,
+  onLeft,
 }: {
   activeId: number
   onClose: () => void
   onMerged: (source: List, target: List, n: number) => void
   onDeleted: (snapshot: { list: List; items: Item[] }) => void
+  onLeft: (list: List) => void
 }) {
   const lists = useLiveQuery(() => liveLists(), []) ?? []
   const [editing, setEditing] = useState<number | null>(null)
   const [draft, setDraft] = useState('')
   const [mergeFrom, setMergeFrom] = useState<List | null>(null)
+  const [leaving, setLeaving] = useState<{ list: List; owner: string } | null>(null)
+  const [leaveErr, setLeaveErr] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  // undefined while asking, null when the platform couldn't be asked.
+  type Row = { list_uid: string; mine: boolean; name?: string | null }
+  const [shareRows, setShareRows] = useState<Row[] | null | undefined>(undefined)
+  const syncOn = syncEnabled()
+  useEffect(() => {
+    let live = true
+    if (!syncOn) {
+      setShareRows(null)
+      return
+    }
+    void people.shareRows().then((r) => live && setShareRows(r as Row[] | null))
+    return () => {
+      live = false
+    }
+  }, [syncOn])
+  const standing = (l: List) => shareStanding(l, shareRows, syncOn)
+  const anyUnknown = lists.some((l) => standing(l).kind === 'unknown')
 
   const startRename = (l: List) => {
     setEditing(l.id!)
@@ -241,6 +265,40 @@ export function ManageLists({
     )
   }
 
+  if (leaving) {
+    const leave = async () => {
+      setBusy(true)
+      setLeaveErr('')
+      const r = await leaveList(leaving.list.id!)
+      setBusy(false)
+      if ('error' in r) {
+        setLeaveErr(r.error)
+        return
+      }
+      setLeaving(null)
+      onLeft(r.list)
+    }
+    return (
+      <Sheet className="lists" label="Leave list" onClose={() => setLeaving(null)}>
+        <h3 className="sheet-title">Leave “{leaving.list.name}”?</h3>
+        <p className="group-hint">
+          It comes off your lists, and its items stay on {leaving.owner}’s list. To get it
+          back, {leaving.owner} has to share it with you again.
+        </p>
+        <div className="manage-acts">
+          <button className="ghost danger" onClick={leave} disabled={busy}>
+            Leave List
+          </button>
+          {/* Never disabled: a stalled request must not trap anyone in the sheet. */}
+          <button className="ghost" onClick={() => setLeaving(null)}>
+            Keep the List
+          </button>
+        </div>
+        {leaveErr && <p className="account-note account-err" role="alert">{leaveErr}</p>}
+      </Sheet>
+    )
+  }
+
   return (
     <Sheet className="lists" label="Your lists" onClose={onClose}>
       <h3 className="sheet-title">Manage Lists</h3>
@@ -270,23 +328,44 @@ export function ManageLists({
               <button className="ghost" onClick={() => startRename(l)}>
                 Rename
               </button>
-              <button
-                className="ghost"
-                disabled={lists.length < 2}
-                onClick={() => setMergeFrom(l)}
-              >
-                Merge
-              </button>
-              <button
-                className="ghost danger"
-                disabled={lists.length < 2}
-                onClick={async () => {
-                  const snap = await deleteList(l.id!)
-                  if (snap) onDeleted(snap)
-                }}
-              >
-                Delete
-              </button>
+              {(() => {
+                const st = standing(l)
+                if (st.kind === 'theirs') {
+                  return (
+                    <button
+                      className="ghost danger"
+                      onClick={() => {
+                        setLeaveErr('')
+                        setLeaving({ list: l, owner: st.owner })
+                      }}
+                    >
+                      Leave List
+                    </button>
+                  )
+                }
+                const hold = st.kind === 'unknown'
+                return (
+                  <>
+                    <button
+                      className="ghost"
+                      disabled={lists.length < 2 || hold}
+                      onClick={() => setMergeFrom(l)}
+                    >
+                      Merge
+                    </button>
+                    <button
+                      className="ghost danger"
+                      disabled={lists.length < 2 || hold}
+                      onClick={async () => {
+                        const snap = await deleteList(l.id!)
+                        if (snap) onDeleted(snap)
+                      }}
+                    >
+                      Delete
+                    </button>
+                  </>
+                )
+              })()}
             </div>
           </div>
         ))}
@@ -294,6 +373,12 @@ export function ManageLists({
       {lists.length < 2 && (
         <p className="group-hint" style={{ marginTop: 12 }}>
           Merging and deleting need at least two lists.
+        </p>
+      )}
+      {shareRows === null && anyUnknown && (
+        <p className="group-hint" style={{ marginTop: 12 }}>
+          Mise can’t check which lists are shared with you right now, so Merge and Delete
+          wait until it reconnects.
         </p>
       )}
     </Sheet>

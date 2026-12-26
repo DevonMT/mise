@@ -2,7 +2,8 @@
 // reach the real platform: rewrites the sync ENDPOINT to an in-memory stub
 // served by this same dev server (same origin, so no CORS). The stub follows
 // devondoes platform/src/mise.ts for POST /state, /health, /friends, /shares
-// and POST /lists/:uid/share. One account, one friend ("Sam"). Its state is
+// and POST /lists/:uid/share and /unshare. One account, one friend ("Sam"),
+// who shares one list with it (Sam’s Party). Its state is
 // gone when the server stops; GET /stub/api/mise/_dump shows it.
 import { defineConfig, mergeConfig, type Plugin } from 'vite'
 import base from '../vite.config'
@@ -12,12 +13,33 @@ type Tomb = { kind: string; uid: string; deletedAt: number }
 const records = new Map<string, Rec>()
 const tombs = new Map<string, Tomb>()
 const shares = new Map<string, string>()
+// A list Sam owns and shares with this account (#1560), seeded like the
+// platform files it: under the owner, sent to the viewer while the share holds.
+const SAM_LIST = 'sam-groceries'
+const samRecords = new Map<string, Rec>()
+let samShares = true
+{
+  const at = Date.now()
+  const put = (r: Rec) => samRecords.set(`${r.kind}|${r.uid}`, r)
+  put({ kind: 'list', uid: SAM_LIST, updatedAt: at, body: { name: 'Sam’s Party', kind: 'grocery', createdAt: at } })
+  for (const [uid, name, section] of [['sam-1', 'tortilla chips', 'Snacks'], ['sam-2', 'salsa', 'Pantry'], ['sam-3', 'limes', 'Produce']]) {
+    put({ kind: 'item', uid, updatedAt: at, body: { listUid: SAM_LIST, displayName: name, canonicalKey: name, quantity: null, unit: null, section, checked: false, backlog: false, createdAt: at } })
+  }
+}
+const onSam = (r: { kind: string; uid: string; body?: Record<string, unknown> }) =>
+  (r.kind === 'list' && r.uid === SAM_LIST) || (r.kind === 'item' && r.body?.listUid === SAM_LIST)
 const key = (x: { kind: string; uid: string }) => `${x.kind}|${x.uid}`
 const ROOT = '/stub/api/mise'
 
 function postState(body: { records?: Rec[]; tombstones?: Tomb[] }) {
   for (const r of body.records ?? []) {
-    const cur = records.get(key(r))
+    // While Sam shares it, a write to his list is filed under him, as the platform does.
+    const into = samShares && onSam(r) ? samRecords : records
+    const cur = into.get(key(r))
+    if (into === samRecords) {
+      if (!cur || r.updatedAt > cur.updatedAt) samRecords.set(key(r), r)
+      continue
+    }
     if (!cur || r.updatedAt > cur.updatedAt) records.set(key(r), r)
   }
   for (const t of body.tombstones ?? []) {
@@ -27,8 +49,10 @@ function postState(body: { records?: Rec[]; tombstones?: Tomb[] }) {
   for (const [k, t] of tombs) {
     const r = records.get(k)
     if (r && t.deletedAt >= r.updatedAt) records.delete(k)
+    const sr = samShares ? samRecords.get(k) : undefined
+    if (sr && t.deletedAt >= sr.updatedAt) samRecords.delete(k)
   }
-  return { records: [...records.values()], tombstones: [...tombs.values()], variant: 'full', account: 'stub-user' }
+  return { records: [...records.values(), ...(samShares ? samRecords.values() : [])], tombstones: [...tombs.values()], variant: 'full', account: 'stub-user' }
 }
 
 const stubPlatform: Plugin = {
@@ -54,9 +78,25 @@ const stubPlatform: Plugin = {
         if (path === '/health') return send({ variant: 'full', account: 'stub-user' })
         if (path === '/friends') return send({ friends: [{ id: 'sam', name: 'Sam', email: 'sam@example.com' }] })
         if (path === '/inbox') return send({ waiting: [] })
-        if (path === '/_dump') return send({ records: [...records.values()], tombstones: [...tombs.values()], shares: [...shares] })
+        if (path === '/_dump') {
+          return send({ records: [...records.values()], tombstones: [...tombs.values()], shares: [...shares],
+                        sam: { sharing: samShares, records: [...samRecords.values()] } })
+        }
         if (path === '/shares') {
-          return send({ shares: [...shares].map(([list_uid, id]) => ({ list_uid, mine: true, id, name: 'Sam', email: 'sam@example.com' })) })
+          const out = [...shares].map(([list_uid, id]) => ({ list_uid, mine: true, id, name: 'Sam', email: 'sam@example.com' }))
+          if (samShares) out.push({ list_uid: SAM_LIST, mine: false, id: 'sam', name: 'Sam', email: 'sam@example.com' })
+          return send({ shares: out })
+        }
+        const u = /^\/lists\/([^/]+)\/unshare$/.exec(path)
+        if (u) {
+          const uid = decodeURIComponent(u[1])
+          // Either side may end it: you stop sharing, or you leave Sam's list.
+          if (uid === SAM_LIST) {
+            const had = samShares
+            samShares = false
+            return send({ ok: had })
+          }
+          return send({ ok: shares.delete(uid) })
         }
         const m = /^\/lists\/([^/]+)\/share$/.exec(path)
         if (m) {

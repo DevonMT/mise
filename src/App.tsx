@@ -1142,6 +1142,11 @@ export default function App() {
               setToast(null)
             })
           }}
+          onLeft={async (list) => {
+            // No Undo: only the owner can share it again.
+            if (list.id === activeId) setActiveId(await resolveActiveId())
+            showToast(`Left “${list.name}”`)
+          }}
         />
       )}
 
