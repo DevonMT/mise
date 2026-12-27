@@ -183,3 +183,20 @@ test('a gap that would print as zero says exact', () => {
   assert.equal(fitOptions({ quantity: 0.5, unit: 'cup' }, [sz(4.02, 'fl oz')])[0]?.text, 'exact')
   assert.equal(fitOptions({ quantity: 0.5, unit: 'cup' }, [sz(3.98, 'fl oz')])[0]?.text, 'exact')
 })
+
+test('equal fits go to the lowest total (#1564)', () => {
+  const p = (o: SizeOption, price: number | null): SizeOption => ({ ...o, price })
+  const cream = { quantity: 8, unit: 'oz' }
+  // As seen live: both exact, the name brand listed first.
+  assert.equal(bestOf(cream, [p(sz(8, 'oz', 'brick'), 2.48), p(sz(8, 'oz', 'brick'), 1.68)]), 1)
+  // The total counts, not the price of one can.
+  const sauce = { quantity: 20, unit: 'oz' }
+  assert.equal(bestOf(sauce, [p(sz(10, 'oz', 'can'), 1.5), p(sz(20, 'oz', 'can'), 2.5)]), 1)
+  assert.equal(bestOf(sauce, [p(sz(20, 'oz', 'can'), 3.5), p(sz(10, 'oz', 'can'), 1.5)]), 1)
+  // Less left over still beats cheaper.
+  assert.equal(bestOf(sauce, [p(sz(15, 'oz', 'can'), 0.5), p(sz(10, 'oz', 'can'), 1.5)]), 1)
+  // Same total: fewer packages. No price: a priced one wins, and none at all is the old rule.
+  assert.equal(bestOf(sauce, [p(sz(10, 'oz', 'can'), 1.5), p(sz(20, 'oz', 'can'), 3)]), 1)
+  assert.equal(bestOf(cream, [p(sz(8, 'oz'), null), p(sz(8, 'oz'), 0), p(sz(8, 'oz'), 9)]), 2)
+  assert.equal(bestOf(sauce, [sz(10, 'oz', 'can'), sz(20, 'oz', 'can')]), 1)
+})
