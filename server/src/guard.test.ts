@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { authorize, brokerFailure, capFrom, createCallCap, isAdmin, isStatus, unexpectedFailure } from './guard.js'
+import { authorize, brokerFailure, capFrom, createCallCap, isAdmin, isOwner, isStatus, unexpectedFailure } from './guard.js'
 
 function clock(start = '2026-11-04') {
   const c = { day: start, now: () => c.day }
@@ -40,6 +40,12 @@ test('remaining() reads without spending', () => {
   assert.equal(cap.remaining('nobody@x.com'), 3)
 })
 
+
+test('only the platform’s owner marker, through the gateway, is the owner', () => {
+  assert.equal(isOwner(true, 'admin, owner'), true)
+  assert.equal(isOwner(false, 'admin,owner'), false)
+  for (const groups of [undefined, '', 'admin', 'owners', 'co-owner,family']) assert.equal(isOwner(true, groups), false)
+})
 
 const asOwner = { variant: 'full', groups: 'admin,family' }
 const asFriend = { variant: 'full', groups: 'family' }

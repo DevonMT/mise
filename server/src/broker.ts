@@ -43,6 +43,12 @@ export class BrokerError extends Error {
 export async function askStructured<T>(opts: {
   /** The signed-in person this call is on behalf of, if known. */
   user?: string
+  /**
+   * The platform's signed proof of who that is (X-Platform-Assertion), passed
+   * on as it came. The broker checks it, and it is how the owner's own calls
+   * get past Mise's monthly budget (devondoes #1573). Good for five minutes.
+   */
+  assertion?: string
   prompt: string
   schema: unknown
   system?: string
@@ -69,6 +75,7 @@ export async function askStructured<T>(opts: {
         // Absent when the caller is unknown, which the broker reads as "the app
         // itself" — the app-wide cap still applies either way.
         ...(opts.user ? { user: opts.user } : {}),
+        ...(opts.assertion ? { assertion: opts.assertion } : {}),
         prompt: opts.prompt,
         schema: opts.schema,
         max_tokens: opts.maxTokens ?? 8000,

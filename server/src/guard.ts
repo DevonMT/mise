@@ -104,6 +104,16 @@ export function isStatus(path: string): boolean {
 }
 
 /** X-Platform-Groups is a comma list of group slugs; the admin group is `admin`. */
+/**
+ * The platform's owner marker (devondoes #900), never `admin`: every
+ * administrator has that one. The owner's own calls skip the daily call cap
+ * (devondoes #1573). Only worth reading on a request that came through the
+ * gateway, which is the one door that sets the header.
+ */
+export function isOwner(viaGateway: boolean, groups: string | undefined): boolean {
+  return viaGateway && (groups ?? '').split(',').some((g) => g.trim() === 'owner')
+}
+
 export function isAdmin(groups: string | undefined): boolean {
   return (groups ?? '')
     .split(',')

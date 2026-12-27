@@ -125,7 +125,8 @@ const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS ?? '')
 // one user cannot use up another's day, under a ceiling for everyone together.
 const DAILY_CALL_CAP = capFrom(process.env.DAILY_CALL_CAP, 200)
 
-const app = new Hono<{ Variables: { caller: string } }>()
+type Vars = { caller: string; owner: boolean }
+const app = new Hono<{ Variables: Vars }>()
 
 // Security headers on every answer, the page and the API alike (#1418). The
 // session cookie is scoped to all of .devondoes.dev, so script running here
@@ -169,9 +170,9 @@ app.use(
 
 const callCap = createCallCap(DAILY_CALL_CAP, undefined, capFrom(process.env.GLOBAL_DAILY_CAP, DAILY_CALL_CAP * 5))
 
-/** Spend one of the caller's calls; a 429 Response when they are out, else null. Called just before a model call, so a bad request or a dead link spends nothing. */
-function overCap(c: Context<{ Variables: { caller: string } }>) {
-  return callCap.take(c.get('caller'))
+/** Spend one of the caller's calls; a 429 Response when they are out, else null. Called just before a model call, so a bad request or a dead link spends nothing. The owner has no cap and uses up nobody else's (devondoes #1573). */
+function overCap(c: Context<{ Variables: Vars }>) {
+  return c.get('owner') || callCap.take(c.get('caller'))
     ? null
     : c.json({ error: "You have used today's AI allowance. Try again tomorrow." }, 429)
 }
@@ -201,6 +202,7 @@ app.use('/api/*', async (c, next) => {
   // say who spent what. Not an authorization input — the door above already
   // decided that.
   c.set('caller', email)
+  c.set('owner', isOwner(Boolean(viaGateway), c.req.header('x-platform-groups')))
 
   // WHO MAY CALL WHAT, ENFORCED HERE (rules and reasons in guard.ts). Lite ("no
   // AI features") used to be a promise the app kept by hiding three buttons;
@@ -302,6 +304,7 @@ app.post('/api/parse', async (c) => {
   try {
     const data = await askStructured<unknown>({
       user: c.get('caller'),
+      assertion: c.req.header('x-platform-assertion'),
       prompt: userContent,
       schema: PARSE_SCHEMA,
       system: parseSystem(estimates),
@@ -351,6 +354,7 @@ app.post('/api/prices', async (c) => {
   try {
     const data = await askStructured<unknown>({
       user: c.get('caller'),
+      assertion: c.req.header('x-platform-assertion'),
       prompt: `${shopper}\n\nPrice these items:\n${list}`,
       schema: PRICES_SCHEMA,
       system: pricesSystem(STORE_REF) + PLACE_RULE,
@@ -395,6 +399,7 @@ app.post('/api/refine', async (c) => {
   try {
     const data = await askStructured<unknown>({
       user: c.get('caller'),
+      assertion: c.req.header('x-platform-assertion'),
       prompt: `${shopper}\n\nGive options for these items:\n${list}`,
       schema: REFINE_SCHEMA,
       system: refineSystem(STORE_REF) + PLACE_RULE,
@@ -447,6 +452,7 @@ app.post('/api/standardize', async (c) => {
   try {
     const data = await askStructured<unknown>({
       user: c.get('caller'),
+      assertion: c.req.header('x-platform-assertion'),
       prompt: standardizePrompt(req),
       schema: STANDARDIZE_SCHEMA,
       system: STANDARDIZE_SYSTEM,
@@ -482,6 +488,7 @@ app.post('/api/split-steps', async (c) => {
   try {
     const data = await askStructured<unknown>({
       user: c.get('caller'),
+      assertion: c.req.header('x-platform-assertion'),
       prompt: splitPrompt(req),
       schema: SPLIT_SCHEMA,
       system: SPLIT_SYSTEM,
@@ -531,6 +538,7 @@ app.post('/api/ask', async (c) => {
   try {
     const data = await askStructured<unknown>({
       user: c.get('caller'),
+      assertion: c.req.header('x-platform-assertion'),
       prompt: askPrompt(req),
       schema: ASK_SCHEMA,
       system: ASK_SYSTEM,
