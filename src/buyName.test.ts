@@ -59,6 +59,10 @@ const stays: Array<[string, string?]> = [
   ['shredded coconut'], ['sliced bread'], ['minced garlic'], ['chopped green chiles'], ['dried minced onion'],
   ['frozen chopped onion'], ['shredded lettuce'], ['ground cumin'], ['mashed potatoes'], ['diced potatoes', 'can'],
   ['tomatoes, diced', 'oz'], ['pineapple, sliced', 'oz'], ['tomatoes, canned, diced'], ['green chiles, canned, diced'],
+  ['chicken, breast strips'], ['beef, stew cubes'], ['mushrooms, stems and pieces', 'can'], ['pineapple, chunks', 'oz'],
+  ['pineapple, canned chunks'], ['cheese, American slices'], ['water chestnuts, sliced', 'oz'],
+  // The size to buy, in brackets.
+  ['shrimp (21-25 large)'], ['flour tortillas (8 small)'], ['milk, divided (2% or whole)'],
   // Cooked already, so not the raw one.
   ['chicken, cooked and shredded', 'cup'], ['sausage, cooked'], ['chicken breast, cooked and diced'],
   // Which one to buy.
@@ -81,6 +85,9 @@ test('the bought name is still the same ingredient', () => {
 test('a canned line says so in its package too', () => {
   assert.equal(buyName('tomatoes, diced', { unit: undefined, packaging: 'can' }), 'tomatoes, diced')
   assert.equal(buyName('tomatoes (14.5 oz), diced'), 'tomatoes, diced')
+  assert.equal(buyName('tomatoes, diced (14.5 oz can)'), 'tomatoes, diced')
+  assert.equal(buyName('tomatoes, diced (14.5 oz)'), 'tomatoes, diced')
+  assert.equal(buyName('tomatoes, diced (from 1 can)'), 'tomatoes, diced (from 1 can)')
   assert.equal(buyName('chicken breast, cooked, diced'), 'chicken breast, cooked')
 })
 

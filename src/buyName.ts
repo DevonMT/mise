@@ -30,7 +30,9 @@ const WITH_PREP = new Set([
 /** A part that starts like this is about the dish. Only that part goes: what
  *  comes after it can still say which one to buy ("about 6, bone-in"). */
 const NOTE = /^(?:for|as|to|if|plus|at|about|more|cut|into|divided|room temperature)\b/
-/** The end of a cut that was split at its own comma: "cut into 1-inch, even pieces". */
+/** The end of a cut that was split at its own comma ("cut into 1-inch, even
+ *  pieces"), so it only counts right after one: "pineapple, chunks" is the can. */
+const CUT_INTO = /\b(?:cut|into)\b/
 const PIECES = /\b(?:pieces|chunks|strips|cubes|slices|rings|wedges|rounds)$/
 /** Where prep turns into how or why: "peeled and cut into wedges", "sliced against the grain". */
 const HOW = /\s+(?:(?:and|then) )?(?:cut|into|against|for|until|to|about|if|plus|at)\b.*$/
@@ -52,11 +54,10 @@ const SOLD: Array<[prep: RegExp, name: RegExp]> = [
 ]
 /** Cut words a can, jar or frozen bag comes in. */
 const CUT = /\b(?:chopped|diced|minced|sliced|crushed|shredded|halved|quartered|peeled|pitted|cubed|mashed)\b/
-const PACKAGED = /\b(?:canned|jarred|frozen|dried|pickled|can|jar|tin)\b/
-const PACKAGED_PART = /^(?:canned|jarred|frozen|dried|pickled)$/
+const PACKAGED = /\b(?:canned|jarred|frozen|dried|pickled|cans?|jars?|tins?)\b/
 const CAN = /^(?:cans?|jars?|tins?)\b/i
 /** Bought by the ounce when it is a can: "14.5 oz tomatoes, diced". */
-const CANNED_FOOD = /\b(?:tomato(?:es)?|pineapple|peaches|pears|beets|mushrooms|chiles?|chilies|jalape[nñ]os?|olives)\b/
+const CANNED_FOOD = /\b(?:tomato(?:es)?|pineapple|peaches|pears|beets|mushrooms|chestnuts|artichokes?|roasted|chiles?|chilies|jalape[nñ]os?|olives)\b/
 const OZ = /^(?:oz|ounces?)\b/i
 
 /** Produce bought whole, so a knife word in front of it is prep. */
@@ -65,11 +66,13 @@ const KNIFE_FIRST = /^((?:(?:small|medium|large) )?)(?:(?:very |finely |coarsely
 const NEVER_SOLD_FIRST = /^(?:softened|melted|beaten|thawed|room[- ]temperature) (?=\S)/i
 
 /** "(two 4 oz cans)", "(15 oz)": the pack again, which the list shows itself. */
-const PACK_NOTE = /\s*\((?:(?:one|two|three|four|five|six|about|\d[\d./]*|[½¼¾])[\s-]+)*\d[\d./]*[\s-]*(?:fl\.? )?(?:oz|ounces?|lbs?|pounds?|g|grams?|kg|ml|l|cups?|tbsp|tablespoons?|tsp|teaspoons?|sticks?|bricks?|blocks?|cloves|small|medium|large)\.?(?:[\s-]+(?:cans?|jars?|bags?|box(?:es)?|packages?|pkgs?|bottles?|cartons?|blocks?|bricks?|tubs?|each))?\)$/i
+const PACK_NOTE = /\s*\((?:(?:one|two|three|four|five|six|about|\d[\d./]*|[½¼¾])[\s-]+)*\d[\d./]*[\s-]*(?:fl\.? )?(?:oz|ounces?|lbs?|pounds?|g|grams?|kg|ml|l|cups?|tbsp|tablespoons?|tsp|teaspoons?|sticks?|bricks?|blocks?|cloves)\.?(?:[\s-]+(?:cans?|jars?|bags?|box(?:es)?|packages?|pkgs?|bottles?|cartons?|blocks?|bricks?|tubs?|each))?\)$/i
 
 function isPrep(part: string, name: string, packaged: boolean): boolean {
   const p = part.toLowerCase().trim().replace(MEASURE_NOTE, '')
-  if (NOTE.test(p) || PIECES.test(p)) return true
+  // "divided (2% or whole)": a percentage says which one to buy.
+  if (part.includes('%')) return false
+  if (NOTE.test(p)) return true
   const words = p.replace(HOW, '').split(/[\s,]+/).filter(Boolean)
   // "or margarine", "2% milkfat": more than prep, so it stays.
   if (!words.some((w) => PREP.has(w)) || !words.every((w) => PREP.has(w) || WITH_PREP.has(w))) return false
@@ -89,11 +92,11 @@ export function buyName(displayName: string, line: { unit?: string | null; packa
   const lower = parts[0].toLowerCase()
   const unit = line.unit?.trim() ?? ''
   const packaged =
-    PACKAGED.test(lower) ||
-    parts.some((p) => PACKAGED_PART.test(p.toLowerCase())) ||
+    // Anywhere in the line: "tomatoes, canned", "tomatoes, diced (from 1 can)".
+    PACKAGED.test(full.toLowerCase()) ||
     CAN.test(unit) ||
     CAN.test(line.packaging?.trim() ?? '') ||
-    (CANNED_FOOD.test(lower) && (OZ.test(unit) || /\d\s*-?\s*(?:oz|ounces?)\b/.test(lower)))
+    (CANNED_FOOD.test(lower) && (OZ.test(unit) || /\d\s*-?\s*(?:oz|ounces?)\b/i.test(full)))
 
   // "onion (chopped)": prep in brackets, the same as after a comma.
   const aside = /^(.+?) \(([^()]+)\)$/.exec(parts[0])
@@ -101,6 +104,9 @@ export function buyName(displayName: string, line: { unit?: string | null; packa
   name = name.replace(PACK_NOTE, '').replace(NEVER_SOLD_FIRST, '')
   if (!packaged && WHOLE.test(name.toLowerCase())) name = name.replace(KNIFE_FIRST, '$1')
 
-  const kept = parts.slice(1).filter((p) => !isPrep(p, lower, packaged))
+  const kept = parts
+    .slice(1)
+    .filter((p, i) => !isPrep(p, lower, packaged) && !(PIECES.test(p.toLowerCase()) && CUT_INTO.test(parts[i].toLowerCase())))
+    .map((p) => p.replace(PACK_NOTE, ''))
   return [name, ...kept].join(', ').trim() || full
 }
