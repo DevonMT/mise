@@ -117,6 +117,8 @@ export interface SizeOption {
   label?: string | null
   /** The aisle this product lives in. */
   section?: string | null
+  /** Price of one package. Settles which of two equal fits is best. */
+  price?: number | null
 }
 
 export interface NeedLine {
@@ -156,7 +158,7 @@ export interface Fit {
   kind: FitKind
   /** How many of this size it takes to cover the need (1 or more). */
   packs: number
-  /** The size with the least left over (see fitOptions). */
+  /** The size with the least left over, the cheapest of those (see tighter). */
   best: boolean
   /** "exact" or "+0.5 cup over", after "Buy 2 · " when one isn't enough; "≈ " marks an estimated size. */
   text: string
@@ -187,6 +189,8 @@ interface Measured {
   sizeBase: number
   exact: boolean
   estimate: boolean
+  /** What `packs` of it cost, in cents; Infinity with no price, so a priced size wins the tie. */
+  cost: number
 }
 
 /**
@@ -212,12 +216,17 @@ function measure(need: NeedLine, opt: SizeOption): { m: Measured; needUnit: Unit
   const over = gap / needUnit.factor
   // Exact within the tolerance, or when the gap would print as zero.
   const exact = Math.abs(gap) <= needBase * EXACT_TOLERANCE || Math.round(Math.abs(over) * 100) === 0
-  return { m: { over: exact ? 0 : over, packs, sizeBase, exact, estimate }, needUnit }
+  const cost = opt.price != null && opt.price > 0 ? Math.round(opt.price * packs * 100) : Infinity
+  return { m: { over: exact ? 0 : over, packs, sizeBase, exact, estimate, cost }, needUnit }
 }
 
-/** Less left over wins; a tie goes to fewer packages, then the smaller one (buy.ts's rule). */
+/** Less left over wins. A tie goes to the lowest total (#1564), then to fewer
+ *  packages, then the smaller one (buy.ts's rule, which has no prices). */
 function tighter(a: Measured, b: Measured): boolean {
-  if (Math.abs(a.over - b.over) > 1e-9) return a.over < b.over
+  // As the row prints it: two that both read "+3 cups over" are a tie.
+  const [x, y] = [Math.round(a.over * 100), Math.round(b.over * 100)]
+  if (x !== y) return x < y
+  if (a.cost !== b.cost) return a.cost < b.cost
   return a.packs !== b.packs ? a.packs < b.packs : a.sizeBase < b.sizeBase
 }
 
