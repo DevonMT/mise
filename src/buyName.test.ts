@@ -87,6 +87,7 @@ test('a canned line says so in its package too', () => {
   assert.equal(buyName('tomatoes (14.5 oz), diced'), 'tomatoes, diced')
   assert.equal(buyName('tomatoes, diced (14.5 oz can)'), 'tomatoes, diced')
   assert.equal(buyName('tomatoes, diced (14.5 oz)'), 'tomatoes, diced')
+  assert.equal(buyName('tomatoes, diced, (14 oz)'), 'tomatoes, diced')
   assert.equal(buyName('tomatoes, diced (from 1 can)'), 'tomatoes, diced (from 1 can)')
   assert.equal(buyName('chicken breast, cooked, diced'), 'chicken breast, cooked')
 })

@@ -107,6 +107,7 @@ export function buyName(displayName: string, line: { unit?: string | null; packa
   const kept = parts
     .slice(1)
     .filter((p, i) => !isPrep(p, lower, packaged) && !(PIECES.test(p.toLowerCase()) && CUT_INTO.test(parts[i].toLowerCase())))
-    .map((p) => p.replace(PACK_NOTE, ''))
+    .map((p) => ` ${p}`.replace(PACK_NOTE, '').trim())
+    .filter(Boolean)
   return [name, ...kept].join(', ').trim() || full
 }
