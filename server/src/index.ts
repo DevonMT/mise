@@ -31,7 +31,7 @@ import {
   splitRequest,
 } from './parseContract.js'
 import { ASK_MAX_TOKENS, ASK_SCHEMA, ASK_SYSTEM, askPrompt, askReply, askRequest } from './askContract.js'
-import { authorize, brokerFailure, capFrom, createCallCap, crossSiteWrite, MAX_BODY, MAX_PARSE_BODY, SECURITY_HEADERS, unexpectedFailure } from './guard.js'
+import { authorize, brokerFailure, capFrom, createCallCap, crossSiteWrite, isOwner, MAX_BODY, MAX_PARSE_BODY, SECURITY_HEADERS, unexpectedFailure } from './guard.js'
 import { timingSafeEqual } from 'node:crypto'
 
 const IMAGE_MEDIA = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'] as const
