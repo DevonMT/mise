@@ -195,6 +195,7 @@ export const REFINE_SCHEMA = {
               additionalProperties: false,
               required: [
                 'label',
+                'brand',
                 'count',
                 'sizeAmount',
                 'sizeUnit',
@@ -205,6 +206,8 @@ export const REFINE_SCHEMA = {
               properties: {
                 // Full product name incl. size, e.g. "Store brand salsa, 16 oz jar".
                 label: { type: 'string' },
+                // Who makes it ("Hatch", "Store brand"), null when no brand is meant (#1563).
+                brand: { type: ['string', 'null'] },
                 // How many packages a shopper typically buys — usually 1.
                 count: { type: 'integer' },
                 // Size of ONE package (16). Null when the packaging is
@@ -283,6 +286,8 @@ For each item you are given, return 2 to 4 concrete product options a shopper wo
 Brands:
 - You may name well-known NATIONAL / manufacturer brands that are sold across most stores (e.g. Heinz, Kraft, Pace, Barilla, Chobani).
 - For a store-brand / value option, label it simply "Store brand …" (e.g. "Store brand ketchup, 20 oz"). Do NOT attach one retailer's private label to a different store. "Great Value" is Walmart's brand ONLY; "Simple Truth"/"Kroger" are Kroger's; "Signature Select" is Albertsons/Safeway; "Good & Gather" is Target's. Never use any of these unless ${store} is literally that chain. Unless you are certain of ${store}'s own store-brand name, just write "Store brand".
+- brand: the maker's name exactly as it starts the label ("Heinz", "Store brand"), or null when the option names no maker. Never guess one: if you are not sure a company by that name sells this product, leave it out of the label and set brand to null.
+- Some names are both a brand and a place or variety. "Hatch" is a company that sells canned chiles and enchilada sauce, and also a name for chiles grown around Hatch, New Mexico. When you mean the company, start the label with the name and set brand ("Hatch green chile enchilada sauce, 15 oz can", brand "Hatch"). When you mean the kind, say so in the label and set brand to null or to the actual maker ("Fresh green chiles, Hatch variety, 1 lb", brand null).
 
 For each option, break the purchase into its parts — how MANY of WHAT SIZE of WHICH package — and provide:
 - label: a short, specific product name including the size/type (e.g. "Large eggs, 18 ct", "Store brand salsa, 16 oz jar").

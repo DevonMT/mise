@@ -2313,6 +2313,10 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.ropt-brand {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
 .ropt-fit {
   display: flex;
   flex-wrap: wrap;
@@ -2337,6 +2341,13 @@
   flex: 0 0 auto;
   font-weight: 800;
   color: var(--accent);
+  text-align: right;
+}
+.ropt-each {
+  display: block;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--muted);
 }
 .refine-none {
   color: var(--muted);

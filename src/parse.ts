@@ -307,6 +307,8 @@ export async function estimatePrices(
 
 export interface RefineOption {
   label: string
+  /** Who makes it ("Hatch", "Store brand"), or null. Missing from a server before #1563. */
+  brand?: string | null
   /** Packages a shopper typically buys (usually 1). */
   count: number
   /** Size of one package (16), or null when packaging is self-describing. */

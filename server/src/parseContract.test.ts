@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { authorize } from './guard.js'
-import { PARSE_SCHEMA, SYSTEM_PROMPT, parseReply, parseSystem, alignRefine, refineLines, refineSystem, standardizePrompt, standardizeReply, standardizeRequest, SPLIT_MAX_STEPS, SPLIT_MAX_STEP_CHARS, SPLIT_SCHEMA, SPLIT_SYSTEM, splitPrompt, splitReply, splitRequest } from './parseContract.js'
+import { PARSE_SCHEMA, REFINE_SCHEMA, SYSTEM_PROMPT, parseReply, parseSystem, alignRefine, refineLines, refineSystem, standardizePrompt, standardizeReply, standardizeRequest, SPLIT_MAX_STEPS, SPLIT_MAX_STEP_CHARS, SPLIT_SCHEMA, SPLIT_SYSTEM, splitPrompt, splitReply, splitRequest } from './parseContract.js'
 
 test('standardize: lines are cleaned, capped and checked before they reach a prompt', () => {
   const req = standardizeRequest({
@@ -205,4 +205,12 @@ test('parse returns a swap line\'s second choice as nullable flat fields (#1085)
   }
   assert.match(SYSTEM_PROMPT, /the item is the FIRST choice/)
   assert.match(SYSTEM_PROMPT, /"1 or 2 cans" is quantity 1, quantityMax 2/)
+})
+
+test('refine names the brand apart, and says what a two-way name means (#1563)', () => {
+  const opt = REFINE_SCHEMA.properties.items.items.properties.options.items
+  assert.ok((opt.required as readonly string[]).includes('brand'))
+  assert.deepEqual(opt.properties.brand.type, ['string', 'null'])
+  assert.match(refineSystem('x'), /both a brand and a place or variety/)
+  assert.match(refineSystem('x'), /Never guess one/)
 })

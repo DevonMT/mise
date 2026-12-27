@@ -149,22 +149,19 @@ function readsAsFluid(need: NeedLine, o: SizeOption): boolean {
   return LIQUID_NAME.test(name)
 }
 
-export type FitKind = 'exact' | 'over' | 'short'
+export type FitKind = 'exact' | 'over'
 
 export interface Fit {
+  /** How `packs` of this size compare to the need. Enough packs always cover it. */
   kind: FitKind
-  /** One package reaches the amount asked for. */
-  covers: boolean
-  /** The closest size that covers it (or the closest of all, if none does). */
+  /** How many of this size it takes to cover the need (1 or more). */
+  packs: number
+  /** The size with the least left over (see fitOptions). */
   best: boolean
-  /** "+0.5 cup over", "0.5 cup short" or "exact"; "≈ " first when the size is an estimate. */
+  /** "exact" or "+0.5 cup over", after "Buy 2 · " when one isn't enough; "≈ " marks an estimated size. */
   text: string
   /** The size was a bare oz read as fluid ounces, so the gap is approximate. */
   estimate?: boolean
-  /** Set on the best size when no size covers the need alone: how many of it would. */
-  packs?: number
-  /** "2 × covers it", for the same case. */
-  packsText?: string
 }
 
 /** Within half a percent counts as exact (4 fl oz vs 0.5 cup lands on it despite float noise). */
@@ -182,11 +179,13 @@ function amountText(n: number, u: UnitInfo): string {
 }
 
 interface Measured {
-  /** Package size less the need, in the need's own unit. */
-  diff: number
+  /** What `packs` of this size leave over, in the need's own unit. */
+  over: number
   /** Packages of this size to reach the need. */
   packs: number
-  kind: FitKind
+  /** One package, in the family's base (fl oz, oz, one). */
+  sizeBase: number
+  exact: boolean
   estimate: boolean
 }
 
@@ -206,53 +205,44 @@ function measure(need: NeedLine, opt: SizeOption): { m: Measured; needUnit: Unit
   if (!needUnit || !size || needUnit.family !== size.info.family) return null
   const needBase = need.quantity * needUnit.factor
   const sizeBase = size.amount * size.info.factor
-  const diff = (sizeBase - needBase) / needUnit.factor
+  // One package a hair under the need, where the gap would print as zero, is one package.
+  const oneIsEnough = Math.round(((needBase - sizeBase) / needUnit.factor) * 100) <= 0
+  const packs = oneIsEnough ? 1 : Math.max(1, Math.ceil(needBase / sizeBase - EXACT_TOLERANCE))
+  const gap = packs * sizeBase - needBase
+  const over = gap / needUnit.factor
   // Exact within the tolerance, or when the gap would print as zero.
-  const exact =
-    Math.abs(sizeBase - needBase) <= needBase * EXACT_TOLERANCE || Math.round(Math.abs(diff) * 100) === 0
-  const kind: FitKind = exact ? 'exact' : diff > 0 ? 'over' : 'short'
-  const packs = Math.max(1, Math.ceil(needBase / sizeBase - EXACT_TOLERANCE))
-  return { m: { diff, packs, kind, estimate }, needUnit }
+  const exact = Math.abs(gap) <= needBase * EXACT_TOLERANCE || Math.round(Math.abs(over) * 100) === 0
+  return { m: { over: exact ? 0 : over, packs, sizeBase, exact, estimate }, needUnit }
+}
+
+/** Less left over wins; a tie goes to fewer packages, then the smaller one (buy.ts's rule). */
+function tighter(a: Measured, b: Measured): boolean {
+  if (Math.abs(a.over - b.over) > 1e-9) return a.over < b.over
+  return a.packs !== b.packs ? a.packs < b.packs : a.sizeBase < b.sizeBase
 }
 
 /**
  * One entry per option, in order: its Fit, or null when it can't be compared.
- * Comparison is per package (the size you read on the label), not count × size.
- * The best fit is the smallest size that covers the need; if none does, the
- * largest, along with how many of it you'd need.
+ * Every size is compared at the count that covers the need, so 20 oz is
+ * 2 × 10 oz exactly, and that beats 2 × 15 oz (#1562).
  */
 export function fitOptions(need: NeedLine, opts: SizeOption[]): Array<Fit | null> {
   const measured = opts.map((o) => measure(need, o))
   let bestIdx = -1
   measured.forEach((r, i) => {
-    if (!r) return
-    const cur = bestIdx < 0 ? null : measured[bestIdx]!.m
-    const covers = r.m.kind !== 'short'
-    if (!cur) bestIdx = i
-    else if (cur.kind !== 'short') {
-      // The best so far covers: only a covering, tighter size beats it.
-      if (covers && r.m.diff < cur.diff) bestIdx = i
-    } else if (covers || r.m.diff > cur.diff) {
-      // The best so far falls short: any covering size, or a bigger short one, beats it.
-      bestIdx = i
-    }
+    if (r && (bestIdx < 0 || tighter(r.m, measured[bestIdx]!.m))) bestIdx = i
   })
   return measured.map((r, i) => {
     if (!r) return null
     const { m, needUnit } = r
-    const covers = m.kind !== 'short'
-    const text =
-      m.kind === 'exact'
-        ? 'exact'
-        : m.kind === 'over'
-          ? `+${amountText(m.diff, needUnit)} over`
-          : `${amountText(-m.diff, needUnit)} short`
-    const fit: Fit = { kind: m.kind, covers, best: i === bestIdx, text: m.estimate ? `≈ ${text}` : text }
-    if (m.estimate) fit.estimate = true
-    if (fit.best && !covers) {
-      fit.packs = m.packs
-      fit.packsText = `${m.packs} × covers it`
+    const gap = `${m.estimate ? '≈ ' : ''}${m.exact ? 'exact' : `+${amountText(m.over, needUnit)} over`}`
+    const fit: Fit = {
+      kind: m.exact ? 'exact' : 'over',
+      packs: m.packs,
+      best: i === bestIdx,
+      text: m.packs > 1 ? `Buy ${m.packs} · ${gap}` : gap,
     }
+    if (m.estimate) fit.estimate = true
     return fit
   })
 }

@@ -376,7 +376,7 @@ app.post('/api/prices', async (c) => {
  * POST /api/refine
  * body: { store: string, area?: string, items: [{canonicalKey, displayName, unit?, quantity?}] }
  *   quantity (#811): what a recipe needs, so the counts cover it.
- * -> { items: [{canonicalKey, options: [{label, count, sizeAmount, sizeUnit, packaging, price, section}]}] }
+ * -> { items: [{canonicalKey, options: [{label, brand, count, sizeAmount, sizeUnit, packaging, price, section}]}] }
  */
 app.post('/api/refine', async (c) => {
   let body: { store?: string; area?: string; items?: unknown }

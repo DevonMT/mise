@@ -16,7 +16,7 @@ test('volume: cups against fl oz, pint and quart', () => {
   assert.deepEqual(texts(need, [sz(8, 'fl oz'), sz(4, 'fl oz'), sz(3, 'fl oz'), sz(1, 'pint'), sz(1, 'quart')]), [
     '+0.5 cup over',
     'exact',
-    '0.13 cup short',
+    'Buy 2 · +0.25 cup over',
     '+1.5 cups over',
     '+3.5 cups over',
   ])
@@ -36,12 +36,12 @@ test('weight: oz, lb and grams', () => {
   const need = { quantity: 1, unit: 'lb' }
   assert.deepEqual(texts(need, [sz(16, 'oz'), sz(12, 'oz'), sz(24, 'oz'), sz(454, 'g'), sz(1, 'kg')]), [
     'exact',
-    '0.25 lb short',
+    'Buy 2 · +0.5 lb over',
     '+0.5 lb over',
     'exact',
     '+1.2 lb over',
   ])
-  assert.deepEqual(texts({ quantity: 8, unit: 'oz' }, [sz(1, 'lb', 'bag'), sz(5, 'oz')]), ['+8 oz over', '3 oz short'])
+  assert.deepEqual(texts({ quantity: 8, unit: 'oz' }, [sz(1, 'lb', 'bag'), sz(5, 'oz')]), ['+8 oz over', 'Buy 2 · +2 oz over'])
 })
 
 test('count: bare numbers, ct, dozen', () => {
@@ -50,15 +50,15 @@ test('count: bare numbers, ct, dozen', () => {
     '+9 over',
     '+3 over',
     'exact',
-    '1 short',
+    'Buy 2 · +1 over',
   ])
   assert.equal(bestOf(need, [sz(12, 'ct'), sz(6, 'ct'), sz(3, 'ct')]), 2)
   // A self-describing dozen and "whole" onions count the same way.
   assert.deepEqual(texts({ quantity: 10, unit: 'whole' }, [sz(null, null, 'dozen'), sz(null, null, 'each')]), [
     '+2 over',
-    '9 short',
+    'Buy 10 · exact',
   ])
-  assert.deepEqual(texts({ quantity: 2, unit: 'lb' }, [sz(null, null, 'lb')]), ['1 lb short'])
+  assert.deepEqual(texts({ quantity: 2, unit: 'lb' }, [sz(null, null, 'lb')]), ['Buy 2 · exact'])
 })
 
 test('best fit is the tightest size that covers', () => {
@@ -67,16 +67,29 @@ test('best fit is the tightest size that covers', () => {
   assert.equal(bestOf(need, opts), 2)
   const fits = fitOptions(need, opts)
   assert.equal(fits.filter((f) => f?.best).length, 1)
-  assert.equal(fits[2]?.packs, undefined)
+  assert.equal(fits[2]?.packs, 1)
+  assert.equal(fits[0]?.text, 'Buy 2 · +12 oz over')
 })
 
-test('when nothing covers, mark the closest and say how many', () => {
+test('when no single package covers, the best is the least left over and every size says how many', () => {
   const need = { quantity: 40, unit: 'oz' }
   const fits = fitOptions(need, [sz(12, 'oz'), sz(16, 'oz'), sz(15, 'oz')])
-  assert.equal(fits.findIndex((f) => f?.best), 1)
-  assert.equal(fits[1]?.packsText, '3 × covers it')
-  assert.equal(fits[0]?.packsText, undefined)
-  assert.equal(fits[1]?.covers, false)
+  assert.equal(fits.findIndex((f) => f?.best), 2)
+  assert.deepEqual(fits.map((f) => f?.text), ['Buy 4 · +8 oz over', 'Buy 3 · +8 oz over', 'Buy 3 · +5 oz over'])
+})
+
+test('20 oz of enchilada sauce is two 10 oz cans, not two 15 oz cans (#1562)', () => {
+  const need = { quantity: 20, unit: 'oz' }
+  const cans = [sz(10, 'oz', 'can'), sz(15, 'oz', 'can'), sz(28, 'oz', 'can')]
+  const fits = fitOptions(need, cans)
+  assert.deepEqual(fits.map((f) => [f?.text, f?.packs, f?.best]), [
+    ['Buy 2 · exact', 2, true],
+    ['Buy 2 · +10 oz over', 2, false],
+    ['+8 oz over', 1, false],
+  ])
+  assert.equal(bestOf(need, [...cans].reverse()), 2)
+  // A tie goes to fewer packages.
+  assert.equal(bestOf(need, [sz(10, 'oz', 'can'), sz(20, 'oz', 'can')]), 1)
 })
 
 test('incomparable units show nothing', () => {
@@ -131,11 +144,12 @@ test('a bare oz on liquid packaging reads as fluid, marked as an estimate', () =
   assert.equal(fits[0]?.text, '≈ +0.5 cup over')
   assert.equal(fits[0]?.best, true)
   assert.equal(fits[0]?.estimate, true)
-  assert.equal(fits[1]?.text, '≈ 0.5 cup short')
-  // Nothing covers: the closest says how many it would take.
+  assert.equal(fits[1]?.text, 'Buy 2 · ≈ +0.5 cup over')
+  // No single carton covers: three small ones are exact, two bigger ones aren't.
   const only = fitOptions(cream, [small, opt(4, 'oz', 'carton', 'Heavy cream, 4 oz carton', 'dairy')])
-  assert.equal(only[0]?.best, true)
-  assert.equal(only[0]?.packsText, '2 × covers it')
+  assert.equal(only[0]?.best, false)
+  assert.equal(only[1]?.best, true)
+  assert.equal(only[1]?.text, 'Buy 3 · ≈ exact')
   // A real "fl oz" is not an estimate.
   const real = fitOptions(cream, [opt(16, 'fl oz', 'carton', 'Heavy cream', 'dairy')])
   assert.equal(real[0]?.text, '+0.5 cup over')

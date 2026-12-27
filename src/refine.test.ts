@@ -112,3 +112,16 @@ test('an injection-shaped store name stays quoted data and never reaches the sys
     assert.ok(!system.includes('Aldi'))
   }
 })
+
+test('an option shows its brand apart from the product (#1563)', async () => {
+  const { splitBrand } = await import('./RefineView')
+  assert.deepEqual(splitBrand('Hatch green chile enchilada sauce, 15 oz can', 'Hatch'), {
+    product: 'Green chile enchilada sauce, 15 oz can', brand: 'Hatch',
+  })
+  assert.deepEqual(splitBrand('Store brand salsa, 16 oz jar', 'Store brand'), { product: 'Salsa, 16 oz jar', brand: 'Store brand' })
+  // The brand is only cut off the front, and only as a whole word.
+  assert.deepEqual(splitBrand('Fresh green chiles, Hatch variety, 1 lb', null), { product: 'Fresh green chiles, Hatch variety, 1 lb', brand: null })
+  assert.equal(splitBrand('Hatchery eggs, dozen', 'Hatch').product, 'Hatchery eggs, dozen')
+  // A server from before the field sends none.
+  assert.equal(splitBrand('Heinz ketchup, 20 oz', undefined).brand, null)
+})

@@ -36,6 +36,23 @@ export function conciseName(label: string, unit?: string): string {
   return stripped.trim() || full
 }
 
+/**
+ * An option's product and its brand, apart (#1563). "Hatch green chile
+ * enchilada sauce" alone doesn't say whether Hatch is a maker or a kind of
+ * chile, so the brand comes off the front and gets its own line.
+ */
+export function splitBrand(label: string, brand?: string | null): { product: string; brand: string | null } {
+  const full = label.trim()
+  const b = (brand ?? '').trim()
+  if (!b) return { product: full, brand: null }
+  if (!full.toLowerCase().startsWith(b.toLowerCase() + ' ')) return { product: full, brand: b }
+  const rest = full.slice(b.length).trim()
+  return { product: rest.charAt(0).toUpperCase() + rest.slice(1), brand: b }
+}
+
+/** "Brand: Hatch", or "Store Brand" on its own. */
+const brandText = (b: string) => (/^store brand$/i.test(b) ? 'Store Brand' : `Brand: ${b}`)
+
 export function RefineSheet({ listId, onClose }: { listId: number; onClose: () => void }) {
   const [store, setStore] = useState(() => readSetting('mise.store') ?? '')
   const [area, setArea] = useState(() => readSetting('mise.area') ?? '')
@@ -64,7 +81,8 @@ export function RefineSheet({ listId, onClose }: { listId: number; onClose: () =
       try {
         const res = await refineItems(
           store,
-          active.map((i) => ({ canonicalKey: i.canonicalKey, displayName: i.displayName, unit: i.unit })),
+          // The amount goes too, so the model sizes its counts to it (#1562).
+          active.map((i) => ({ canonicalKey: i.canonicalKey, displayName: i.displayName, unit: i.unit, quantity: i.quantity })),
           area,
         )
         if (cancelled) return
@@ -118,7 +136,7 @@ export function RefineSheet({ listId, onClose }: { listId: number; onClose: () =
     }
   }
 
-  const apply = async (item: Item, opt: RefineOption) => {
+  const apply = async (item: Item, opt: RefineOption, count: number) => {
     // Optimistic: show the choice immediately, before the DB round-trip, so a
     // tap always registers even if the writes are slow or fail.
     setApplied((a) => ({ ...a, [item.canonicalKey]: opt.label }))
@@ -137,9 +155,8 @@ export function RefineSheet({ listId, onClose }: { listId: number; onClose: () =
         .trim()
       const name = conciseName(opt.label, sizeStr)
       const section = opt.section ?? item.section
-      const buyCount = opt.count && opt.count > 0 ? opt.count : 1
       const buy = {
-        buyCount,
+        buyCount: count,
         sizeAmount: opt.sizeAmount ?? undefined,
         sizeUnit: opt.sizeUnit ?? undefined,
         packaging: opt.packaging ?? undefined,
@@ -259,24 +276,32 @@ export function RefineSheet({ listId, onClose }: { listId: number; onClose: () =
                       <div className="refine-opts">
                         {opts.map((opt, i) => {
                           const fit = fits[i]
+                          // The count shown is the count saved. The model's own
+                          // count stands in when the size can't be compared.
+                          const count = fit?.packs ?? (opt.count > 0 ? opt.count : 1)
+                          const { product, brand } = splitBrand(opt.label, opt.brand)
                           return (
                             <button
                               key={i}
                               type="button"
                               className={chosen === opt.label ? 'ropt on' : 'ropt'}
-                              onClick={() => apply(item, opt)}
+                              onClick={() => apply(item, opt, count)}
                             >
                               <span className="ropt-main">
-                                <span className="ropt-label">{opt.label}</span>
+                                <span className="ropt-label">{product}</span>
+                                {brand && <span className="ropt-brand">{brandText(brand)}</span>}
+                                {!fit && count > 1 && <span className="ropt-fit">Buy {count}</span>}
                                 {fit && (
                                   <span className={`ropt-fit ${fit.kind}`}>
-                                    {fit.best && <span className="ropt-best">Best fit</span>}
+                                    {fit.best && <span className="ropt-best">Best Fit</span>}
                                     {fit.text}
-                                    {fit.packsText && ` · ${fit.packsText}`}
                                   </span>
                                 )}
                               </span>
-                              <span className="ropt-price">${opt.price.toFixed(2)}</span>
+                              <span className="ropt-price">
+                                ${(opt.price * count).toFixed(2)}
+                                {count > 1 && <span className="ropt-each">${opt.price.toFixed(2)} each</span>}
+                              </span>
                             </button>
                           )
                         })}
