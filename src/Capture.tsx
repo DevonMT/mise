@@ -98,6 +98,11 @@ export function CaptureSheet({
     setPreview(dataUrl)
   }
 
+  const isRecipe = parsed?.sourceType === 'recipe'
+  /** A row's name on the list: a recipe's prep stays in the recipe (#1565), a typed list keeps its words. */
+  const listName = (r: { displayName: string; unit: string | null; packaging?: string | null }) =>
+    isRecipe ? buyName(r.displayName, r) : r.displayName
+
   /** Paste with no model: the same review step, filled by plainPaste.ts. */
   const runPlain = async () => {
     if (!content.trim()) return
@@ -225,8 +230,7 @@ export function CaptureSheet({
       const quantity = r.amountEstimated ? undefined : Number.isFinite(qty as number) ? qty : undefined
       await addItem({
         listId: target,
-        // A recipe's prep stays in the recipe (#1565); a typed list keeps its words.
-        displayName: parsed?.sourceType === 'recipe' ? buyName(r.displayName, r.unit) : r.displayName,
+        displayName: listName(r),
         canonicalKey: r.canonicalKey,
         quantity,
         unit: r.amountEstimated ? undefined : (r.unit ?? undefined),
@@ -248,7 +252,6 @@ export function CaptureSheet({
     onClose()
   }
 
-  const isRecipe = parsed?.sourceType === 'recipe'
   const includedCount = rows.filter((r) => r.include).length
   const patch = (i: number, next: Partial<Row>) =>
     setRows((rs) => rs.map((r, idx) => (idx === i ? { ...r, ...next } : r)))
@@ -395,7 +398,7 @@ export function CaptureSheet({
                 <div key={i} className={r.include ? 'rev-row on' : 'rev-row'}>
                   <button
                     className="rev-check"
-                    aria-label={`Include ${r.displayName}`}
+                    aria-label={`Include ${listName(r)}`}
                     aria-pressed={r.include}
                     onClick={() => patch(i, { include: !r.include })}
                   >
@@ -403,7 +406,7 @@ export function CaptureSheet({
                   </button>
                   <div className="rev-body">
                     <div className="rev-top">
-                      <span className="rev-name">{titleCase(r.displayName)}</span>
+                      <span className="rev-name">{titleCase(listName(r))}</span>
                       {r.isStaple && <span className="rev-tag">Always on Hand</span>}
                       {r.inPantry && <span className="rev-tag">In Pantry</span>}
                       {r.optional && <span className="rev-tag optional">Optional</span>}
@@ -441,7 +444,7 @@ export function CaptureSheet({
                       </label>
                       <select
                         className="rev-sec"
-                        aria-label={`Aisle for ${r.displayName}`}
+                        aria-label={`Aisle for ${listName(r)}`}
                         value={r.section}
                         onChange={(e) => patch(i, { section: e.target.value as Section })}
                       >

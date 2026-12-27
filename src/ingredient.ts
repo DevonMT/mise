@@ -77,7 +77,7 @@ export async function addIngredientToList(
 ): Promise<ListAdd> {
   const input = (await aisleFiler())({
     listId,
-    displayName: buyName(ing.displayName, ing.unit),
+    displayName: buyName(ing.displayName, ing),
     canonicalKey: ing.canonicalKey,
     // An estimated amount stays on the recipe, so the line merges (listAmount).
     ...listAmount(ing, factor),
@@ -97,7 +97,7 @@ export type PantryAdd = { result: 'added' | 'restocked' | 'already'; item: Item 
  */
 export async function addIngredientToPantry(ing: IngredientLine): Promise<PantryAdd> {
   const pantryId = await ensurePantryList()
-  const input = { listId: pantryId, displayName: buyName(ing.displayName, ing.unit), canonicalKey: ing.canonicalKey }
+  const input = { listId: pantryId, displayName: buyName(ing.displayName, ing), canonicalKey: ing.canonicalKey }
   const target = await findPantryRow(pantryId, ing)
   if (target?.id != null) {
     if (!target.checked) return { result: 'already', item: target }
@@ -114,7 +114,7 @@ const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLow
 export function statusLines(ing: IngredientLine, st: IngredientStatus): string[] {
   const lines: string[] = []
   // "as Cumin" only when the row is named differently from the recipe line.
-  const as = (name: string) => (same(name, ing.displayName) || same(name, buyName(ing.displayName, ing.unit)) ? '' : ` as “${titleCase(name)}”`)
+  const as = (name: string) => (same(name, ing.displayName) || same(name, buyName(ing.displayName, ing)) ? '' : ` as “${titleCase(name)}”`)
   for (const { item } of st.pantry) {
     const state = item.checked ? 'In your pantry, marked out' : item.alwaysHave ? 'In your pantry, always on hand' : 'In your pantry'
     lines.push(state + as(item.displayName))

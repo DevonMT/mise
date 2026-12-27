@@ -372,7 +372,7 @@ export function recipeListLine(
   return {
     listId,
     // What you buy: the prep stays in the recipe (#1565).
-    displayName: buyName(ing.displayName, ing.unit),
+    displayName: buyName(ing.displayName, ing),
     canonicalKey: ing.canonicalKey,
     // A range goes on the list at its top: that is what you buy for (#811).
     ...(loose?.loose

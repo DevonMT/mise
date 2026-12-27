@@ -228,7 +228,7 @@ export function AddRecipeSheet({
   const refine = async (targets: Row[]): Promise<Map<string, RefineOption>> => {
     const items = targets.map((r) => ({
       canonicalKey: r.ing.canonicalKey,
-      displayName: buyName(r.ing.displayName, r.ing.unit),
+      displayName: buyName(r.ing.displayName, r.ing),
       unit: r.ing.unit,
       quantity: buyQuantity(r.ing, factorOf(r)) ?? undefined,
     }))
@@ -351,7 +351,7 @@ export function AddRecipeSheet({
               <div className={on ? 'rev-row on' : 'rev-row'}>
                 <button
                   className="rev-check"
-                  aria-label={`${on ? 'Leave out' : 'Include'} ${buyName(r.ing.displayName, r.ing.unit)}`}
+                  aria-label={`${on ? 'Leave out' : 'Include'} ${buyName(r.ing.displayName, r.ing)}`}
                   onClick={() => patch(r.key, { pick: !on })}
                 >
                   {on && <Icon name="check" size={15} strokeWidth={3} />}
@@ -359,7 +359,7 @@ export function AddRecipeSheet({
                 <div className="rev-body">
                   <div className="rev-top">
                     <span className="rev-name">
-                      {titleCase(buyName(r.ing.displayName, r.ing.unit))}
+                      {titleCase(buyName(r.ing.displayName, r.ing))}
                       <SwapPill line={r.ing} factor={factor} onSwitch={() => switchRow(r)} />
                     </span>
                     {r.inPantry && <span className="rev-tag">In Pantry</span>}
@@ -385,7 +385,7 @@ export function AddRecipeSheet({
                       </span>
                     )}
                   </div>
-                  {hit && <p className="rev-on-list">{onListNote(hit, targetName, r.ing.displayName)}</p>}
+                  {hit && <p className="rev-on-list">{onListNote(hit, targetName, buyName(r.ing.displayName, r.ing))}</p>}
 
                   {expanded && (
                     <div className="buy-chips">
