@@ -10,6 +10,7 @@ import { sharedText, sharedTips, type SharePayload } from './share'
 import { keepingStamps } from './sync'
 import { parsedChoice } from './choice'
 import { aisleFiler } from './catalog'
+import { buyName } from './buyName'
 
 const KNOWN_UNITS = new Set([
   'cup', 'cups', 'tbsp', 'tsp', 'oz', 'lb', 'lbs', 'g', 'kg', 'ml', 'l',
@@ -370,7 +371,8 @@ export function recipeListLine(
   const loose = plan == null ? buyLine(ing, factor) : null
   return {
     listId,
-    displayName: ing.displayName,
+    // What you buy: the prep stays in the recipe (#1565).
+    displayName: buyName(ing.displayName, ing.unit),
     canonicalKey: ing.canonicalKey,
     // A range goes on the list at its top: that is what you buy for (#811).
     ...(loose?.loose

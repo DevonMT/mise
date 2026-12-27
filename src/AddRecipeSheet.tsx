@@ -19,6 +19,7 @@ import { Sheet } from './Sheet'
 import { SwapPill } from './SwapPill'
 import { swapChoice } from './choice'
 import { titleCase } from './titleCase'
+import { buyName } from './buyName'
 
 /**
  * The step between a recipe and a list (#811, quieter since #821). Each line
@@ -227,7 +228,7 @@ export function AddRecipeSheet({
   const refine = async (targets: Row[]): Promise<Map<string, RefineOption>> => {
     const items = targets.map((r) => ({
       canonicalKey: r.ing.canonicalKey,
-      displayName: r.ing.displayName,
+      displayName: buyName(r.ing.displayName, r.ing.unit),
       unit: r.ing.unit,
       quantity: buyQuantity(r.ing, factorOf(r)) ?? undefined,
     }))
@@ -350,7 +351,7 @@ export function AddRecipeSheet({
               <div className={on ? 'rev-row on' : 'rev-row'}>
                 <button
                   className="rev-check"
-                  aria-label={on ? `Leave out ${r.ing.displayName}` : `Include ${r.ing.displayName}`}
+                  aria-label={`${on ? 'Leave out' : 'Include'} ${buyName(r.ing.displayName, r.ing.unit)}`}
                   onClick={() => patch(r.key, { pick: !on })}
                 >
                   {on && <Icon name="check" size={15} strokeWidth={3} />}
@@ -358,7 +359,7 @@ export function AddRecipeSheet({
                 <div className="rev-body">
                   <div className="rev-top">
                     <span className="rev-name">
-                      {titleCase(r.ing.displayName)}
+                      {titleCase(buyName(r.ing.displayName, r.ing.unit))}
                       <SwapPill line={r.ing} factor={factor} onSwitch={() => switchRow(r)} />
                     </span>
                     {r.inPantry && <span className="rev-tag">In Pantry</span>}

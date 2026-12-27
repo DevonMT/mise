@@ -108,7 +108,7 @@ test('the list gets the pick and never the other choice', () => {
   assert.equal(line.displayName, 'onion powder')
   assert.equal('or' in line, false)
   const back = recipeListLine(onion, 1, 1, null)
-  assert.equal(back.displayName, 'onion, finely chopped')
+  assert.equal(back.displayName, 'onion')
 })
 
 test('a share link carries both choices, and the pick stays the line', async () => {

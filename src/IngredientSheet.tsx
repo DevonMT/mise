@@ -141,14 +141,14 @@ export function IngredientSheet({
           const r = await addIngredientToList(ing, factor, target.id)
           return r.result === 'merged'
             ? `Merged with ${titleCase(r.item.displayName)} on ${target.name}`
-            : `Added ${titleCase(ing.displayName)} to ${target.name}`
+            : `Added ${titleCase(r.item.displayName)} to ${target.name}`
         })
       }
       onPantry={() =>
         run(async () => {
           const r = await addIngredientToPantry(ing)
           return r.result === 'added'
-            ? `Added ${titleCase(ing.displayName)} to your pantry`
+            ? `Added ${titleCase(r.item.displayName)} to your pantry`
             : r.result === 'restocked'
               ? `${titleCase(r.item.displayName)} is back in stock`
               : `${titleCase(r.item.displayName)} is already in your pantry`

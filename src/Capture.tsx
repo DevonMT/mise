@@ -21,6 +21,7 @@ import { Field } from './Field'
 import { useAiEnabled } from './edition'
 import { shareHashIn } from './share'
 import { titleCase } from './titleCase'
+import { buyName } from './buyName'
 
 /**
  * A pasted Mise share link goes to the import screen, not the parser. App's
@@ -224,7 +225,8 @@ export function CaptureSheet({
       const quantity = r.amountEstimated ? undefined : Number.isFinite(qty as number) ? qty : undefined
       await addItem({
         listId: target,
-        displayName: r.displayName,
+        // A recipe's prep stays in the recipe (#1565); a typed list keeps its words.
+        displayName: parsed?.sourceType === 'recipe' ? buyName(r.displayName, r.unit) : r.displayName,
         canonicalKey: r.canonicalKey,
         quantity,
         unit: r.amountEstimated ? undefined : (r.unit ?? undefined),
