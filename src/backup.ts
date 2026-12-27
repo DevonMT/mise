@@ -1,6 +1,6 @@
 import type Dexie from 'dexie'
 import { db, isLive, newUid, type List, type SyncKind } from './db'
-import { keepingStamps, serverDeletedAt, signedInAsBound, sync, syncEnabled, withoutSync } from './sync'
+import { keepingStamps, leftListUids, serverDeletedAt, signedInAsBound, sync, syncEnabled, withoutSync } from './sync'
 import { boundAccount } from './account'
 import { listsSharedWithMe } from './people'
 
@@ -39,7 +39,7 @@ export interface RestoreCounts {
   catalog: number
   lists: number
   /** Items in the file left out because their list is someone else's,
-   *  shared with you. */
+   *  shared with you now or before. */
   skipped: number
 }
 
@@ -95,7 +95,9 @@ export async function importAll(json: string): Promise<RestoreCounts> {
     // Just synced as the bound account, so /shares answers for it.
     const got = await listsSharedWithMe()
     if (!got) throw new Error('Restore needs to check which lists are shared with you. Check your connection and try again.')
-    theirs = got
+    // One you left, or that stopped being shared with you, is still theirs
+    // (#1561): put back, the next sync would only drop it again.
+    theirs = new Set([...got, ...leftListUids()])
   } else if (boundAccount() && (await signedInAsBound())) {
     // Sync off: /shares answers for whoever is signed in, so only when that
     // is the bound account; and never a refusal (an expired session, ended
@@ -264,7 +266,7 @@ export function restoredText(n: RestoreCounts): string {
     n.recipes && one(n.recipes, 'recipe'),
     n.lists && one(n.lists, 'list'),
   ].filter((p): p is string => !!p)
-  const left = n.skipped ? ` Left out ${one(n.skipped, 'item')} on lists someone else shares with you.` : ''
+  const left = n.skipped ? ` Left out ${one(n.skipped, 'item')} on lists that belong to someone else.` : ''
   if (!parts.length) return `${left ? 'Everything else' : 'Everything'} in that file is already here.${left}`
   const said = parts.length < 3 ? parts.join(' and ') : `${parts.slice(0, -1).join(', ')}, and ${parts.at(-1)}`
   return `Added back ${said}. Anything already here was left as it is.${left}`

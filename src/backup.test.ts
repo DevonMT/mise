@@ -33,6 +33,8 @@ const server = { records: new Map<string, Rec>(), tombs: new Map<string, Tomb>()
 const key = (x: { kind: string; uid: string }) => `${x.kind}|${x.uid}`
 /** /shares: list uids shared with this account by someone else; null = unreachable, 401 = signed out. */
 let theirLists: string[] | null | 401 = []
+/** What /state says stopped being shared with this account (#1561). */
+let left: string[] = []
 /** Who /health says is signed in. */
 let signedIn = 'acct-1'
 ;(globalThis as unknown as { fetch: unknown }).fetch = async (url: string, init?: RequestInit) => {
@@ -49,7 +51,7 @@ let signedIn = 'acct-1'
       if (r && t.deletedAt >= r.updatedAt) server.records.delete(k)
     }
     return new Response(JSON.stringify({
-      records: [...server.records.values()], tombstones: [...server.tombs.values()], variant: null, account: 'acct-1',
+      records: [...server.records.values()], tombstones: [...server.tombs.values()], variant: null, account: 'acct-1', left,
     }))
   }
   if (u.endsWith('/shares')) {
@@ -238,6 +240,25 @@ test('a restore leaves out lists someone else shares with you, and their items (
   assert.equal(await db.items.where('uid').equals('bo-chips').count(), 0)
 })
 
+test('with sync on, a restore leaves out a list you left, and its items (#1561)', async () => {
+  await reset()
+  store.set('mise.sync.account', 'acct-1')
+  store.set('mise.sync.enabled', '1')
+  theirLists = []
+  left = ['bo-party']
+  try {
+    const n = await importAll(file({
+      lists: [{ id: 4, uid: 'bo-party', name: 'Party', kind: 'grocery', createdAt: 1, updatedAt: 1 }],
+      items: [{ id: 1, uid: 'bo-chips', listId: 4, displayName: 'Chips', canonicalKey: 'chip', section: 'snacks', checked: false, backlog: false, createdAt: 1, updatedAt: 2 }],
+    }))
+    assert.equal(n.lists, 0)
+    assert.equal(n.skipped, 1)
+    assert.equal(await db.lists.where('uid').equals('bo-party').count(), 0)
+  } finally {
+    left = []
+  }
+})
+
 test('with sync on, a restore refuses when it can’t ask which lists are shared', async () => {
   await reset()
   store.set('mise.sync.account', 'acct-1')
@@ -272,7 +293,7 @@ test('the Settings line names what came back', () => {
   assert.equal(restoredText({ items: 0, recipes: 0, catalog: 2, lists: 0, skipped: 0 }), 'Everything in that file is already here.')
   assert.equal(restoredText({ items: 1, recipes: 0, catalog: 0, lists: 0, skipped: 0 }), 'Added back 1 item. Anything already here was left as it is.')
   assert.equal(restoredText({ items: 0, recipes: 0, catalog: 0, lists: 0, skipped: 2 }),
-    'Everything else in that file is already here. Left out 2 items on lists someone else shares with you.')
+    'Everything else in that file is already here. Left out 2 items on lists that belong to someone else.')
   assert.equal(restoredText({ items: 3, recipes: 2, catalog: 0, lists: 1, skipped: 0 }),
     'Added back 3 items, 2 recipes, and 1 list. Anything already here was left as it is.')
 })

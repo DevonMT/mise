@@ -160,6 +160,8 @@ export function shareStanding(
  * account. It checks /shares first, so it only ever leaves a list somebody
  * else owns; an `ok: false` from /unshare after that (the owner stopped
  * sharing in between) still forgets the copy. An unreachable platform keeps it.
+ * Your other devices drop it on their next sync: the platform names the lists
+ * that stopped being shared with you (dropLeftLists in sync.ts, #1561).
  * A sub-list of yours under it stays, as a list of its own (subListParent).
  */
 const OFFLINE = 'Mise couldn’t connect. Check your connection and try again.'

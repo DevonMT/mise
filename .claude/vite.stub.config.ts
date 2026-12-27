@@ -18,6 +18,8 @@ const shares = new Map<string, string>()
 const SAM_LIST = 'sam-groceries'
 const samRecords = new Map<string, Rec>()
 let samShares = true
+// Lists that stopped being shared with this account (#1561), as /state's `left`.
+const left = new Set<string>()
 {
   const at = Date.now()
   const put = (r: Rec) => samRecords.set(`${r.kind}|${r.uid}`, r)
@@ -34,6 +36,8 @@ const ROOT = '/stub/api/mise'
 function postState(body: { records?: Rec[]; tombstones?: Tomb[] }) {
   for (const r of body.records ?? []) {
     // While Sam shares it, a write to his list is filed under him, as the platform does.
+    // After he stops, or you leave, it is dropped (#1561).
+    if (!samShares && onSam(r)) continue
     const into = samShares && onSam(r) ? samRecords : records
     const cur = into.get(key(r))
     if (into === samRecords) {
@@ -52,7 +56,7 @@ function postState(body: { records?: Rec[]; tombstones?: Tomb[] }) {
     const sr = samShares ? samRecords.get(k) : undefined
     if (sr && t.deletedAt >= sr.updatedAt) samRecords.delete(k)
   }
-  return { records: [...records.values(), ...(samShares ? samRecords.values() : [])], tombstones: [...tombs.values()], variant: 'full', account: 'stub-user' }
+  return { records: [...records.values(), ...(samShares ? samRecords.values() : [])], tombstones: [...tombs.values()], variant: 'full', account: 'stub-user', left: [...left] }
 }
 
 const stubPlatform: Plugin = {
@@ -94,6 +98,7 @@ const stubPlatform: Plugin = {
           if (uid === SAM_LIST) {
             const had = samShares
             samShares = false
+            left.add(uid)
             return send({ ok: had })
           }
           return send({ ok: shares.delete(uid) })

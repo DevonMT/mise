@@ -301,6 +301,9 @@ export type State = {
   /** Who the platform answered for (#278). Absent from a platform older than
    *  that, which leaves this device unbound. */
   account?: string
+  /** Lists that stopped being shared with this account: it left, or the owner
+   *  ended it (#1561). Absent from a platform older than that. */
+  left?: string[]
 }
 
 /**
@@ -434,6 +437,9 @@ export async function applyRemote(
     // Before this merge can un-fold anything: a device updating from the build
     // that folded holds the marker but no record of it yet (#684).
     rememberFolded((await db.lists.toArray()) as List[])
+    const gone = await dropLeftLists(state)
+    removed += gone.removed
+    failed += gone.failed
     // Tombstones first, so a row that was deleted elsewhere does not briefly
     // reappear and then vanish.
     const tombByKind = new Map<Kind, Map<string, number>>()
@@ -628,6 +634,53 @@ export async function applyRemote(
   if (restored) touched()
 
   return { added, updated, removed, failed }
+}
+
+/** The lists the server's last answer said are no longer shared with you. */
+let lastLeft = new Set<string>()
+
+/** For a restore (backup.ts): a list you left is somebody else's, and /shares
+ *  has already forgotten it. As of this page's last good sync. */
+export function leftListUids(): ReadonlySet<string> {
+  return lastLeft
+}
+
+/**
+ * Forget the lists that stopped being shared with this account (#1561): left on
+ * another device, or ended by the owner. The platform has already refused this
+ * push's copy of them, so what is here goes nowhere, edits included.
+ *
+ * With no tombstones, like leaveList: the items are the owner's, and a delete
+ * would reach them if the list is ever shared here again. Only what the
+ * platform names, and never a list whose record it also sent (shared again, or
+ * one of your own): absence alone still deletes nothing. The items are read
+ * inside the write, so one moved onto another list while the push was out
+ * stays. Before the records are applied, so an item of yours that was moved
+ * onto the list offline comes back where the account has it.
+ */
+async function dropLeftLists(state: State): Promise<{ removed: number; failed: number }> {
+  const out = { removed: 0, failed: 0 }
+  const sent = new Set(state.records.filter((r) => r.kind === 'list').map((r) => r.uid))
+  lastLeft = new Set(
+    (Array.isArray(state.left) ? state.left : [])
+      .filter((uid) => typeof uid === 'string' && uid && !isSingleton(uid) && !sent.has(uid)),
+  )
+  for (const uid of lastLeft) {
+    try {
+      await remoteWrite([db.lists, db.items], async () => {
+        const list = await db.lists.where('uid').equals(uid).first()
+        if (list?.id == null) return
+        const ids = (await db.items.where('listId').equals(list.id).primaryKeys()) as number[]
+        await db.items.bulkDelete(ids)
+        await db.lists.delete(list.id)
+        out.removed += ids.length + 1
+      })
+    } catch (err) {
+      out.failed++
+      console.warn(`sync: list ${uid} is no longer shared with you but was not removed`, err)
+    }
+  }
+  return out
 }
 
 /** The deletes the server's last answer carried, `kind|uid` -> deletedAt. */
