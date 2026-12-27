@@ -36,6 +36,13 @@ export function conciseName(label: string, unit?: string): string {
   return stripped.trim() || full
 }
 
+/** The count the catalog keeps for the next add. A count worked out from this
+ *  line's amount belongs to this line: "2 cans" for a recipe's 20 oz must not
+ *  come back when the same thing is added later with no amount. */
+export function catalogCount(quantity: number | undefined, count: number): number {
+  return quantity != null ? 1 : count
+}
+
 /**
  * An option's product and its brand, apart (#1563). "Hatch green chile
  * enchilada sauce" alone doesn't say whether Hatch is a maker or a kind of
@@ -169,6 +176,7 @@ export function RefineSheet({ listId, onClose }: { listId: number; onClose: () =
         section,
         price: opt.price,
         ...buy,
+        buyCount: catalogCount(item.quantity, count),
       })
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))

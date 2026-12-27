@@ -125,3 +125,9 @@ test('an option shows its brand apart from the product (#1563)', async () => {
   // A server from before the field sends none.
   assert.equal(splitBrand('Heinz ketchup, 20 oz', undefined).brand, null)
 })
+
+test("a recipe's count stays on its line, not in the catalog (#1562)", async () => {
+  const { catalogCount } = await import('./RefineView')
+  assert.equal(catalogCount(20, 2), 1)
+  assert.equal(catalogCount(undefined, 2), 2)
+})
