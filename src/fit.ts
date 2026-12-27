@@ -223,7 +223,9 @@ function measure(need: NeedLine, opt: SizeOption): { m: Measured; needUnit: Unit
 /** Less left over wins. A tie goes to the lowest total (#1564), then to fewer
  *  packages, then the smaller one (buy.ts's rule, which has no prices). */
 function tighter(a: Measured, b: Measured): boolean {
-  if (Math.abs(a.over - b.over) > 1e-9) return a.over < b.over
+  // As the row prints it: two that both read "+3 cups over" are a tie.
+  const [x, y] = [Math.round(a.over * 100), Math.round(b.over * 100)]
+  if (x !== y) return x < y
   if (a.cost !== b.cost) return a.cost < b.cost
   return a.packs !== b.packs ? a.packs < b.packs : a.sizeBase < b.sizeBase
 }

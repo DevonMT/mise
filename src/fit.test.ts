@@ -193,6 +193,8 @@ test('equal fits go to the lowest total (#1564)', () => {
   const sauce = { quantity: 20, unit: 'oz' }
   assert.equal(bestOf(sauce, [p(sz(10, 'oz', 'can'), 1.5), p(sz(20, 'oz', 'can'), 2.5)]), 1)
   assert.equal(bestOf(sauce, [p(sz(20, 'oz', 'can'), 3.5), p(sz(10, 'oz', 'can'), 1.5)]), 1)
+  // A tie is what the row shows: 946 ml and 32 fl oz both read "+3 cups over".
+  assert.equal(bestOf({ quantity: 1, unit: 'cup' }, [p(sz(946, 'ml'), 5), p(sz(32, 'fl oz'), 1)]), 1)
   // Less left over still beats cheaper.
   assert.equal(bestOf(sauce, [p(sz(15, 'oz', 'can'), 0.5), p(sz(10, 'oz', 'can'), 1.5)]), 1)
   // Same total: fewer packages. No price: a priced one wins, and none at all is the old rule.
