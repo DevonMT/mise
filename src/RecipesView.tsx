@@ -7,9 +7,7 @@ import { formatBuy } from './list'
 import { AmountTap } from './AmountTap'
 import { AddRecipeSheet } from './AddRecipeSheet'
 import { defaultGroceryListId } from './lists'
-import { recipePageUrl, shareRecipePayload } from './share'
-import { recipeText, smsHref } from './recipeText'
-import { Sheet } from './Sheet'
+import { ShareSheet } from './ShareSheet'
 import { useBackLayer } from './back'
 import { Icon } from './Icon'
 import { useAiEnabled } from './edition'
@@ -234,40 +232,6 @@ function RecipeDetail({
   const [picked, setPicked] = useState<number | null>(null)
   useBackLayer(sharing, () => setSharing(false))
   useBackLayer(picked !== null, () => setPicked(null))
-  const link = () => recipePageUrl(shareRecipePayload(recipe))
-
-  // Texting goes straight to Messages with the body filled in and nobody
-  // picked yet — faster than the OS share sheet, which is still here for
-  // everything else.
-  const textRecipe = () => {
-    setSharing(false)
-    location.href = smsHref(recipeText(view, factor))
-  }
-  const textLink = async () => {
-    const url = await link()
-    setSharing(false)
-    location.href = smsHref(`${recipe.title}
-${url}`)
-  }
-  const shareElsewhere = async () => {
-    const url = await link()
-    setSharing(false)
-    try {
-      await navigator.share({ title: recipe.title, text: recipe.title, url })
-    } catch {
-      /* Dismissed the sheet. Not an error. */
-    }
-  }
-  const copy = async (what: 'text' | 'link') => {
-    const value = what === 'text' ? recipeText(view, factor) : await link()
-    setSharing(false)
-    try {
-      await navigator.clipboard.writeText(value)
-      onToast(what === 'text' ? 'Copied the recipe.' : 'Copied the link.')
-    } catch {
-      onToast('Couldn’t copy that. Try again.')
-    }
-  }
 
   // Delete with Undo, like everything else in Mise (#1034), not the browser's
   // confirm(). Undo puts the same row back (same uid), stamped now, so it wins
@@ -553,38 +517,17 @@ ${url}`)
       )}
 
       {sharing && (
-        <Sheet className="menu" label="Share recipe" onClose={() => setSharing(false)}>
-          <button className="menu-item" onClick={textRecipe}>
-            <Icon name="message" size={20} />
-            <span className="menu-item-body">
-              Text the Recipe
-              <span className="menu-item-sub">
-                Ingredients and steps{base ? `, for ${n} servings` : factor !== 1 ? `, ×${n}` : ''}
-              </span>
-            </span>
-          </button>
-          <button className="menu-item" onClick={() => void textLink()}>
-            <Icon name="link" size={20} />
-            <span className="menu-item-body">
-              Text a Link
-              <span className="menu-item-sub">Anyone can open it without Mise</span>
-            </span>
-          </button>
-          {typeof navigator.share === 'function' && (
-            <button className="menu-item" onClick={() => void shareElsewhere()}>
-              <Icon name="share" size={20} />
-              Share the Link Another Way
-            </button>
-          )}
-          <button className="menu-item" onClick={() => void copy('text')}>
-            <Icon name="copy" size={20} />
-            Copy the Recipe
-          </button>
-          <button className="menu-item" onClick={() => void copy('link')}>
-            <Icon name="clipboard" size={20} />
-            Copy the Link
-          </button>
-        </Sheet>
+        <ShareSheet
+          what={{
+            t: 'recipe',
+            recipe,
+            view,
+            factor,
+            scale: base ? `For ${n} ${n === 1 ? 'serving' : 'servings'}` : factor !== 1 ? `×${n}` : '',
+          }}
+          onClose={() => setSharing(false)}
+          onToast={onToast}
+        />
       )}
     </>
   )

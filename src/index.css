@@ -3353,15 +3353,51 @@
    shopping list expecting it to update and finds out on the way home. */
 /* On the body, not the .sheet: .sheet is the flex column that lets the body
    scroll, and a grid there silently breaks that (#715). */
-.people-sheet .sheet-body { display: grid; gap: 10px; align-content: start; }
+.share-sheet .sheet-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); align-content: start; }
+.share-part { min-width: 0; }
+.share-friends { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+.share-friends:focus { outline: none; }
+.share-friends .hint { margin: 0 2px; font-size: 0.9rem; line-height: 1.4; color: var(--muted); }
+.share-failed { display: grid; gap: var(--space-2); justify-items: start; }
 .person {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 9px;
   padding: 9px 2px;
   border-bottom: 1px solid var(--line);
 }
-.person-name { flex: 1 1 auto; min-width: 0; font-weight: 600; font-size: 14px; }
+/* The small buttons of a friend's row and of something sent to you. */
+.mini {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--tap);
+  padding: 0 14px;
+  border: 1.5px solid var(--accent);
+  border-radius: 12px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 0.9rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.mini.ghost {
+  border-color: var(--line);
+  background: var(--surface);
+  color: var(--ink);
+}
+.mini:disabled { opacity: 0.45; }
+/* Two buttons don't fit beside a name on a phone: they drop under it, in line
+   with the name (34px avatar and the 9px gap). */
+.person-acts { flex: 0 0 auto; display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.person-acts:has(> :nth-child(2)) { margin-left: 43px; }
+@media (min-width: 480px) {
+  .person { flex-wrap: nowrap; }
+  .person-acts:has(> :nth-child(2)) { margin-left: 0; }
+}
+.person-name { flex: 1 1 8rem; min-width: 0; overflow-wrap: anywhere; font-weight: 600; font-size: 14px; }
 /* An avatar is a hexagon badge or a photograph clipped to the same hexagon —
    never a circle, which would cut the points off. Kept byte-identical to
    AVATAR_CSS in the platform; see the note there. */

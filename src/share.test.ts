@@ -90,3 +90,40 @@ test('the texted recipe names the pack and scales its count', () => {
   assert.match(text, /• 2 cans Wolf Brand Chili \(2 × 15 oz can\)/)
   assert.match(text, /• 2 tsp Ground cumin$/m)
 })
+
+/** Run `f` with this navigator, and put the real one back. */
+async function withNavigator(nav: object, f: () => Promise<void>) {
+  const was = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: nav })
+  try {
+    await f()
+  } finally {
+    if (was) Object.defineProperty(globalThis, 'navigator', was)
+    else delete (globalThis as { navigator?: unknown }).navigator
+  }
+}
+
+test('Send a Link: the share sheet when there is one, else the clipboard (#1046)', async () => {
+  const { shareLink } = await import('./share')
+  const got: unknown[] = []
+  const clipboard = { writeText: async (t: string) => void got.push(t) }
+  await withNavigator({ clipboard, share: async (d: unknown) => void got.push(d) }, async () => {
+    assert.equal(await shareLink('u', 'Chili', 'Chili'), 'shared')
+    assert.equal(await shareLink('u', 'Groceries'), 'shared')
+  })
+  assert.deepEqual(got, [{ title: 'Chili', url: 'u', text: 'Chili' }, { title: 'Groceries', url: 'u' }])
+
+  got.length = 0
+  await withNavigator({ clipboard }, async () => assert.equal(await shareLink('u', 'Chili'), 'copied'))
+  assert.deepEqual(got, ['u'])
+
+  // Backed out of the share sheet: nothing is copied behind their back.
+  got.length = 0
+  await withNavigator(
+    { clipboard, share: async () => { throw new DOMException('no', 'AbortError') } },
+    async () => assert.equal(await shareLink('u', 'Chili'), 'shared'),
+  )
+  assert.deepEqual(got, [])
+
+  await withNavigator({}, async () => assert.equal(await shareLink('u', 'Chili'), 'failed'))
+})

@@ -61,9 +61,10 @@ async function post<T>(path: string, body: unknown): Promise<T | null> {
 }
 
 /** Null when the platform could not be asked (offline, signed out, down), so
- *  the share sheet can tell that from having no connections (#617). */
+ *  the share sheet can tell that from having no connections (#617). Bounded, so
+ *  a stalled signal ends in the sheet's Try Again and not in a wait (#1046). */
 export async function friends(): Promise<Person[] | null> {
-  const d = await get<{ friends: Person[] }>(`${ENDPOINT}/friends`)
+  const d = await get<{ friends: Person[] }>(`${ENDPOINT}/friends`, 10_000)
   return d ? (d.friends ?? []) : null
 }
 

@@ -5,6 +5,9 @@
 // and POST /lists/:uid/share and /unshare. One account, one friend ("Sam"),
 // who shares one list with it (Sam’s Party). Its state is
 // gone when the server stops; GET /stub/api/mise/_dump shows it.
+// POST /_friends {"mode":"down"|"none"|"many"|"one"} sets what /friends answers
+// (#1046), {"send":false} makes /send fail; /send files a handoff that /inbox
+// then offers back to this same account.
 import { defineConfig, mergeConfig, type Plugin } from 'vite'
 import base from '../vite.config'
 
@@ -30,6 +33,11 @@ const left = new Set<string>()
 }
 const onSam = (r: { kind: string; uid: string; body?: Record<string, unknown> }) =>
   (r.kind === 'list' && r.uid === SAM_LIST) || (r.kind === 'item' && r.body?.listUid === SAM_LIST)
+let friendsMode = 'one'
+let sendWorks = true
+const sent: Array<{ id: string; label: string; payload: unknown }> = []
+const SAM = { id: 'sam', name: 'Sam', email: 'sam@example.com' }
+const MANY = [SAM, { id: 'pri', name: 'Priyanka Venkataraman-Oduya', email: 'pri@example.com' }, { id: 'lee', name: null, email: 'lee.longaddress@example.com' }]
 const key = (x: { kind: string; uid: string }) => `${x.kind}|${x.uid}`
 const ROOT = '/stub/api/mise'
 
@@ -80,8 +88,26 @@ const stubPlatform: Plugin = {
         const body = raw ? (JSON.parse(raw) as Record<string, unknown>) : {}
         if (path === '/state') return send(postState(body))
         if (path === '/health') return send({ variant: 'full', account: 'stub-user' })
-        if (path === '/friends') return send({ friends: [{ id: 'sam', name: 'Sam', email: 'sam@example.com' }] })
-        if (path === '/inbox') return send({ waiting: [] })
+        if (path === '/_friends') {
+          if (typeof body.mode === 'string') friendsMode = body.mode
+          if (typeof body.send === 'boolean') sendWorks = body.send
+          return send({ friendsMode, sendWorks })
+        }
+        if (path === '/friends') {
+          if (friendsMode === 'down') return send({}, 401)
+          return send({ friends: friendsMode === 'none' ? [] : friendsMode === 'many' ? MANY : [SAM] })
+        }
+        if (path === '/send') {
+          if (!sendWorks) return send({}, 500)
+          sent.push({ id: `h${sent.length + 1}`, label: String(body.label), payload: body.payload })
+          return send({ ok: true })
+        }
+        if (path === '/inbox') return send({ waiting: sent.map((h) => ({ id: h.id, from_id: 'sam', label: h.label, name: 'Sam', email: SAM.email })) })
+        const h = /^\/inbox\/([^/]+)\/(claim|dismiss)$/.exec(path)
+        if (h) {
+          const i = sent.findIndex((x) => x.id === h[1])
+          return i < 0 ? send({}, 404) : send({ ok: true, payload: sent.splice(i, 1)[0].payload })
+        }
         if (path === '/_dump') {
           return send({ records: [...records.values()], tombstones: [...tombs.values()], shares: [...shares],
                         sam: { sharing: samShares, records: [...samRecords.values()] } })
