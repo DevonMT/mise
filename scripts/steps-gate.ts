@@ -105,6 +105,15 @@ Salt the wings and put them in the air fryer basket. Air fry at 390°F. Flip at 
     never: [/preheat/i],
   },
   {
+    name: 'range no unit',
+    text: `Oven Bacon
+
+1 lb bacon
+
+Lay the bacon on a sheet pan. Bake at 400°F. Flip at 6 to 7 minutes. Check at 10 minutes. Done by 13.`,
+    must: [/at 6 to 7 minutes/i, /at 10 minutes[^\n]*by 13/i],
+  },
+  {
     name: 'range last',
     text: `Air Fryer Bacon
 
