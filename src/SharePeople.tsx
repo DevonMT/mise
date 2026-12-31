@@ -57,14 +57,19 @@ export function SharePeople({
   const [trying, setTrying] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
   // Said in the sheet: a toast sits under an open sheet, where nobody sees it.
+  // Closed while a request ran, there is no sheet to say it in: then a toast.
   const [problem, setProblem] = useState('')
+  const open = useRef(false)
+  const fail = (msg: string) => (open.current ? setProblem(msg) : onToast(msg))
   const section = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     let live = true
+    open.current = true
     void people.friends().then((f) => live && setFriends(f ?? 'failed'))
     return () => {
       live = false
+      open.current = false
     }
   }, [])
 
@@ -86,7 +91,7 @@ export function SharePeople({
     const ok = await people.sendTo(p.id, name, await payload())
     setBusy(null)
     if (!ok) {
-      setProblem('Couldn’t send that. Try again.')
+      fail('Couldn’t send that. Try again.')
       return
     }
     onToast(`Sent “${what.t === 'recipe' ? what.shown : name}” to ${p.name || p.email}`)
@@ -105,7 +110,7 @@ export function SharePeople({
       const moved = m.ok ? m : m.moved
       if (moved) onMoved?.(moved.listId, moved.uid)
       if (!m.ok) {
-        setProblem(m.message)
+        fail(m.message)
         return
       }
       const who = p.name || p.email
@@ -121,14 +126,14 @@ export function SharePeople({
       const s = await sync()
       if (!s.ok) {
         setBusy(null)
-        setProblem(s.message)
+        fail(s.message)
         return
       }
     }
     const r = await people.subscribe(listUid, p.id)
     setBusy(null)
     if (!('ok' in r)) {
-      setProblem(r.error ?? 'Couldn’t share that list. Try again.')
+      fail(r.error ?? 'Couldn’t share that list. Try again.')
       return
     }
     onToast(`${p.name || p.email} is on “${name}” now`)

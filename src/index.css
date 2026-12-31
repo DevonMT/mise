@@ -3420,7 +3420,7 @@
   padding: 9px 11px;
   font-size: 13px;
 }
-.handoff .grow { flex: 1 1 auto; min-width: 0; }
+.handoff .grow { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .list-shared { color: var(--accent-deep); }
 
 /* ---- Display face (see the note on Fredoka near the top) ---------------- */
