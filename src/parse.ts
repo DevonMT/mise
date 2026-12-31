@@ -73,6 +73,8 @@ export interface ParseResult {
   /** The server says it asked the model for estimates (#774). Absent from a
    *  server that predates them, which ignores the request. */
   estimates?: boolean
+  /** The link this was read from, set here and never by the server (#1122). */
+  source?: string
 }
 
 /** Read a picked/captured file into a data URL for the parse endpoint. */
@@ -183,7 +185,7 @@ export async function parseCapture(input: {
   const result = await postJson<ParseResult>('/api/parse', { ...input, estimates: true }, 'Reading that')
   // A size Mise has learned (#814) beats the estimate the model just made, as the table does.
   await refreshLearnedSizes().catch(() => {})
-  return standardizeResult(result)
+  return { ...standardizeResult(result), source: input.type === 'url' ? input.content : undefined }
 }
 
 /**

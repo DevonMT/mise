@@ -1,5 +1,6 @@
 import { canonicalize, db, type Item, type ListKind, type Recipe, type RecipeChoice, type RecipeIngredient, type RecipeMethod, type Section } from './db'
 import { methodsOf, methodsText } from './methods'
+import { sourceLink } from './sourceLink'
 
 /**
  * Sharing without a server.
@@ -51,6 +52,8 @@ export type SharePayload =
        * `instructions`, which here is every method as text (methodsText).
        */
       methods?: SharedMethod[]
+      /** The page it came from (#1122): http(s) only, checked again by every reader. */
+      source?: string
     }
 
 export interface SharedMethod {
@@ -219,6 +222,7 @@ export function shareRecipePayload(recipe: Recipe): SharePayload {
   // With methods, the text an old reader shows is built now, from the methods
   // as they are: the stored copy can lag a line edit (#1029).
   const instructions = methods.length >= 2 ? methodsText(methods) : recipe.instructions
+  const from = sourceLink(recipe.source)
   return {
     t: 'recipe',
     v: 1,
@@ -228,6 +232,7 @@ export function shareRecipePayload(recipe: Recipe): SharePayload {
     ...(instructions ? { instructions } : {}),
     ...(recipe.tips && recipe.tips.length ? { tips: recipe.tips } : {}),
     ...(methods.length >= 2 ? { methods: methods.map(toSharedMethod) } : {}),
+    ...(from ? { source: from.url } : {}),
   }
 }
 

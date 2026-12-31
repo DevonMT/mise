@@ -25,6 +25,7 @@ h2 {
   color: var(--muted); margin: 28px 0 8px;
 }
 .muted { color: var(--muted); margin: 0; }
+#from a { display: inline-flex; align-items: center; min-height: 44px; color: inherit; overflow-wrap: anywhere; }
 ul, ol {
   margin: 0; padding: 4px 16px; background: var(--surface);
   border: 1px solid var(--line); border-radius: 14px;

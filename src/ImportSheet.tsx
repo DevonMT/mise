@@ -13,6 +13,7 @@ import { Field } from './Field'
 import { recipeAmount } from './buy'
 import { freeTitle, recipeFromLink, sameTitleRecipe, saveRecipe, type SameTitleChoice } from './recipes'
 import { SameTitleAsk, type SameTitleQuestion } from './SameTitleAsk'
+import { SourceLine } from './SourceLine'
 import { itemName, titleCase } from './titleCase'
 
 /** A shared line as addItem takes it, pack and brand included. */
@@ -168,6 +169,7 @@ export function ImportSheet({
           <Icon name="book" size={15} /> Shared Recipe
         </div>
         <h3 className="sheet-title">{titleCase(payload.title)}</h3>
+        <SourceLine source={payload.source} />
         <p className="review-hint">
           {payload.servings ? `Serves ${payload.servings} · ` : ''}
           {countOf(shared.length + (linkMethods?.reduce((n, m) => n + m.ingredients.length, 0) ?? 0), 'ingredient')}

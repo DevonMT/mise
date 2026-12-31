@@ -11,6 +11,7 @@ import { keepingStamps } from './sync'
 import { parsedChoice } from './choice'
 import { aisleFiler } from './catalog'
 import { buyName } from './buyName'
+import { sourceLink } from './sourceLink'
 
 const KNOWN_UNITS = new Set([
   'cup', 'cups', 'tbsp', 'tsp', 'oz', 'lb', 'lbs', 'g', 'kg', 'ml', 'l',
@@ -148,7 +149,8 @@ export interface SavedRecipe {
   id: number
   title: string
   /** added: a new row; replaced: the chosen row, rewritten whole; same: an
-   *  unchanged copy was already saved, so nothing was written. */
+   *  unchanged copy was already saved, so nothing was written but a link it
+   *  lacked (#1122). */
   how: 'added' | 'replaced' | 'same'
 }
 
@@ -156,28 +158,37 @@ export interface SavedRecipe {
  * Save a recipe from a link or a parse (#1115). Replace only when the cook
  * chose it, and only the recipe they were asked about; it keeps that row's
  * uid, so sync sends it as an edit stamped past the server's copy. Otherwise a
- * same-title recipe is never touched: an unchanged copy writes nothing, and a
+ * same-title recipe is never touched: an unchanged copy writes nothing (but the
+ * link it was read from, when the saved one has none, #1122), and a
  * changed one is added beside it under a free "(n)" title, as a new row with
  * its own uid. Checked again inside the write, so a sync landing between the
  * question and the tap can't turn Keep Both into an overwrite.
  */
 export async function saveRecipe(recipe: Omit<Recipe, 'id'>, choice?: SameTitleChoice): Promise<SavedRecipe> {
   // A fresh row: never another recipe's sync identity or stamp.
-  const { uid: _uid, updatedAt: _stamp, ...body } = recipe as Recipe
+  const { uid: _uid, updatedAt: _stamp, ...rest } = recipe as Recipe
+  const body = { ...rest, source: sourceLink(rest.source)?.url }
   return db.transaction('rw', db.recipes, async () => {
-    if (choice && choice !== 'keep-both' && (await db.recipes.get(choice.replace))) {
+    const mine = choice && choice !== 'keep-both' ? await db.recipes.get(choice.replace) : undefined
+    if (mine) {
       // Whole: an old field the new recipe lacks goes too, methods included.
-      await db.recipes.update(choice.replace, {
+      await db.recipes.update(mine.id!, {
         instructions: undefined,
         tips: undefined,
-        source: undefined,
         methods: undefined,
         ...body,
+        // The link is where the dish came from, so a photo or a paste that has
+        // none doesn't take it away (#1122).
+        source: body.source ?? sourceLink(mine.source)?.url,
       })
-      return { id: choice.replace, title: body.title, how: 'replaced' as const }
+      return { id: mine.id!, title: body.title, how: 'replaced' as const }
     }
     const same = await sameTitleRecipe(body)
-    if (same?.unchanged) return { id: same.id, title: same.title, how: 'same' as const }
+    if (same?.unchanged) {
+      const saved = await db.recipes.get(same.id)
+      if (body.source && !sourceLink(saved?.source)) await db.recipes.update(same.id, { source: body.source })
+      return { id: same.id, title: same.title, how: 'same' as const }
+    }
     const title = same ? await freeTitle(body.title) : body.title
     const id = await db.recipes.add({ ...body, title } as Recipe)
     return { id, title, how: 'added' as const }
@@ -213,7 +224,7 @@ export function recipeFromParse(result: ParseResult): Omit<Recipe, 'id'> | null 
     })),
     instructions: result.instructions ?? undefined,
     tips: tips.length ? tips : undefined,
-    source: undefined,
+    source: sourceLink(result.source)?.url,
     createdAt: Date.now(),
     // A parse is one method. Replacing a recipe that had methods drops them:
     // update() deletes this undefined key (#1029), and the cook chose Replace.
@@ -242,6 +253,7 @@ export function recipeFromLink(
           tips: sharedTips(payload.tips),
           methods: undefined,
         }),
+    source: sourceLink(payload.source)?.url,
     createdAt: Date.now(),
   }
 }

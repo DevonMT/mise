@@ -102,6 +102,28 @@ addEventListener('hashchange', () => location.reload())
   $('title').textContent = title
   if (recipe.servings) $('serves').textContent = 'Serves ' + kitchen(Number(recipe.servings))
 
+  // The page it came from (#1122), somebody else's text: only an http(s)
+  // address becomes a link. Same rules as src/sourceLink.ts, which tests this copy.
+  const sourceOf = (raw) => {
+    if (typeof raw !== 'string' || raw.length > 2048) return null
+    let u
+    try {
+      u = new URL(raw.trim())
+    } catch {
+      return null
+    }
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null
+    u.username = ''
+    u.password = ''
+    return { url: u.href, site: u.host.replace(/^www\./, '') }
+  }
+  const from = sourceOf(recipe.source)
+  if (from) {
+    $('from-link').href = from.url
+    $('from-link').textContent = 'From ' + from.site
+    $('from').hidden = false
+  }
+
   const required = recipe.ingredients.filter((i) => !i.x)
   const optional = recipe.ingredients.filter((i) => i.x)
   fill('ingredients', required)

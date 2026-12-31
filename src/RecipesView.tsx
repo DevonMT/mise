@@ -21,6 +21,7 @@ import { MatchNames } from './MatchNamesSheet'
 import { whenInStep } from './sync'
 import { allLines, methodsOf, recipeView, rememberMethod, rememberedMethod } from './methods'
 import { otherChoice } from './choice'
+import { SourceLine } from './SourceLine'
 import { SwapPill } from './SwapPill'
 import { switchChoiceIn } from './swapSave'
 import { titleCase } from './titleCase'
@@ -343,6 +344,8 @@ ${url}`)
           </button>
         </div>,
       )}
+
+      <SourceLine source={recipe.source} />
 
       {methods.length >= 2 && view.method && (
         <div className="method-pick">

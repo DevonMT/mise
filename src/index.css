@@ -1510,6 +1510,19 @@
   align-items: center;
   justify-content: center;
 }
+/* "From seriouseats.com" under a recipe's title (#1122). The link keeps a full
+   tap target; the negative margins take back the room it adds. */
+.source-line {
+  margin: -8px 2px 2px;
+  font-size: 0.9rem;
+}
+.source-line a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
 .scaler {
   display: flex;
   align-items: center;

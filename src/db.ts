@@ -293,6 +293,7 @@ export interface Recipe {
   instructions?: string
   /** Serving suggestions / variations the recipe offers (not shopping items). */
   tips?: string[]
+  /** The page it was read from. Outside input: show or share it only through `sourceLink` (#1122). */
   source?: string
   createdAt: number
   /**
