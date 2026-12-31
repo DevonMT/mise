@@ -105,6 +105,50 @@ Salt the wings and put them in the air fryer basket. Air fry at 390°F. Flip at 
     never: [/preheat/i],
   },
   {
+    name: 'range last',
+    text: `Air Fryer Bacon
+
+1 lb bacon
+
+Lay the bacon in the basket and air fry at 400°F. Flip at 6 minutes. Done by 12 to 14 minutes.`,
+    must: [/at 6 minutes/i, /by 12 to 14 minutes/i],
+  },
+  {
+    name: 'total and mark',
+    text: `Baked Ziti
+
+1 lb ziti
+1 jar marinara
+2 cups mozzarella
+
+Mix the cooked ziti and marinara in a baking dish. Bake at 350°F for 45 minutes, sprinkling the cheese on at 35 minutes.`,
+    must: [/35 minutes/i, /10 (more )?minutes/i],
+    never: [/45 minutes/i],
+    worked: [10],
+  },
+  {
+    name: 'degrees no unit',
+    text: `Roast Potatoes
+
+1 kg potatoes
+3 tbsp oil
+
+Toss the potatoes in the oil. Roast at 180 degrees for 50 minutes until crisp.`,
+    must: [/^1\. [^\n]*heat[^\n]*180/i, /crisp[^\n]*50 minutes/i],
+    never: [/°|180 ?[FC]\b|fahrenheit|celsius/i],
+  },
+  {
+    name: 'conditional time',
+    text: `Air Fryer Wings
+
+2 lb chicken wings
+
+Air fry the wings at 390°F for 20 minutes. If using frozen wings, add 8 minutes. Serve hot. Tip: ranch is great on the side.`,
+    must: [/frozen[^\n]*8 minutes|8 minutes[^\n]*frozen/i],
+    never: [/ranch/i],
+    tips: [/ranch/i],
+  },
+  {
     name: 'lengths stay',
     text: `Pan Pork Chops
 
@@ -129,7 +173,7 @@ const SPLIT: SplitCase[] = [
     name: 'split bacon',
     title: 'Air Fryer Bacon',
     steps: ['Lay the bacon in the basket and air fry at 400°F, flip at 6 minutes, then start checking at 10 minutes; done by 13.'],
-    must: [/at 6 minutes/i, /at 10 minutes/i, /by 13/i],
+    must: [/at 6 minutes/i, /at 10 minutes[^\n]*by 13/i],
   },
   {
     name: 'split casserole',

@@ -234,6 +234,10 @@ test('the step rules add no fact, and the subtraction is the one exception to co
   // The split never does it: the phone refuses a cut whose numbers changed.
   assert.match(SPLIT_SYSTEM, /never work out the minutes between two points/)
   assert.match(SPLIT_SYSTEM, /Never convert, round, add or drop one/)
+  // One clock is all lengths or all marks; a unit is never guessed; a time for some cooks is not an aside.
+  assert.match(SYSTEM_PROMPT, /lengths and marks never mix on one clock/)
+  assert.match(SYSTEM_PROMPT, /"180 degrees" stays "180 degrees", never °F or °C/)
+  assert.match(SYSTEM_PROMPT, /So does anything that changes a time, temperature or amount for some cooks/)
 })
 
 test('a parse answer that follows the rules reaches Cook Mode as one timer per stage (#1056)', () => {
