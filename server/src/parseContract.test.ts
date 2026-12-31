@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { findDurations } from '../../src/cookTimer.js'
+import { planChanges, splitSteps } from '../../src/stepSplit.js'
 import { authorize } from './guard.js'
 import { PARSE_SCHEMA, REFINE_SCHEMA, SYSTEM_PROMPT, parseReply, parseSystem, alignRefine, refineLines, refineSystem, standardizePrompt, standardizeReply, standardizeRequest, SPLIT_MAX_STEPS, SPLIT_MAX_STEP_CHARS, SPLIT_SCHEMA, SPLIT_SYSTEM, splitPrompt, splitReply, splitRequest } from './parseContract.js'
 
@@ -213,4 +215,64 @@ test('refine names the brand apart, and says what a two-way name means (#1563)',
   assert.deepEqual(opt.properties.brand.type, ['string', 'null'])
   assert.match(refineSystem('x'), /both a brand and a place or variety/)
   assert.match(refineSystem('x'), /Never guess one/)
+})
+
+/* ---------- Step writing (#1056) ---------- */
+
+const minutes = (steps: string[]) => steps.flatMap((s) => findDurations(s)).map((d) => ({ min: d.ms / 60_000, mark: d.mark === true }))
+
+test('both step prompts carry the five step-writing rules (#1056)', () => {
+  for (const rule of ['LENGTHS, NOT A RUNNING CLOCK', 'PREHEAT FIRST', 'CUE BEFORE TIME', 'PAN SIZE', 'NO ASIDES']) assert.ok(SYSTEM_PROMPT.includes(`- ${rule}.`), rule)
+  for (const rule of ['Lengths and clock times', 'Preheat', 'Cue and time', 'Pan size', 'Asides']) assert.ok(SPLIT_SYSTEM.includes(`\n- ${rule}: `), rule)
+})
+
+test('the step rules add no fact, and the subtraction is the one exception to copying numbers (#1056)', () => {
+  assert.match(SYSTEM_PROMPT, /Preserve every concrete detail exactly/)
+  assert.match(SYSTEM_PROMPT, /a temperature, time, pan size or doneness cue the source does not state stays unsaid/)
+  assert.match(SYSTEM_PROMPT, /This subtraction is the ONE exception to copying numbers exactly, and it uses only marks the source states/)
+  assert.match(SPLIT_SYSTEM, /a part never gains a temperature, time, pan size or doneness cue/)
+  // The split never does it: the phone refuses a cut whose numbers changed.
+  assert.match(SPLIT_SYSTEM, /never work out the minutes between two points/)
+  assert.match(SPLIT_SYSTEM, /Never convert, round, add or drop one/)
+})
+
+test('a parse answer that follows the rules reaches Cook Mode as one timer per stage (#1056)', () => {
+  // Stubbed model answer for "Air fry at 400°F. Flip at 6 minutes, check at 10, done by 13."
+  const stub = {
+    sourceType: 'recipe',
+    instructions: '1. Lay the bacon in the air fryer basket.\n2. Air fry at 400°F for 6 minutes.\n3. Flip.\n4. Cook 4 minutes more, then check.\n5. Cook until crisp, up to 3 minutes more.',
+    tips: ['Save the drippings for cornbread.'],
+    items: [],
+  }
+  const reply = parseReply(stub, true) as typeof stub
+  assert.equal(reply.instructions, stub.instructions, 'the server passes the steps on as written')
+  assert.deepEqual(reply.tips, stub.tips)
+  const got = minutes(splitSteps(reply.instructions))
+  assert.deepEqual(got, [{ min: 6, mark: false }, { min: 4, mark: false }, { min: 3, mark: false }])
+  assert.equal(got.reduce((n, d) => n + d.min, 0), 13, 'the lengths add up to the last mark')
+})
+
+test('a split answer that follows the rules is accepted by the phone, and a reworded one is refused (#1056)', () => {
+  const steps = [
+    'Lay the bacon in the basket and flip at 6 minutes, then start checking at 10 minutes.',
+    'Pour into the 9x13-inch dish and bake until bubbly, 25 to 30 minutes. Pro Tip: use the nacho chips.',
+    'Mix the batter and preheat the oven to 350°F.',
+  ]
+  const good = splitReply({ steps: [
+    { index: 0, parts: ['Lay the bacon in the basket.', 'Flip at 6 minutes.', 'Start checking at 10 minutes.'] },
+    { index: 1, parts: ['Pour into the 9x13-inch dish.', 'Bake until bubbly, 25 to 30 minutes.', 'Pro Tip: use the nacho chips.'] },
+    { index: 2, parts: ['Mix the batter.', 'Preheat the oven to 350°F.'] },
+  ] })
+  const plan = planChanges(steps, good.steps)
+  assert.deepEqual(plan.kept, [])
+  assert.equal(plan.changes.length, 3)
+  assert.deepEqual(minutes(plan.changes[0].after), [{ min: 6, mark: true }, { min: 10, mark: true }], 'clock times stay on one clock')
+
+  // Why SPLIT_SYSTEM must not ask for these: each one loses the whole cut.
+  const reworded = splitReply({ steps: [
+    { index: 0, parts: ['Lay the bacon in the basket.', 'Cook 6 minutes, then flip.', 'Cook 4 minutes, then start checking.'] },
+    { index: 1, parts: ['Pour into the 9x13-inch dish.', 'Bake until bubbly, 25 to 30 minutes.'] },
+    { index: 2, parts: ['Preheat the oven to 350°F.', 'Mix the batter.'] },
+  ] })
+  assert.deepEqual(planChanges(steps, reworded.steps), { changes: [], kept: [0, 1, 2] })
 })
