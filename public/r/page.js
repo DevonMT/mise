@@ -115,6 +115,7 @@ addEventListener('hashchange', () => location.reload())
     if (u.protocol !== 'http:' && u.protocol !== 'https:') return null
     u.username = ''
     u.password = ''
+    if (u.href.length > 2048) return null
     return { url: u.href, site: u.host.replace(/^www\./, '') }
   }
   const from = sourceOf(recipe.source)

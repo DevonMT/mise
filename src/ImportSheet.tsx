@@ -13,7 +13,7 @@ import { Field } from './Field'
 import { recipeAmount } from './buy'
 import { freeTitle, recipeFromLink, sameTitleRecipe, saveRecipe, type SameTitleChoice } from './recipes'
 import { SameTitleAsk, type SameTitleQuestion } from './SameTitleAsk'
-import { SourceLine } from './SourceLine'
+import { sourceLink } from './sourceLink'
 import { itemName, titleCase } from './titleCase'
 
 /** A shared line as addItem takes it, pack and brand included. */
@@ -117,6 +117,9 @@ export function ImportSheet({
     const linkMethods = sharedMethods(payload.methods, newMethodId)
     // Read once: the preview, its count and the save all use these lines.
     const shared = sharedLines(payload.ingredients)
+    // Named, not linked (#1122): a link here would be the sheet's first control,
+    // so it would take focus and Enter would leave Mise.
+    const from = sourceLink(payload.source)
     // Built fresh for each write, from the lines read once above.
     const build = () => recipeFromLink(payload, shared, linkMethods)
     const write = async (choice?: SameTitleChoice) => {
@@ -169,11 +172,11 @@ export function ImportSheet({
           <Icon name="book" size={15} /> Shared Recipe
         </div>
         <h3 className="sheet-title">{titleCase(payload.title)}</h3>
-        <SourceLine source={payload.source} />
         <p className="review-hint">
           {payload.servings ? `Serves ${payload.servings} · ` : ''}
           {countOf(shared.length + (linkMethods?.reduce((n, m) => n + m.ingredients.length, 0) ?? 0), 'ingredient')}
           {linkMethods ? ` · ${countOf(linkMethods.length, 'method')}` : payload.instructions ? ' · includes steps' : ''}
+          {from ? ` · from ${from.site}` : ''}
         </p>
         {linkMethods && shared.length > 0 && <h4 className="steps-head">Every Method</h4>}
         {shared.length > 0 && (

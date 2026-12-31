@@ -26,5 +26,7 @@ export function sourceLink(raw: unknown): SourceLink | null {
   // A sign-in written into the address never travels with the recipe.
   u.username = ''
   u.password = ''
+  // Measured as saved too: percent-encoding can make it far longer than typed.
+  if (u.href.length > MAX) return null
   return { url: u.href, site: u.host.replace(/^www\./, '') }
 }

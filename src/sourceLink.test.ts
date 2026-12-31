@@ -52,6 +52,8 @@ const CASES: Array<[unknown, { url: string; site: string } | null]> = [
   ['seriouseats.com', null],
   ['https://', null],
   ['https://example.com/' + 'a'.repeat(2048), null],
+  ['https://example.com/' + '菜'.repeat(300), null],
+  ['https://example.com/菜', { url: 'https://example.com/%E8%8F%9C', site: 'example.com' }],
   ['', null],
   [undefined, null],
   [null, null],
