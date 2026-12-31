@@ -347,20 +347,24 @@ export function sharedToItem(s: SharedItem): Omit<Item, 'id' | 'listId'> {
  * Hand the link to the OS share sheet, falling back to the clipboard on
  * browsers without Web Share. Returns how it went so the UI can say so.
  */
-export async function shareLink(url: string, title: string): Promise<'shared' | 'copied' | 'failed'> {
+export async function shareLink(url: string, title: string, text?: string): Promise<'shared' | 'copied' | 'failed'> {
   if (navigator.share) {
     try {
-      await navigator.share({ title, url })
+      await navigator.share({ title, url, ...(text ? { text } : {}) })
       return 'shared'
     } catch (e) {
       // User dismissed the sheet — not an error worth surfacing.
       if (e instanceof DOMException && e.name === 'AbortError') return 'shared'
     }
   }
+  return (await copyText(url)) ? 'copied' : 'failed'
+}
+
+export async function copyText(text: string): Promise<boolean> {
   try {
-    await navigator.clipboard.writeText(url)
-    return 'copied'
+    await navigator.clipboard.writeText(text)
+    return true
   } catch {
-    return 'failed'
+    return false
   }
 }

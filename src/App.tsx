@@ -52,8 +52,9 @@ import { ListSwitcher, ManageLists } from './ListSwitcher'
 import { EditListSheet } from './EditListSheet'
 import { AisleOrderSheet } from './AisleOrderSheet'
 import { ImportSheet, ImportLinkSheet } from './ImportSheet'
-import { decodeShare, encodeShare, shareLink, shareListPayload, type SharePayload } from './share'
-import { SharePeople, Handoffs } from './SharePeople'
+import { decodeShare, type SharePayload } from './share'
+import { Handoffs } from './SharePeople'
+import { ShareSheet, type ShareTarget } from './ShareSheet'
 import { followMainMove } from './shareMain'
 import { useAiEnabled, editionKnown } from './edition'
 import { isShareQuery, sharedLink } from './shareTarget'
@@ -83,8 +84,8 @@ export default function App() {
   const [activeId, setActiveId] = useState<number | null>(null)
   const [storageBlocked, setStorageBlocked] = useState(false)
   const [pending, setPending] = useState<SharePayload | null>(null)
-  // The share sheet, when it is open: the list it is for and its snapshot.
-  const [sharing, setSharing] = useState<{ id: number; uid: string | null; name: string; payload: SharePayload | null } | null>(null)
+  // The Share sheet, when it is open: the list it is for.
+  const [sharing, setSharing] = useState<Extract<ShareTarget, { t: 'list' }> | null>(null)
 
   // Left undefined while loading, so we can tell "not loaded yet" from "none".
   // Live lists only: a folded leftover (fold.ts) is hidden, so standing on one
@@ -442,29 +443,11 @@ export default function App() {
     showToast(n ? `Added ${n} to “${name}”` : 'Nothing marked out.')
   }
 
-  /** To somebody on the estate: by name, and either as a copy or in step. */
-  const doShareWithPerson = async () => {
+  /** Friends, a copy, or a link: all in the one Share sheet (#1046). */
+  const doShare = () => {
     if (!activeList?.id) return
     setMenuOpen(false)
-    const payload = await shareListPayload(activeList.id, activeList.name, activeList.kind)
-    setSharing({ id: activeList.id, uid: activeList.uid ?? null, name: activeList.name, payload })
-  }
-
-  /** A copy as a link. It opens the app, which sits behind the sign-in wall
-   *  (share.ts, recipePageUrl), so it only works for somebody who already has
-   *  Mise; only a recipe has a page for everyone. Labelled that way in the menu. */
-  const doShareList = async () => {
-    if (!activeList?.id) return
-    setMenuOpen(false)
-    const payload = await shareListPayload(activeList.id, activeList.name, activeList.kind)
-    if (!payload || (payload.t === 'list' && payload.items.length === 0)) {
-      showToast('This list is empty. Add something first.')
-      return
-    }
-    const url = await encodeShare(payload)
-    const how = await shareLink(url, activeList.name)
-    if (how === 'copied') showToast('Copied the link.')
-    else if (how === 'failed') showToast('Couldn’t share the link. Try again.')
+    setSharing({ t: 'list', listId: activeList.id, uid: activeList.uid ?? null, name: activeList.name, kind: activeList.kind })
   }
 
   const enterSelect = () => {
@@ -557,6 +540,7 @@ export default function App() {
   })
   useBackLayer(moveOpen, () => setMoveOpen(false))
   useBackLayer(menuOpen, () => setMenuOpen(false))
+  useBackLayer(sharing !== null, () => setSharing(null))
   useBackLayer(weekShop !== null, () => setWeekShop(null))
   useBackLayer(addMenuOpen, () => setAddMenuOpen(false))
   useBackLayer(switcherOpen, () => setSwitcherOpen(false))
@@ -1022,16 +1006,9 @@ export default function App() {
               Aisle Order
             </button>
           )}
-          <button className="menu-item" onClick={doShareWithPerson}>
-            <Icon name="heart" size={18} />
-            Share With Someone
-          </button>
-          <button className="menu-item" onClick={doShareList}>
+          <button className="menu-item" onClick={doShare}>
             <Icon name="share" size={20} />
-            <span className="menu-item-body">
-              Send a Link
-              <span className="menu-item-sub">Opens only in Mise</span>
-            </span>
+            Share List
           </button>
           {kind.fromRecipes && (
             <button className="menu-item" onClick={doPlanToList}>
@@ -1266,15 +1243,12 @@ export default function App() {
         />
       )}
         {sharing && (
-          <SharePeople
-            listId={sharing.id}
-            listUid={sharing.uid}
-            onMoved={(id, uid) => {
-              setActiveId(id)
-              setSharing((s) => s && { ...s, id, uid })
+          <ShareSheet
+            what={sharing}
+            onMoved={(listId, uid) => {
+              setActiveId(listId)
+              setSharing((s) => s && { ...s, listId, uid })
             }}
-            listName={sharing.name}
-            payload={sharing.payload}
             onClose={() => setSharing(null)}
             onToast={showToast}
           />

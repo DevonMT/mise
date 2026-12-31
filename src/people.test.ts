@@ -79,3 +79,9 @@ test('friends: unreachable is null, an empty answer is an empty list (#617)', as
     globalThis.fetch = real
   }
 })
+
+test('friends gives up on a stalled signal, so the Share sheet can offer Try Again (#1046)', async () => {
+  calls.length = 0
+  await people.friends()
+  assert.ok(calls[0].init?.signal instanceof AbortSignal)
+})
