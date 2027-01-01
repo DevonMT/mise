@@ -1,7 +1,7 @@
 import type { RecipeIngredient } from './db'
 import { liquidProduct, unitInfo } from './fit'
 import { formatBuy, packCount } from './list'
-import { kitchenNumber, unitWord } from './amount'
+import { kitchenNumber, singularUnit, unitWord } from './amount'
 import { countedLine, lookupPack, soldSizes, type PackSize } from './packSizes'
 
 /**
@@ -30,6 +30,11 @@ export const SOUP_CAN = 'soup can'
 
 function normUnit(u: string | undefined | null): string {
   return (u ?? '').trim().toLowerCase().replace(/\s+/g, ' ').replace(/s$/, '')
+}
+
+/** "pouches" and "loaves" as "pouch" and "loaf": normUnit only drops an "s". */
+function containerWord(u: string | undefined | null): string {
+  return normUnit(singularUnit(u ?? ''))
 }
 
 /** fl oz in one of this measuring can, or null when the unit isn't one. */
@@ -258,9 +263,11 @@ export function rescaleCount(row: {
   const u = normUnit(row.unit)
   const info = unitInfo(row.unit)
   const measure = !!info && info.family !== 'count' && u !== ''
-  // normUnit only drops an "s", so "boxes" arrives as "boxe".
-  const pack = normUnit(row.packaging)
-  if (!measure && measureCan(row.unit) == null && (u === '' || (u !== pack && u !== `${pack}e`))) return null
+  if (!measure && measureCan(row.unit) == null) {
+    // "3 pouches" of a pouch is three of them, whatever the pouch holds.
+    if (u === '' || containerWord(row.unit) !== containerWord(row.packaging)) return null
+    return packCount(row.quantity - 0.005)
+  }
   const size: PackSize = { size: row.sizeAmount, unit: row.sizeUnit, packaging: row.packaging }
   const line = { ...row, canonicalKey: '', section: 'other' } as unknown as RecipeIngredient
   const need = needIn(line, row.quantity, size, liquidProduct(row.displayName, row.packaging), soldSizes(line)?.perCup)
@@ -284,7 +291,7 @@ export function editedCount(
   // Counted things only: a bare "2" of a 12 ct carton is two of what's inside.
   const pieces = unitInfo(now.sizeUnit)?.family === 'count'
   const counts = (unit?: string) => {
-    const u = normUnit(unit)
+    const u = containerWord(unit)
     return CONTAINER_UNITS.has(u) || (!pieces && (u === '' || u === 'whole'))
   }
   const followed = was.quantity != null && now.buyCount === packCount(was.quantity)

@@ -96,8 +96,10 @@ test('a stated pack of an unknown product follows an edited amount (#894)', () =
   assert.equal(plan({ ...harissa, quantityMax: 4 }, 0.5), '2 × 10 oz jar')
   // A measure in the pack's family is counted in packs.
   assert.equal(plan({ ...harissa, quantity: 25, unit: 'oz' }), '3 × 10 oz jar')
-  // "boxes" is the plural of box.
-  assert.equal(plan({ ...harissa, unit: 'boxes', packaging: 'box' }), '3 × 10 oz box')
+  // Every plural the app writes counts as its container.
+  for (const [unit, packaging] of [['boxes', 'box'], ['pouches', 'pouch'], ['bunches', 'bunch'], ['loaves', 'loaf'], ['sticks', 'stick']]) {
+    assert.equal(plan({ ...harissa, unit, packaging }), `3 × 10 oz ${packaging}`)
+  }
   // A cup says nothing about a jar sold by weight, and neither does a bare
   // count: the saved count stands.
   assert.equal(plan({ ...harissa, quantity: 1, unit: 'cup' }), '2 × 10 oz jar')
