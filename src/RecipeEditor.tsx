@@ -9,6 +9,7 @@ import { BackLayer } from './BackLayer'
 import { Sheet } from './Sheet'
 import { SplitStepsSheet } from './SplitStepsSheet'
 import { draftKey } from './draft'
+import { editedCount } from './buy'
 
 /**
  * Edit a saved recipe in place.
@@ -61,18 +62,26 @@ export function fromRow(r: Row): RecipeIngredient | null {
   // A pack Mise estimated was sized for the old amount ("1 Velveeta" is one
   // block; edited to 2 it still planned one), so it goes, and the line is a
   // new question: Standardize refills it from the table, a learned size or
-  // the model (#877). A pack the recipe stated stays: it says what to buy.
+  // the model (#877). A pack the recipe stated stays: it says what to buy,
+  // and its count follows the new amount (#894).
   const amountChanged = amountText(qtyText, rest.unit) !== origAmount
   const repack = amountChanged && rest.sizeEstimated
     ? { buyCount: undefined, sizeAmount: undefined, sizeUnit: undefined, packaging: undefined, sizeEstimated: undefined, estimateAsked: undefined }
     : {}
+  const quantity = q != null && Number.isFinite(q) && q > 0 ? q : undefined
+  const unit = rest.unit?.trim() || undefined
+  const [wasQty, wasUnit] = origAmount.split('|')
+  const recount = amountChanged && !rest.sizeEstimated
+    ? { buyCount: editedCount({ quantity: Number(wasQty.replace(',', '.')) || undefined, unit: wasUnit }, { ...rest, displayName: name, quantity, unit }) }
+    : {}
   return {
     ...rest,
     ...repack,
+    ...recount,
     displayName: name,
     canonicalKey: name === origName.trim() && rest.canonicalKey ? rest.canonicalKey : canonicalize(name),
-    quantity: q != null && Number.isFinite(q) && q > 0 ? q : undefined,
-    unit: rest.unit?.trim() || undefined,
+    quantity,
+    unit,
     optional: rest.optional || undefined,
     // An amount typed by hand is the cook's, not Mise's estimate (#774).
     amountEstimated: rest.amountEstimated && !amountChanged ? true : undefined,

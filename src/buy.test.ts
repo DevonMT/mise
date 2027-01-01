@@ -6,7 +6,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { RecipeIngredient } from './db'
 
-const { buyLine, recipeAmount, planText, soupCanToggle } = await import('./buy')
+const { buyLine, recipeAmount, planText, soupCanToggle, editedCount } = await import('./buy')
 
 const line = (l: Partial<RecipeIngredient> & Pick<RecipeIngredient, 'displayName'>): RecipeIngredient => ({
   canonicalKey: l.displayName.toLowerCase(),
@@ -84,6 +84,37 @@ test("a line's own pack still scales when the table has nothing", () => {
   const harissa = line({ displayName: 'harissa', quantity: 1, unit: 'jar', buyCount: 1, sizeAmount: 10, sizeUnit: 'oz', packaging: 'jar', section: 'condiments' })
   assert.equal(plan(harissa, 2), '2 × 10 oz jar')
   assert.equal(plan(harissa, 0.5), '10 oz jar')
+})
+
+test('a stated pack of an unknown product follows an edited amount (#894)', () => {
+  const harissa = line({ displayName: 'harissa', quantity: 3, unit: 'jars', buyCount: 2, sizeAmount: 10, sizeUnit: 'oz', packaging: 'jar', section: 'condiments' })
+  assert.equal(plan(harissa), '3 × 10 oz jar')
+  assert.equal(plan(harissa, 2), '6 × 10 oz jar')
+  assert.equal(plan({ ...harissa, quantity: 1 }), '10 oz jar')
+  // A range buys for its top, scaled.
+  assert.equal(plan({ ...harissa, quantityMax: 4 }), '4 × 10 oz jar')
+  assert.equal(plan({ ...harissa, quantityMax: 4 }, 0.5), '2 × 10 oz jar')
+  // A measure in the pack's family is counted in packs.
+  assert.equal(plan({ ...harissa, quantity: 25, unit: 'oz' }), '3 × 10 oz jar')
+  // "boxes" is the plural of box.
+  assert.equal(plan({ ...harissa, unit: 'boxes', packaging: 'box' }), '3 × 10 oz box')
+  // A cup says nothing about a jar sold by weight, and neither does a bare
+  // count: the saved count stands.
+  assert.equal(plan({ ...harissa, quantity: 1, unit: 'cup' }), '2 × 10 oz jar')
+  assert.equal(plan({ ...harissa, unit: undefined }), '2 × 10 oz jar')
+})
+
+test('the saved count of a stated pack follows an edit (#894)', () => {
+  const pack = { displayName: 'harissa', buyCount: 2, sizeAmount: 10, sizeUnit: 'oz', packaging: 'jar' }
+  assert.equal(editedCount({ quantity: 2, unit: 'jar' }, { ...pack, quantity: 3, unit: 'jar' }), 3)
+  // Not comparable, but the count followed the amount one for one.
+  assert.equal(editedCount({ quantity: 2 }, { ...pack, quantity: 3 }), 3)
+  assert.equal(editedCount({ quantity: 2, unit: 'container' }, { ...pack, packaging: 'tub', quantity: 3, unit: 'container' }), 3)
+  // Anything else keeps the saved count.
+  assert.equal(editedCount({ quantity: 2, unit: 'jar' }, { ...pack, quantity: 1, unit: 'cup' }), 2)
+  assert.equal(editedCount({ quantity: 2, unit: 'cup' }, { ...pack, quantity: 3, unit: 'cup' }), 2)
+  assert.equal(editedCount({ quantity: 2 }, { ...pack, sizeUnit: 'ct', packaging: 'carton', quantity: 3 }), 2)
+  assert.equal(editedCount({ quantity: 2, unit: 'jar' }, { ...pack, quantity: undefined, unit: 'jar' }), 2)
 })
 
 test('a chosen size overrides the pick', () => {

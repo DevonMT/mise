@@ -218,12 +218,16 @@ export function buyLine(l: RecipeIngredient, factor = 1, size?: PackSize): BuyLi
       if (plan) return { plan, sizes }
     }
   }
-  // The line's own pack (the recipe stated it, or Standardize filled it):
-  // scale the count, and keep the pack. A range scales to its top.
+  // The line's own pack (the recipe stated it, or Standardize filled it): keep
+  // the pack. A stated one is counted from the line's amount, so an edited "3
+  // jars" buys 3 (#894). When the amount says nothing about packs (a cup from a
+  // jar sold by weight, a bare count), scale the saved count; a range scales to
+  // its top.
   if (l.buyCount != null && l.sizeAmount != null && l.sizeUnit && l.packaging) {
     const top = l.quantityMax != null && l.quantity ? l.quantityMax / l.quantity : 1
+    const counted = stated && q != null ? rescaleCount({ ...l, quantity: q }) : null
     return {
-      plan: { buyCount: packCount(l.buyCount * factor * top), sizeAmount: l.sizeAmount, sizeUnit: l.sizeUnit, packaging: l.packaging },
+      plan: { buyCount: counted ?? packCount(l.buyCount * factor * top), sizeAmount: l.sizeAmount, sizeUnit: l.sizeUnit, packaging: l.packaging },
       sizes,
     }
   }
@@ -254,11 +258,37 @@ export function rescaleCount(row: {
   const u = normUnit(row.unit)
   const info = unitInfo(row.unit)
   const measure = !!info && info.family !== 'count' && u !== ''
-  if (!measure && measureCan(row.unit) == null && (u === '' || u !== normUnit(row.packaging))) return null
+  // normUnit only drops an "s", so "boxes" arrives as "boxe".
+  const pack = normUnit(row.packaging)
+  if (!measure && measureCan(row.unit) == null && (u === '' || (u !== pack && u !== `${pack}e`))) return null
   const size: PackSize = { size: row.sizeAmount, unit: row.sizeUnit, packaging: row.packaging }
   const line = { ...row, canonicalKey: '', section: 'other' } as unknown as RecipeIngredient
   const need = needIn(line, row.quantity, size, liquidProduct(row.displayName, row.packaging), soldSizes(line)?.perCup)
   return need == null ? null : packCount(need / size.size - 0.005)
+}
+
+/**
+ * The saved count of a stated pack after its amount is edited (#894), so the
+ * recipe's own text ("2 × 10 oz jar") follows the amount too. Where the new
+ * amount can't be compared with the pack, a count that followed the old one
+ * one for one ("2" at 2 packs, "2 containers" of a tub) keeps following;
+ * otherwise it stays as saved.
+ */
+export function editedCount(
+  was: { quantity?: number; unit?: string },
+  now: Parameters<typeof rescaleCount>[0] & { buyCount?: number },
+): number | undefined {
+  if (now.buyCount == null || now.quantity == null || !(now.quantity > 0)) return now.buyCount
+  const counted = rescaleCount(now)
+  if (counted != null) return counted
+  // Counted things only: a bare "2" of a 12 ct carton is two of what's inside.
+  const pieces = unitInfo(now.sizeUnit)?.family === 'count'
+  const counts = (unit?: string) => {
+    const u = normUnit(unit)
+    return CONTAINER_UNITS.has(u) || (!pieces && (u === '' || u === 'whole'))
+  }
+  const followed = was.quantity != null && now.buyCount === packCount(was.quantity)
+  return followed && counts(was.unit) && counts(now.unit) ? packCount(now.quantity) : now.buyCount
 }
 
 /**

@@ -89,7 +89,8 @@ test('the pack to buy survives an edit', () => {
   const beans = { displayName: 'black beans', canonicalKey: 'black beans', quantity: 1, unit: 'can',
                   section: 'pantry' as const, buyCount: 1, sizeAmount: 15, sizeUnit: 'oz', packaging: 'can' }
   const out = fromRow({ ...toRow(beans), qtyText: '2' })
-  assert.deepEqual([out?.buyCount, out?.sizeAmount, out?.packaging], [1, 15, 'can'])
+  // The pack stays, and its count follows the new amount (#894).
+  assert.deepEqual([out?.buyCount, out?.sizeAmount, out?.packaging], [2, 15, 'can'])
 })
 
 test('editing an estimated amount makes it the cook\'s: the ≈ mark goes (#774)', () => {
@@ -120,4 +121,11 @@ test('renaming a line makes it a new question for Standardize; editing its amoun
   assert.equal(fromRow(toRow(oil))?.estimateAsked, true)
   assert.equal(fromRow({ ...toRow(oil), qtyText: '2' })?.estimateAsked, true)
   assert.equal(fromRow({ ...toRow(oil), displayName: 'peanut oil' })?.estimateAsked, undefined)
+})
+
+test('editing 2 jars of harissa to 3 saves 3 to buy (#894)', () => {
+  const harissa = { displayName: 'harissa', canonicalKey: 'harissa', section: 'condiments' as const, quantity: 2, unit: 'jar', buyCount: 2, sizeAmount: 10, sizeUnit: 'oz', packaging: 'jar' }
+  const out = fromRow({ ...toRow(harissa), qtyText: '3' })
+  assert.equal(out?.buyCount, 3)
+  assert.equal(fromRow(toRow(harissa))?.buyCount, 2)
 })
