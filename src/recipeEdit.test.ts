@@ -129,3 +129,13 @@ test('editing 2 jars of harissa to 3 saves 3 to buy (#894)', () => {
   assert.equal(out?.buyCount, 3)
   assert.equal(fromRow(toRow(harissa))?.buyCount, 2)
 })
+
+test('editing a range amount drops the old top, so it no longer buys for it (#1591)', async () => {
+  const { buyQuantity } = await import('./buy')
+  const cans = { displayName: 'black beans', canonicalKey: 'black beans', section: 'pantry' as const, quantity: 2, quantityMax: 4, unit: 'can' }
+  assert.equal(fromRow(toRow(cans))?.quantityMax, 4, 'untouched keeps the range')
+  const out = fromRow({ ...toRow(cans), qtyText: '1' })!
+  assert.equal(out.quantityMax, undefined)
+  assert.equal(buyQuantity(out, 1), 1)
+  assert.equal(fromRow({ ...toRow(cans), unit: 'jar' })?.quantityMax, undefined)
+})

@@ -82,6 +82,9 @@ export function fromRow(r: Row): RecipeIngredient | null {
     canonicalKey: name === origName.trim() && rest.canonicalKey ? rest.canonicalKey : canonicalize(name),
     quantity,
     unit,
+    // The editor has one amount box, so a typed amount replaces the range: the
+    // old top would still be what buyQuantity buys for (#1591).
+    quantityMax: amountChanged ? undefined : rest.quantityMax,
     optional: rest.optional || undefined,
     // An amount typed by hand is the cook's, not Mise's estimate (#774).
     amountEstimated: rest.amountEstimated && !amountChanged ? true : undefined,
